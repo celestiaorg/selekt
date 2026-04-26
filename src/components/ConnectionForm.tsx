@@ -1,0 +1,515 @@
+import { useState, useRef, useEffect, useCallback } from "react";
+import {
+  ArrowLeft,
+  CircleNotch,
+  CheckCircle,
+  XCircle,
+  PlugsConnected,
+  FloppyDisk,
+  Lightning,
+  Eye,
+  EyeSlash,
+} from "@phosphor-icons/react";
+import { testConnection } from "@/lib/commands";
+import type { ConnectionConfig } from "@/lib/types";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+interface Props {
+  initial?: ConnectionConfig;
+  onSave: (config: ConnectionConfig) => void;
+  onSaveAndConnect: (config: ConnectionConfig) => void;
+  onCancel: () => void;
+}
+
+const COLORS = [
+  "#f5b13d",
+  "#9bcc4a",
+  "#6db3c9",
+  "#c779b5",
+  "#e8584d",
+  "#ffa657",
+  "#79c0ff",
+  "#56d4dd",
+];
+
+function pickInitialColor(saved?: string): string {
+  if (saved) return saved;
+  return COLORS[Math.floor(Math.random() * COLORS.length)];
+}
+
+export function ConnectionForm({
+  initial,
+  onSave,
+  onSaveAndConnect,
+  onCancel,
+}: Props) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [host, setHost] = useState(initial?.host ?? "");
+  const [port, setPort] = useState(initial?.port?.toString() ?? "");
+  const [database, setDatabase] = useState(initial?.database ?? "");
+  const [user, setUser] = useState(initial?.user ?? "");
+  const [password, setPassword] = useState(initial?.password ?? "");
+  const [sslMode, setSslMode] = useState(initial?.ssl_mode ?? "disable");
+  const [color, setColor] = useState(() =>
+    pickInitialColor(initial?.color)
+  );
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+  const [touched, setTouched] = useState<Set<string>>(new Set());
+  const [saving, setSaving] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+
+  const configIdRef = useRef(initial?.id ?? crypto.randomUUID());
+  const hostInputRef = useRef<HTMLInputElement>(null);
+
+  function tryParseConnectionString(raw: string): boolean {
+    const s = raw.trim();
+
+    // URI format: postgres[ql]://[user[:password]@]host[:port][/database][?params]
+    const uriMatch = s.match(
+      /^postgres(?:ql)?:\/\/(?:([^:@]+)(?::([^@]*))?@)?([^/:?]+)(?::([^/?]*))?(?:\/([^?]*))?(?:\?(.*))?$/i
+    );
+    if (uriMatch) {
+      const [, u, pw, h, p, db, qs] = uriMatch;
+      if (h) setHost(h);
+      if (p && /^\d+$/.test(p)) setPort(p);
+      if (db) setDatabase(decodeURIComponent(db));
+      if (u) setUser(decodeURIComponent(u));
+      if (pw != null) setPassword(decodeURIComponent(pw));
+      if (qs) {
+        const params = new URLSearchParams(qs);
+        const ssl = params.get("sslmode");
+        if (ssl) setSslMode(ssl);
+      }
+      return true;
+    }
+
+    // Key-value format: host=localhost port=5432 dbname=mydb user=postgres password=secret
+    if (/(?:host|dbname|user)=/.test(s)) {
+      const get = (key: string) => {
+        const m = s.match(new RegExp(`${key}=(?:'([^']*)'|([^\\s]*))`));
+        return m ? (m[1] ?? m[2]) : null;
+      };
+      const h = get("host");
+      const p = get("port");
+      const db = get("dbname") ?? get("database");
+      const u = get("user");
+      const pw = get("password");
+      const ssl = get("sslmode");
+      if (h) setHost(h);
+      if (p) setPort(p);
+      if (db) setDatabase(db);
+      if (u) setUser(u);
+      if (pw != null) setPassword(pw);
+      if (ssl) setSslMode(ssl);
+      return true;
+    }
+
+    return false;
+  }
+
+  useEffect(() => {
+    function onPaste(e: ClipboardEvent) {
+      const text = e.clipboardData?.getData("text") ?? "";
+      if (tryParseConnectionString(text)) {
+        e.preventDefault();
+      }
+    }
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => hostInputRef.current?.focus(), 100);
+    return () => clearTimeout(timer);
+  }, []);
+
+  function markTouched(field: string) {
+    setTouched((prev) => new Set(prev).add(field));
+  }
+
+  const isValid = true;
+
+  const buildConfig = useCallback(
+    (): ConnectionConfig => {
+      const h = host.trim() || "localhost";
+      const p = parseInt(port) || 5432;
+      const db = database.trim() || "postgres";
+      const u = user.trim() || "postgres";
+      return {
+        id: configIdRef.current,
+        name: name.trim() || `${db}@${h}`,
+        host: h,
+        port: p,
+        database: db,
+        user: u,
+        password,
+        ssl_mode: sslMode,
+        color,
+      };
+    },
+    [name, host, port, database, user, password, sslMode, color]
+  );
+
+  async function handleTest() {
+    if (!isValid) {
+      setTouched(new Set(["host", "database", "user"]));
+      return;
+    }
+    setTesting(true);
+    setTestResult(null);
+    setTestError(null);
+    try {
+      const result = await testConnection(buildConfig());
+      setTestResult(result);
+    } catch (e) {
+      setTestError(String(e));
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  function handleSave() {
+    if (!isValid) {
+      setTouched(new Set(["host", "database", "user"]));
+      return;
+    }
+    setSaving(true);
+    onSave(buildConfig());
+  }
+
+  function handleSaveAndConnect() {
+    if (!isValid) {
+      setTouched(new Set(["host", "database", "user"]));
+      return;
+    }
+    setConnecting(true);
+    onSaveAndConnect(buildConfig());
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Enter" && e.metaKey) {
+      e.preventDefault();
+      handleSaveAndConnect();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      handleTest();
+    }
+  }
+
+  function fieldError(field: string, value: string): string | null {
+    if (!touched.has(field)) return null;
+    if (!value.trim()) return "Required";
+    return null;
+  }
+
+  const hostErr = fieldError("host", host);
+  const dbErr = fieldError("database", database);
+  const userErr = fieldError("user", user);
+
+  return (
+    <div className="h-full flex flex-col bg-bg relative" onKeyDown={handleKeyDown}>
+      <div className="grain" />
+      <div
+        className="drag-region h-12 shrink-0"
+        onMouseDown={() => getCurrentWindow().startDragging()}
+      />
+
+      <div className="flex-1 overflow-auto px-8 py-4">
+        <div className="max-w-[560px] mx-auto animate-fade-in">
+          <button
+            onClick={onCancel}
+            type="button"
+            className="no-drag group flex items-center gap-2 text-text-3 hover:text-accent mb-6 transition-colors text-[11px] tracking-wider uppercase"
+          >
+            <ArrowLeft
+              size={11}
+              weight="bold"
+              className="group-hover:-translate-x-0.5 transition-transform"
+            />
+            Back to connections
+          </button>
+
+          <div className="mb-6">
+            <div className="label-eyebrow text-accent/80 mb-2">
+              {initial ? "EDIT CONNECTION" : "NEW CONNECTION"}
+            </div>
+            <h2 className="font-display font-bold text-[28px] text-text leading-tight">
+              {initial ? (
+                <>
+                  Update <span className="text-accent">{initial.name}</span>
+                </>
+              ) : (
+                <>
+                  Connect to <span className="text-accent">PostgreSQL</span>
+                </>
+              )}
+            </h2>
+            <p className="text-[12px] text-text-3 mt-1.5">
+              Credentials stored locally only.
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            {/* Color + Name */}
+            <div className="flex gap-4 items-end">
+              <div className="shrink-0">
+                <FieldLabel>Color</FieldLabel>
+                <div className="flex gap-1.5 items-center h-8">
+                  {COLORS.map((c) => (
+                    <button
+                      key={c}
+                      onClick={() => setColor(c)}
+                      type="button"
+                      className="w-4 h-4 rounded-full transition-all hover:scale-125 focus:outline-none"
+                      style={{
+                        backgroundColor: c,
+                        boxShadow:
+                          color === c
+                            ? `0 0 0 2px var(--color-bg), 0 0 0 3px ${c}`
+                            : "none",
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="flex-1">
+                <FieldLabel>Nickname</FieldLabel>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={`${database || "mydb"}@${host || "localhost"}`}
+                  className={inputCls(null)}
+                />
+              </div>
+            </div>
+
+            {/* Host + Port */}
+            <div className="grid grid-cols-4 gap-3">
+              <div className="col-span-3">
+                <FormField label="Host" required error={hostErr}>
+                  <input
+                    ref={hostInputRef}
+                    value={host}
+                    onChange={(e) => setHost(e.target.value)}
+                    onBlur={() => markTouched("host")}
+                    placeholder="localhost"
+                    className={inputCls(hostErr)}
+                  />
+                </FormField>
+              </div>
+              <div>
+                <FormField label="Port">
+                  <input
+                    value={port}
+                    onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))}
+                    placeholder="5432"
+                    className={inputCls(null)}
+                    inputMode="numeric"
+                  />
+                </FormField>
+              </div>
+            </div>
+
+            {/* Database */}
+            <FormField label="Database" required error={dbErr}>
+              <input
+                value={database}
+                onChange={(e) => setDatabase(e.target.value)}
+                onBlur={() => markTouched("database")}
+                placeholder="postgres"
+                className={inputCls(dbErr)}
+              />
+            </FormField>
+
+            {/* User + Password */}
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label="User" required error={userErr}>
+                <input
+                  value={user}
+                  onChange={(e) => setUser(e.target.value)}
+                  onBlur={() => markTouched("user")}
+                  placeholder="postgres"
+                  className={inputCls(userErr)}
+                />
+              </FormField>
+              <FormField label="Password">
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="optional"
+                    className={`${inputCls(null)} pr-9`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-text-4 hover:text-accent transition-colors"
+                    tabIndex={-1}
+                  >
+                    {showPassword ? <EyeSlash size={13} /> : <Eye size={13} />}
+                  </button>
+                </div>
+              </FormField>
+            </div>
+
+            {/* SSL */}
+            <FormField label="SSL Mode">
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { value: "disable", label: "Off" },
+                  { value: "prefer", label: "Prefer" },
+                  { value: "require", label: "Require" },
+                  { value: "verify-full", label: "Verify" },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSslMode(opt.value)}
+                    className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                      sslMode === opt.value
+                        ? "bg-accent-soft text-accent border-accent/30"
+                        : "bg-inset text-text-3 border-line-soft hover:border-line-strong hover:text-text"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </FormField>
+
+            {/* Result */}
+            {testResult && (
+              <div className="flex items-start gap-3 p-3 rounded border border-ok/25 bg-ok-soft animate-fade-in">
+                <CheckCircle
+                  size={14}
+                  weight="fill"
+                  className="text-ok shrink-0 mt-0.5"
+                />
+                <div className="min-w-0">
+                  <div className="text-[10px] tracking-wider uppercase font-semibold text-ok mb-1">
+                    Connection successful
+                  </div>
+                  <div className="font-mono text-[11px] text-ok/80 break-all leading-relaxed">
+                    {testResult}
+                  </div>
+                </div>
+              </div>
+            )}
+            {testError && (
+              <div className="flex items-start gap-3 p-3 rounded border border-bad/25 bg-bad-soft animate-fade-in">
+                <XCircle
+                  size={14}
+                  weight="fill"
+                  className="text-bad shrink-0 mt-0.5"
+                />
+                <div className="min-w-0">
+                  <div className="text-[10px] tracking-wider uppercase font-semibold text-bad mb-1">
+                    Connection failed
+                  </div>
+                  <div className="font-mono text-[11px] text-bad/80 break-all leading-relaxed">
+                    {testError}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Actions */}
+            <div className="flex flex-col gap-2 pt-3">
+              <button
+                onClick={handleSaveAndConnect}
+                disabled={connecting || !isValid}
+                type="button"
+                className="w-full flex items-center justify-center gap-2 h-10 rounded bg-accent text-bg text-[11px] font-bold tracking-wider uppercase transition-all disabled:opacity-25 disabled:cursor-not-allowed active:scale-[0.99] hover:bg-accent-bright"
+              >
+                {connecting ? (
+                  <CircleNotch size={13} className="animate-spin" />
+                ) : (
+                  <PlugsConnected size={13} weight="bold" />
+                )}
+                {initial ? "Save & Reconnect" : "Save & Connect"}
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={handleTest}
+                  disabled={testing || !isValid}
+                  type="button"
+                  className="flex items-center justify-center gap-2 h-9 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-[10px] tracking-wider uppercase font-semibold transition-all disabled:opacity-25 disabled:cursor-not-allowed"
+                >
+                  {testing ? (
+                    <CircleNotch size={11} className="animate-spin" />
+                  ) : (
+                    <Lightning size={11} weight="bold" />
+                  )}
+                  Test
+                </button>
+                <button
+                  onClick={handleSave}
+                  disabled={saving || !isValid}
+                  type="button"
+                  className="flex items-center justify-center gap-2 h-9 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-[10px] tracking-wider uppercase font-semibold transition-all disabled:opacity-25 disabled:cursor-not-allowed"
+                >
+                  {saving ? (
+                    <CircleNotch size={11} className="animate-spin" />
+                  ) : (
+                    <FloppyDisk size={11} weight="bold" />
+                  )}
+                  Save Only
+                </button>
+              </div>
+
+              <div className="text-center text-[10px] text-text-4 mt-1 tracking-wider">
+                ↵ TEST · ⌘↵ SAVE & CONNECT
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FieldLabel({ children }: { children: React.ReactNode }) {
+  return <div className="label-eyebrow text-text-3 mb-1.5">{children}</div>;
+}
+
+function inputCls(error: string | null) {
+  return `w-full h-9 px-3 rounded bg-inset border font-mono text-[12px] text-text placeholder:text-text-4 transition-colors focus:bg-bg ${
+    error
+      ? "border-bad/50 focus:border-bad"
+      : "border-line-soft focus:border-accent"
+  }`;
+}
+
+function FormField({
+  label,
+  required,
+  error,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  error?: string | null;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between mb-1.5">
+        <FieldLabel>
+          {label}
+          {required && <span className="text-accent ml-1">*</span>}
+        </FieldLabel>
+        {error && (
+          <span className="text-[10px] text-bad">{error}</span>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}

@@ -1,0 +1,345 @@
+import { create } from "zustand";
+import type {
+  ConnectionConfig,
+  Tab,
+  TableInfo,
+  SchemaInfo,
+  FunctionInfo,
+  QueryResult,
+  AiMessage,
+  AiSettings,
+} from "./types";
+import { loadWorkspace } from "./workspace";
+
+interface TableViewState {
+  sortCol: string | null;
+  sortDir: "ASC" | "DESC";
+  offset: number;
+  filter: string;
+  data: QueryResult | null;
+  total: number;
+}
+
+interface AppState {
+  // View state
+  view: "connections" | "database";
+  setView: (view: "connections" | "database") => void;
+
+  // Connection management
+  savedConnections: ConnectionConfig[];
+  setSavedConnections: (connections: ConnectionConfig[]) => void;
+  activeConnectionId: string | null;
+  activeConnection: ConnectionConfig | null;
+  setActiveConnection: (config: ConnectionConfig | null) => void;
+  updateActiveConnectionDatabase: (database: string) => void;
+
+  // Database browser
+  databases: string[];
+  setDatabases: (databases: string[]) => void;
+
+  // Schema browser
+  schemas: SchemaInfo[];
+  setSchemas: (schemas: SchemaInfo[]) => void;
+  selectedSchema: string;
+  setSelectedSchema: (schema: string) => void;
+  tables: TableInfo[];
+  setTables: (tables: TableInfo[]) => void;
+  functions: FunctionInfo[];
+  setFunctions: (functions: FunctionInfo[]) => void;
+  sidebarLoading: boolean;
+  setSidebarLoading: (loading: boolean) => void;
+
+  // Tabs
+  tabs: Tab[];
+  activeTabId: string | null;
+  addTab: (tab: Tab) => void;
+  removeTab: (id: string) => void;
+  setActiveTab: (id: string) => void;
+  updateTab: (id: string, updates: Partial<Tab>) => void;
+
+  // Editor completion schema (table → columns)
+  completionSchema: Record<string, string[]>;
+  setCompletionSchema: (schema: Record<string, string[]>) => void;
+
+  // Query editor
+  queryText: string;
+  setQueryText: (text: string) => void;
+  queryResult: QueryResult | null;
+  setQueryResult: (result: QueryResult | null) => void;
+  queryLoading: boolean;
+  setQueryLoading: (loading: boolean) => void;
+  queryError: string | null;
+  setQueryError: (error: string | null) => void;
+
+  // Command palette
+  commandOpen: boolean;
+  setCommandOpen: (open: boolean) => void;
+  toggleCommand: () => void;
+
+  // AI panel
+  aiPanelOpen: boolean;
+  setAiPanelOpen: (open: boolean) => void;
+  toggleAiPanel: () => void;
+
+  // AI
+  chatSessionId: string | null;
+  setChatSessionId: (id: string | null) => void;
+  aiMessages: AiMessage[];
+  setAiMessages: (messages: AiMessage[]) => void;
+  addAiMessage: (message: AiMessage) => void;
+  updateAiMessage: (id: string, patch: Partial<AiMessage>) => void;
+  clearAiMessages: () => void;
+  aiLoading: boolean;
+  setAiLoading: (loading: boolean) => void;
+  aiSettings: AiSettings;
+  setAiSettings: (settings: AiSettings) => void;
+  schemaContext: string;
+  setSchemaContext: (context: string) => void;
+
+  // DataGrid per-table view state + cached data
+  tableViewStates: Record<string, TableViewState>;
+  setTableViewState: (key: string, state: TableViewState) => void;
+  tableViewVersion: Record<string, number>;
+  bumpTableView: (key: string) => void;
+
+  // DataGrid selection context (for AI)
+  gridSelection: { column: string; value: string | null; row: Record<string, string | null> } | null;
+  setGridSelection: (sel: { column: string; value: string | null; row: Record<string, string | null> } | null) => void;
+
+  // AI auto-fix
+  suggestedFix: { original: string; fixed: string; explanation: string } | null;
+  setSuggestedFix: (fix: { original: string; fixed: string; explanation: string } | null) => void;
+
+  // Appearance
+  themeId: string;
+  setThemeId: (id: string) => void;
+
+  // Settings
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+}
+
+export const useStore = create<AppState>((set) => ({
+  view: "connections",
+  setView: (view) => set({ view }),
+
+  savedConnections: [],
+  setSavedConnections: (connections) => set({ savedConnections: connections }),
+  activeConnectionId: null,
+  activeConnection: null,
+  setActiveConnection: (config) => {
+    if (!config) {
+      return set({
+        activeConnection: null,
+        activeConnectionId: null,
+        view: "connections",
+        databases: [],
+        tabs: [],
+        activeTabId: null,
+        queryText: "",
+        queryResult: null,
+        queryError: null,
+        aiMessages: [],
+        chatSessionId: null,
+      });
+    }
+
+    const saved = loadWorkspace(config.id);
+    const tabs = saved?.tabs?.length
+      ? saved.tabs
+      : [{ id: "query-default", type: "query" as const, title: "SQL Query", query: "" }];
+    const activeTabId = saved?.activeTabId ?? tabs[0]?.id ?? null;
+    const activeQueryTab = tabs.find((t) => t.id === activeTabId && t.type === "query");
+
+    return set({
+      activeConnection: config,
+      activeConnectionId: config.id,
+      view: "database",
+      tabs,
+      activeTabId,
+      queryText: activeQueryTab?.query ?? saved?.queryText ?? "",
+      queryResult: null,
+      queryError: null,
+      aiMessages: [],
+      aiPanelOpen: saved?.aiPanelOpen ?? false,
+      selectedSchema: saved?.selectedSchema ?? "public",
+    });
+  },
+  updateActiveConnectionDatabase: (database: string) =>
+    set((state) => ({
+      activeConnection: state.activeConnection
+        ? { ...state.activeConnection, database }
+        : null,
+    })),
+
+  databases: [],
+  setDatabases: (databases) => set({ databases }),
+
+  schemas: [],
+  setSchemas: (schemas) => set({ schemas }),
+  selectedSchema: "public",
+  setSelectedSchema: (schema) => set({ selectedSchema: schema }),
+  tables: [],
+  setTables: (tables) => set({ tables }),
+  functions: [],
+  setFunctions: (functions) => set({ functions }),
+  sidebarLoading: false,
+  setSidebarLoading: (loading) => set({ sidebarLoading: loading }),
+
+  tabs: [],
+  activeTabId: null,
+  addTab: (tab) =>
+    set((state) => {
+      if (tab.type === "query") {
+        const tabs = state.tabs.map((t) =>
+          t.id === state.activeTabId && t.type === "query"
+            ? { ...t, query: state.queryText, queryResult: state.queryResult, queryError: state.queryError, suggestedFix: state.suggestedFix }
+            : t
+        );
+        const queryCount = tabs.filter((t) => t.type === "query").length;
+        const title =
+          tab.title === "SQL Query" && queryCount > 0
+            ? `SQL Query ${queryCount + 1}`
+            : tab.title;
+        return {
+          tabs: [...tabs, { ...tab, title, query: tab.query ?? "" }],
+          activeTabId: tab.id,
+          queryText: tab.query ?? "",
+          queryResult: null,
+          queryError: null,
+          suggestedFix: null,
+        };
+      }
+
+      if (tab.type !== "chart") {
+        const existing = state.tabs.find(
+          (t) =>
+            t.type === tab.type &&
+            t.schema === tab.schema &&
+            t.table === tab.table
+        );
+        if (existing) {
+          return { activeTabId: existing.id };
+        }
+      }
+      return {
+        tabs: [...state.tabs, tab],
+        activeTabId: tab.id,
+      };
+    }),
+  removeTab: (id) =>
+    set((state) => {
+      const idx = state.tabs.findIndex((t) => t.id === id);
+      const newTabs = state.tabs.filter((t) => t.id !== id);
+      let newActiveId = state.activeTabId;
+      const extra: Record<string, unknown> = {};
+
+      if (state.activeTabId === id) {
+        if (newTabs.length > 0) {
+          newActiveId = newTabs[Math.min(idx, newTabs.length - 1)].id;
+          const next = newTabs.find((t) => t.id === newActiveId);
+          if (next?.type === "query") {
+            extra.queryText = next.query ?? "";
+            extra.queryResult = next.queryResult ?? null;
+            extra.queryError = next.queryError ?? null;
+            extra.suggestedFix = next.suggestedFix ?? null;
+          }
+        } else {
+          newActiveId = null;
+          extra.queryText = "";
+          extra.queryResult = null;
+          extra.queryError = null;
+          extra.suggestedFix = null;
+        }
+      }
+      return { tabs: newTabs, activeTabId: newActiveId, ...extra };
+    }),
+  setActiveTab: (id) =>
+    set((state) => {
+      if (id === state.activeTabId) return {};
+
+      const tabs = state.tabs.map((t) =>
+        t.id === state.activeTabId && t.type === "query"
+          ? { ...t, query: state.queryText, queryResult: state.queryResult, queryError: state.queryError, suggestedFix: state.suggestedFix }
+          : t
+      );
+      const target = tabs.find((t) => t.id === id);
+      if (target?.type === "query") {
+        return {
+          tabs,
+          activeTabId: id,
+          queryText: target.query ?? "",
+          queryResult: target.queryResult ?? null,
+          queryError: target.queryError ?? null,
+          suggestedFix: target.suggestedFix ?? null,
+        };
+      }
+      return { tabs, activeTabId: id };
+    }),
+  updateTab: (id, updates) =>
+    set((state) => ({
+      tabs: state.tabs.map((t) => (t.id === id ? { ...t, ...updates } : t)),
+    })),
+
+  completionSchema: {},
+  setCompletionSchema: (completionSchema) => set({ completionSchema }),
+
+  queryText: "",
+  setQueryText: (text) => set({ queryText: text }),
+  queryResult: null,
+  setQueryResult: (result) => set({ queryResult: result }),
+  queryLoading: false,
+  setQueryLoading: (loading) => set({ queryLoading: loading }),
+  queryError: null,
+  setQueryError: (error) => set({ queryError: error }),
+
+  commandOpen: false,
+  setCommandOpen: (open) => set({ commandOpen: open }),
+  toggleCommand: () => set((s) => ({ commandOpen: !s.commandOpen })),
+
+  aiPanelOpen: false,
+  setAiPanelOpen: (open) => set({ aiPanelOpen: open }),
+  toggleAiPanel: () => set((s) => ({ aiPanelOpen: !s.aiPanelOpen })),
+
+  chatSessionId: null,
+  setChatSessionId: (id) => set({ chatSessionId: id }),
+  aiMessages: [],
+  setAiMessages: (messages) => set({ aiMessages: messages }),
+  addAiMessage: (message) =>
+    set((state) => ({ aiMessages: [...state.aiMessages, message] })),
+  updateAiMessage: (id, patch) =>
+    set((state) => ({
+      aiMessages: state.aiMessages.map((m) =>
+        m.id === id ? { ...m, ...patch } : m
+      ),
+    })),
+  clearAiMessages: () => set({ aiMessages: [] }),
+  aiLoading: false,
+  setAiLoading: (loading) => set({ aiLoading: loading }),
+  aiSettings: {
+    provider: "openai",
+    apiKey: "",
+    model: "",
+    baseUrl: "",
+  },
+  setAiSettings: (settings) => set({ aiSettings: settings }),
+  schemaContext: "",
+  setSchemaContext: (context) => set({ schemaContext: context }),
+
+  themeId: "amber",
+  setThemeId: (id) => set({ themeId: id }),
+
+  tableViewStates: {},
+  setTableViewState: (key, state) => set((s) => ({ tableViewStates: { ...s.tableViewStates, [key]: state } })),
+  tableViewVersion: {},
+  bumpTableView: (key) => set((s) => ({ tableViewVersion: { ...s.tableViewVersion, [key]: (s.tableViewVersion[key] ?? 0) + 1 } })),
+
+  gridSelection: null,
+  setGridSelection: (sel) => set({ gridSelection: sel }),
+
+  suggestedFix: null,
+  setSuggestedFix: (fix) => set({ suggestedFix: fix }),
+
+  settingsOpen: false,
+  setSettingsOpen: (open) => set({ settingsOpen: open }),
+}));
