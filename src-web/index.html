@@ -1,0 +1,1364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Selekt &mdash; The Database Client for People Who Think in SQL</title>
+  <meta name="description" content="A native desktop database client with AI assistance, schema-aware autocompletion, and a warm dark interface that gets out of your way." />
+  <meta property="og:title" content="Selekt &mdash; The Database Client for People Who Think in SQL" />
+  <meta property="og:description" content="Native desktop database client with AI assistance, schema-aware autocompletion, and a warm dark interface. Built with Rust. Free and open source." />
+  <meta property="og:image" content="images/hero-screenshot.png" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#0f0e0c" />
+  <link rel="icon" type="image/png" href="images/selekt-icon.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ── Reset ──────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+
+    /* ── Tokens ─────────────────────────────────────────── */
+    :root {
+      --bg: #0f0e0c;
+      --bg-2: #1d1b18;
+      --bg-3: #252320;
+      --line: #302c24;
+      --line-soft: #242119;
+      --line-strong: #443e32;
+      --text: #ede4d3;
+      --text-2: #b0a692;
+      --text-3: #766e5c;
+      --text-4: #4d4639;
+      --accent: #f5b13d;
+      --accent-bright: #ffc857;
+      --accent-deep: #c08818;
+      --accent-soft: rgba(245, 177, 61, 0.10);
+      --accent-medium: rgba(245, 177, 61, 0.20);
+      --accent-glow: rgba(245, 177, 61, 0.45);
+      --ok: #7dba6a;
+      --info: #6db3c9;
+      --orchid: #d47ab5;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    ::selection {
+      background: var(--accent-medium);
+      color: var(--accent-bright);
+    }
+
+    a { color: var(--accent); text-decoration: none; transition: color 0.2s; }
+    a:hover { color: var(--accent-bright); }
+
+    img { max-width: 100%; height: auto; display: block; }
+
+    /* ── Grain Overlay ──────────────────────────────────── */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9999;
+      opacity: 0.025;
+      mix-blend-mode: overlay;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    }
+
+    .mb-0 {
+      margin-bottom: 0 !important;
+    }
+
+    /* ── Nav ────────────────────────────────────────────── */
+    .nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      padding: 0 32px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(15, 14, 12, 0.8);
+      backdrop-filter: blur(20px) saturate(1.4);
+      -webkit-backdrop-filter: blur(20px) saturate(1.4);
+      border-bottom: 1px solid var(--line-soft);
+      transition: background 0.3s;
+    }
+
+    .nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .nav-icon {
+      width: 28px;
+      height: 28px;
+      object-fit: contain;
+    }
+
+    .nav-wordmark {
+      height: 22px;
+      opacity: 0.9;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 32px;
+    }
+
+    .nav-link {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-2);
+      transition: color 0.2s;
+    }
+    .nav-link:hover { color: var(--text); }
+
+    .nav-cta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--bg);
+      background: var(--accent);
+      padding: 8px 20px;
+      border-radius: 6px;
+      transition: background 0.2s, transform 0.15s;
+      cursor: pointer;
+      border: none;
+    }
+    .nav-cta:hover { background: var(--accent-bright); color: var(--bg); transform: translateY(-1px); }
+
+    /* ── Container ──────────────────────────────────────── */
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 32px;
+    }
+
+    /* ── Hero ───────────────────────────────────────────── */
+    .hero {
+      padding: 160px 0 80px;
+      text-align: center;
+      position: relative;
+    }
+
+    .hero-glow {
+      position: absolute;
+      top: -60px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 600px;
+      height: 400px;
+      background: radial-gradient(ellipse, rgba(245, 177, 61, 0.06) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .hero-icon {
+      width: 140px;
+      height: 140px;
+      margin: 0 auto 32px;
+      filter: drop-shadow(0 8px 24px rgba(245, 177, 61, 0.2));
+      opacity: 0;
+      animation: fadeUp 0.7s 0.25s forwards;
+    }
+
+    .hero-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 24px;
+      opacity: 0;
+      animation: fadeUp 0.7s 0.1s forwards;
+    }
+
+    .hero-wordmark {
+      height: 56px;
+      margin: 0 auto 32px;
+      opacity: 0;
+      animation: fadeUp 0.7s 0.2s forwards;
+    }
+
+    .hero-headline {
+      font-family: var(--font-mono);
+      font-size: clamp(28px, 4vw, 44px);
+      font-weight: 300;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      max-width: 700px;
+      margin: 0 auto 24px;
+      opacity: 0;
+      animation: fadeUp 0.7s 0.35s forwards;
+    }
+
+    .hero-headline em {
+      font-style: normal;
+      color: var(--accent);
+      text-shadow: 0 0 30px var(--accent-glow);
+    }
+
+    /* ── Rotating words ────────────────────────────────── */
+    .hero-rotate {
+      display: inline-block;
+      position: relative;
+      vertical-align: bottom;
+      height: 1.25em;
+      min-width: 5ch;
+    }
+
+
+
+    .hero-rotate-word {
+      position: absolute;
+      left: 0;
+      top: 0;
+      height: 1.25em;
+      line-height: 1.25;
+      color: var(--accent);
+      text-shadow: 0 0 30px var(--accent-glow);
+      white-space: nowrap;
+      opacity: 0;
+      transform: translateY(0.3em);
+      animation: wordCycle 10s infinite;
+    }
+
+    .hero-rotate-word:nth-child(1) { animation-delay: 0s; }
+    .hero-rotate-word:nth-child(2) { animation-delay: 2s; }
+    .hero-rotate-word:nth-child(3) { animation-delay: 4s; }
+    .hero-rotate-word:nth-child(4) { animation-delay: 6s; }
+    .hero-rotate-word:nth-child(5) { animation-delay: 8s; }
+
+    @keyframes wordCycle {
+      0%      { opacity: 0; transform: translateY(0.3em); }
+      3%      { opacity: 1; transform: translateY(0); }
+      18%     { opacity: 1; transform: translateY(0); }
+      21%     { opacity: 0; transform: translateY(-0.3em); }
+      100%    { opacity: 0; }
+    }
+
+
+    .hero-sub {
+      font-size: 17px;
+      color: var(--text-2);
+      max-width: 540px;
+      margin: 0 auto 48px;
+      line-height: 1.7;
+      opacity: 0;
+      animation: fadeUp 0.7s 0.5s forwards;
+    }
+
+    .hero-actions {
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      opacity: 0;
+      animation: fadeUp 0.7s 0.65s forwards;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--bg);
+      background: var(--accent);
+      padding: 14px 32px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
+      box-shadow: 0 4px 24px rgba(245, 177, 61, 0.2);
+    }
+    .btn-primary:hover {
+      background: var(--accent-bright);
+      color: var(--bg);
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(245, 177, 61, 0.3);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-2);
+      background: transparent;
+      padding: 14px 32px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s, transform 0.15s;
+    }
+    .btn-secondary:hover {
+      border-color: var(--accent-deep);
+      color: var(--text);
+      transform: translateY(-2px);
+    }
+
+    .hero-meta {
+      margin-top: 24px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-4);
+      letter-spacing: 0.04em;
+      opacity: 0;
+      animation: fadeUp 0.7s 0.8s forwards;
+    }
+
+    /* ── Showcase ───────────────────────────────────────── */
+    .showcase {
+      padding: 40px 0 100px;
+      position: relative;
+    }
+
+    .showcase-wrapper {
+      position: relative;
+      padding: 40px;
+    }
+
+    .showcase-wrapper::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at 50% 60%, rgba(245, 177, 61, 0.07) 0%, rgba(192, 136, 24, 0.03) 40%, transparent 70%);
+      border-radius: 24px;
+      pointer-events: none;
+    }
+
+    .showcase-frame {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      opacity: 0;
+      animation: fadeScale 0.9s 0.4s forwards;
+    }
+
+    .showcase-frame img {
+      width: 100%;
+      display: block;
+    }
+
+    .showcase-glow {
+      position: absolute;
+      bottom: -60px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 80%;
+      height: 200px;
+      background: radial-gradient(ellipse, rgba(245, 177, 61, 0.05) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    /* ── Features ───────────────────────────────────────── */
+    .features {
+      padding: 100px 0;
+    }
+
+    .section-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 16px;
+    }
+
+    .section-title {
+      font-family: var(--font-mono);
+      font-size: clamp(24px, 3vw, 36px);
+      font-weight: 300;
+      line-height: 1.3;
+      letter-spacing: -0.015em;
+      color: var(--text);
+      margin-bottom: 64px;
+      max-width: 600px;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0;
+    }
+
+    .feature-card {
+      padding: 36px 40px;
+      position: relative;
+      border-bottom: 1px solid var(--line-soft);
+      transition: background 0.2s;
+    }
+    .feature-card:nth-child(odd) {
+      border-right: 1px solid var(--line-soft);
+    }
+    .feature-card:nth-last-child(-n+2) {
+      border-bottom: none;
+    }
+
+    .feature-card:hover { background: var(--bg-2); }
+
+    .feature-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent-deep);
+      letter-spacing: 0.06em;
+      margin-bottom: 12px;
+    }
+
+    .feature-title {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--accent);
+      margin-bottom: 10px;
+      letter-spacing: -0.01em;
+    }
+
+    .feature-desc {
+      font-size: 14px;
+      color: var(--text-2);
+      line-height: 1.65;
+      max-width: 420px;
+    }
+
+    @media (max-width: 600px) {
+      .features-grid { grid-template-columns: 1fr; }
+      .feature-card:nth-child(odd) { border-right: none; }
+      .feature-card { border-bottom: 1px solid var(--line-soft); }
+      .feature-card:last-child { border-bottom: none; }
+    }
+
+    /* ── Showcase Split ─────────────────────────────────── */
+    .split {
+      padding: 100px 0;
+    }
+
+    .split-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 64px;
+      align-items: center;
+    }
+    .split-row.reverse { direction: rtl; }
+    .split-row.reverse > * { direction: ltr; }
+
+    .split-content {
+      max-width: 460px;
+    }
+
+    .split-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 16px;
+    }
+
+    .split-title {
+      font-family: var(--font-mono);
+      font-size: clamp(22px, 2.5vw, 30px);
+      font-weight: 400;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+
+    .split-desc {
+      font-size: 15px;
+      color: var(--text-2);
+      line-height: 1.7;
+      margin-bottom: 24px;
+    }
+
+    .split-detail {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-3);
+      line-height: 1.8;
+    }
+
+    .split-detail code {
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+    }
+
+    .split-image {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .split-image img {
+      width: 100%;
+      display: block;
+    }
+
+    /* ── Feature Detail (stacked: text above, zoomed crop below) ── */
+    .feature-detail-section {
+      padding: 80px 0;
+    }
+
+    .feature-detail {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+
+    .feature-detail .split-title {
+      margin-bottom: 12px;
+    }
+
+    .feature-detail .split-desc {
+      margin-bottom: 32px;
+    }
+
+    .feature-detail-image {
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--line-soft);
+    }
+
+    .feature-detail-image img {
+      width: 100%;
+      display: block;
+    }
+
+    /* ── Feature Showcase (text + positioned screenshot in container) ── */
+    .feat-showcase {
+      background: var(--bg-2);
+      border-radius: 16px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      min-height: 420px;
+    }
+
+    .feat-showcase-1fr-2fr {
+      grid-template-columns: 1fr 2fr;
+    }
+
+    .feat-showcase-card {
+      padding: 24px;
+      background: rgba(39, 37, 34, 0.7);
+      border-radius: 16px;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      box-shadow:
+        0 0 48px 84px rgba(0, 0, 0, 0.55),
+        0 0 0 18px rgba(39,37,34,0.22);
+      /* Extra large, darker, fully blurred outer shadow on all edges */
+    }
+
+    .feat-showcase-text {
+      padding: 56px 48px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      z-index: 1;
+    }
+
+    .feat-showcase-screen {
+      position: relative;
+    }
+
+    .feat-showcase-screen img {
+      position: absolute;
+      height: 180%;
+      width: auto;
+      max-width: none;
+    }
+
+    .feat-showcase-screen.from-right img {
+      right: 0;
+    }
+
+    .feat-showcase-screen.from-left img {
+      left: 0;
+    }
+
+    .feat-showcase.reverse {
+      grid-template-columns: 1fr 1fr;
+      direction: rtl;
+    }
+    .feat-showcase.reverse > * {
+      direction: ltr;
+    }
+
+    @media (max-width: 900px) {
+      .feat-showcase,
+      .feat-showcase.reverse {
+        grid-template-columns: 1fr;
+        direction: ltr;
+      }
+      .feat-showcase-text { padding: 40px 32px; }
+      .feat-showcase-screen {
+        height: 280px;
+        position: relative;
+      }
+    }
+
+    /* ── Themes Section ─────────────────────────────────── */
+    .themes-section {
+      padding: 100px 0;
+      text-align: center;
+    }
+
+    .theme-swatches {
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      margin-top: 48px;
+      flex-wrap: wrap;
+    }
+
+    .theme-swatch {
+      width: 64px;
+      height: 64px;
+      border-radius: 12px;
+      position: relative;
+      cursor: default;
+      transition: transform 0.2s, box-shadow 0.2s;
+      border: 2px solid transparent;
+    }
+    .theme-swatch:hover {
+      transform: scale(1.1);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+
+    .theme-swatch-name {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-3);
+      margin-top: 8px;
+      text-align: center;
+      letter-spacing: 0.04em;
+    }
+
+    .theme-swatch-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ── Download / CTA ─────────────────────────────────── */
+    .download {
+      padding: 120px 0;
+      text-align: center;
+      position: relative;
+    }
+
+    .download-glow {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 500px;
+      height: 300px;
+      background: radial-gradient(ellipse, rgba(245, 177, 61, 0.05) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .download-title {
+      font-family: var(--font-mono);
+      font-size: clamp(28px, 3.5vw, 42px);
+      font-weight: 300;
+      line-height: 1.3;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+
+    .download-sub {
+      font-size: 16px;
+      color: var(--text-2);
+      margin-bottom: 48px;
+      max-width: 480px;
+      margin-left: auto;
+      margin-right: auto;
+      line-height: 1.7;
+    }
+
+    .download-buttons {
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 32px;
+    }
+
+    .dl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: var(--text);
+      background: var(--bg-2);
+      padding: 16px 28px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s, transform 0.15s;
+    }
+    .dl-btn:hover {
+      border-color: var(--accent-deep);
+      background: var(--bg-3);
+      color: var(--text);
+      transform: translateY(-2px);
+    }
+
+    .dl-btn svg { width: 20px; height: 20px; flex-shrink: 0; }
+
+    .dl-btn-label {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+    }
+
+    .dl-btn-small {
+      font-size: 10px;
+      color: var(--text-3);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .dl-btn-os {
+      font-weight: 600;
+    }
+
+    /* ── Footer ─────────────────────────────────────────── */
+    .footer {
+      padding: 48px 0;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .footer-left {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .footer-wordmark {
+      height: 16px;
+      opacity: 0.5;
+    }
+
+    .footer-copy {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-4);
+      letter-spacing: 0.04em;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 24px;
+    }
+
+    .footer-link {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-3);
+      letter-spacing: 0.04em;
+      transition: color 0.2s;
+    }
+    .footer-link:hover { color: var(--text); }
+
+    /* ── Divider ────────────────────────────────────────── */
+    .divider {
+      height: 1px;
+      background: var(--line-soft);
+      margin: 0;
+      border: none;
+    }
+
+    /* ── Code Block (for inline demo) ───────────────────── */
+    .code-block {
+      background: var(--bg-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 24px 28px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.7;
+      color: var(--text-2);
+      text-align: left;
+      overflow-x: auto;
+      margin-top: 32px;
+    }
+
+    .code-block .kw { color: var(--accent); }
+    .code-block .str { color: var(--ok); }
+    .code-block .fn { color: var(--info); }
+    .code-block .cm { color: var(--text-4); font-style: italic; }
+    .code-block .op { color: var(--text-3); }
+
+    /* ── Animations ─────────────────────────────────────── */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes fadeScale {
+      from { opacity: 0; transform: scale(0.97) translateY(20px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    /* Scroll-triggered reveals */
+    .reveal {
+      opacity: 0;
+      transform: translateY(24px);
+      transition: opacity 0.7s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Staggered feature cards */
+    .features-grid.visible .feature-card {
+      opacity: 0;
+      animation: fadeUp 0.5s forwards;
+    }
+    .features-grid.visible .feature-card:nth-child(1) { animation-delay: 0s; }
+    .features-grid.visible .feature-card:nth-child(2) { animation-delay: 0.08s; }
+    .features-grid.visible .feature-card:nth-child(3) { animation-delay: 0.16s; }
+    .features-grid.visible .feature-card:nth-child(4) { animation-delay: 0.24s; }
+    .features-grid.visible .feature-card:nth-child(5) { animation-delay: 0.32s; }
+    .features-grid.visible .feature-card:nth-child(6) { animation-delay: 0.4s; }
+
+    /* ── Responsive ─────────────────────────────────────── */
+    @media (max-width: 900px) {
+      .features-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .feature-card:first-child { border-radius: 12px 0 0 0; }
+      .feature-card:nth-child(2) { border-radius: 0 12px 0 0; }
+      .feature-card:nth-child(3) { border-radius: 0; }
+      .feature-card:nth-child(4) { border-radius: 0; }
+      .feature-card:nth-child(5) { border-radius: 0 0 0 12px; }
+      .feature-card:last-child { border-radius: 0 0 12px 0; }
+
+      .split-row, .split-row.reverse {
+        grid-template-columns: 1fr;
+        gap: 40px;
+        direction: ltr;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .nav { padding: 0 20px; }
+      .nav-links { gap: 16px; }
+      .nav-link { display: none; }
+      .container { padding: 0 20px; }
+      .hero { padding: 120px 0 60px; }
+      .features-grid { grid-template-columns: 1fr; }
+      .feature-card { border-radius: 0 !important; }
+      .feature-card:first-child { border-radius: 12px 12px 0 0 !important; }
+      .feature-card:last-child { border-radius: 0 0 12px 12px !important; }
+      .footer-inner { flex-direction: column; gap: 16px; text-align: center; }
+      .footer-left { flex-direction: column; gap: 8px; }
+      .dl-btn { width: 100%; justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ─── Nav ──────────────────────────────────────────── -->
+  <nav class="nav">
+    <div class="nav-brand">
+    <img src="images/selekt-icon.png" alt="Selekt" class="nav-icon" />
+    <svg class="nav-wordmark" viewBox="0 0 1020 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <g transform="translate(30, 50)" stroke="#ECE6D8" stroke-width="38" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <g transform="translate(0, 0)"><path d="M 153 50 C 153 28, 136 19, 112 19 L 60 19 C 35 19, 19 36, 19 59 C 19 82, 35 100, 60 100 L 111 100 C 135 100, 153 117, 153 140 C 153 164, 136 181, 112 181 L 60 181 C 35 181, 19 171, 19 148"/></g>
+        <g transform="translate(204, 0)"><line x1="19" y1="19" x2="101" y2="19"/><line x1="19" y1="100" x2="101" y2="100" stroke="#F89437"/><line x1="19" y1="181" x2="101" y2="181"/></g>
+        <g transform="translate(356, 0)"><line x1="19" y1="19" x2="19" y2="181"/><line x1="19" y1="181" x2="81" y2="181"/></g>
+        <g transform="translate(488, 0)"><line x1="19" y1="19" x2="101" y2="19"/><line x1="19" y1="100" x2="101" y2="100" stroke="#F89437"/><line x1="19" y1="181" x2="101" y2="181"/></g>
+        <g transform="translate(640, 0)"><line x1="19" y1="19" x2="19" y2="181"/><line x1="111" y1="19" x2="38" y2="100"/><line x1="38" y1="100" x2="111" y2="181"/></g>
+        <g transform="translate(802, 0)"><line x1="19" y1="19" x2="119" y2="19"/><line x1="69" y1="19" x2="69" y2="181"/></g>
+      </g>
+    </svg>
+    </div>
+    <div class="nav-links">
+      <a href="#features" class="nav-link">Features</a>
+      <a href="#ai" class="nav-link">AI</a>
+      <a href="#download" class="nav-link">Download</a>
+      <a href="https://github.com/joshcrawmer4/selekt" class="nav-link" target="_blank" rel="noopener">GitHub</a>
+      <a href="#download" class="nav-cta">Download</a>
+    </div>
+  </nav>
+
+  <!-- ─── Hero ─────────────────────────────────────────── -->
+  <section class="hero">
+    <div class="hero-glow"></div>
+    <div class="container">
+      <svg class="hero-wordmark" viewBox="0 0 1020 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <g transform="translate(30, 50)" stroke="#ECE6D8" stroke-width="38" stroke-linecap="round" stroke-linejoin="round" fill="none">
+          <g transform="translate(0, 0)"><path d="M 153 50 C 153 28, 136 19, 112 19 L 60 19 C 35 19, 19 36, 19 59 C 19 82, 35 100, 60 100 L 111 100 C 135 100, 153 117, 153 140 C 153 164, 136 181, 112 181 L 60 181 C 35 181, 19 171, 19 148"/></g>
+          <g transform="translate(204, 0)"><line x1="19" y1="19" x2="101" y2="19"/><line x1="19" y1="100" x2="101" y2="100" stroke="#F89437"/><line x1="19" y1="181" x2="101" y2="181"/></g>
+          <g transform="translate(356, 0)"><line x1="19" y1="19" x2="19" y2="181"/><line x1="19" y1="181" x2="81" y2="181"/></g>
+          <g transform="translate(488, 0)"><line x1="19" y1="19" x2="101" y2="19"/><line x1="19" y1="100" x2="101" y2="100" stroke="#F89437"/><line x1="19" y1="181" x2="101" y2="181"/></g>
+          <g transform="translate(640, 0)"><line x1="19" y1="19" x2="19" y2="181"/><line x1="111" y1="19" x2="38" y2="100"/><line x1="38" y1="100" x2="111" y2="181"/></g>
+          <g transform="translate(802, 0)"><line x1="19" y1="19" x2="119" y2="19"/><line x1="69" y1="19" x2="69" y2="181"/></g>
+        </g>
+      </svg>
+
+      <img src="images/selekt-icon.png" alt="" class="hero-icon" />
+
+      <h1 class="hero-headline">The database client for people who <em>think in</em>
+        <span class="hero-rotate">
+          <span class="hero-rotate-word">SQL</span>
+          <span class="hero-rotate-word">English</span>
+          <span class="hero-rotate-word">queries</span>
+          <span class="hero-rotate-word">charts</span>
+          <span class="hero-rotate-word">data</span>
+        </span>
+      </h1>
+      <p class="hero-sub">Agentic AI. Built with Rust. Free and open source.</p>
+
+      <div class="hero-actions">
+        <a href="#download" class="btn-primary">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download for Mac
+        </a>
+        <a href="https://github.com/joshcrawmer4/selekt" class="btn-secondary" target="_blank" rel="noopener">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
+          View on GitHub
+        </a>
+      </div>
+
+      <p class="hero-meta">macOS &middot; Windows &middot; Linux &nbsp;&mdash;&nbsp; Supports PostgreSQL &amp; SQLite</p>
+    </div>
+  </section>
+
+  <!-- ─── Showcase ─────────────────────────────────────── -->
+  <section class="showcase">
+    <div class="container">
+      <div class="showcase-wrapper">
+        <div class="showcase-frame">
+          <img src="images/hero-screenshot.png" alt="Selekt app with SQL editor querying customer revenue, data grid showing results sorted by revenue, sidebar with tables, views, and functions" loading="eager" />
+        </div>
+        <div class="showcase-glow"></div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <!-- ─── Features ─────────────────────────────────────── -->
+  <section class="features" id="features">
+    <div class="container">
+      <div class="reveal">
+        <div class="section-label">What sets Selekt apart</div>
+        <h2 class="section-title">AI-native, Rust-fast, actually free</h2>
+      </div>
+
+      <div class="features-grid reveal">
+        <div class="feature-card">
+          <div class="feature-num">01</div>
+          <div class="feature-title">Agentic AI</div>
+          <div class="feature-desc">The AI assistant doesn&rsquo;t just write SQL &mdash; it runs queries, opens tables, applies filters, generates charts, and navigates your schema. It acts on your database, not just talks about it.</div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-num">02</div>
+          <div class="feature-title">Natural Language Filters</div>
+          <div class="feature-desc">Type English in any table&rsquo;s filter bar. &ldquo;Shipped orders over $200&rdquo; becomes a WHERE clause against your actual schema. Or type raw SQL. The bar accepts both.</div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-num">03</div>
+          <div class="feature-title">Cmd+I to Generate</div>
+          <div class="feature-desc">Open the prompt bar in the editor, describe what you need in plain English, and AI generates the full query. Optionally auto-runs read-only queries.</div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-num">04</div>
+          <div class="feature-title">Cmd+K to Edit</div>
+          <div class="feature-desc">Select SQL, hit <code>Cmd+K</code>, describe your change. AI rewrites the selection inline and shows a diff you can accept or reject with a keystroke.</div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-num">05</div>
+          <div class="feature-title">AI Quick Fix</div>
+          <div class="feature-desc">Query fails? Selekt reads the error, understands your schema, and offers a corrected query. One click to apply and keep going.</div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-num">06</div>
+          <div class="feature-title">Free &amp; Open Source</div>
+          <div class="feature-desc">MIT licensed. No subscriptions, no seat limits, no feature gates. Bring your own AI key for the intelligence features, or use it as a straight SQL client for free.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <!-- ─── AI Deep Dive ─────────────────────────────────── -->
+  <section id="ai" style="padding: 80px 0;">
+    <div class="container">
+      <div class="feat-showcase reveal">
+        <div class="feat-showcase-text">
+          <div class="feat-showcase-card">
+          <div class="split-label">AI Assistant</div>
+          <h2 class="split-title">AI that acts</h2>
+          <p class="split-desc">Not just a chat window. Selekt&rsquo;s AI drives the app &mdash; it runs queries, opens tables, applies filters, generates charts, and navigates your schema. Ask a question and watch the answer appear in your workspace.</p>
+          <div class="split-detail">
+            Runs queries and shows results directly in the editor<br/>
+            Opens tables, switches schemas, applies filters<br/>
+            Generates charts from results<br/>
+          </div>
+          </div>
+        </div>
+        <div class="feat-showcase-screen from-right">
+          <img src="images/ai-panel-screenshot.png" alt="Selekt AI assistant finding customers with no orders, showing generated SQL, formatted results table, and analysis" loading="lazy" style="top: -85px; right: -50px;" />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─── Cmd+I Generate ────────────────────────────────── -->
+  <section style="padding: 40px 0;">
+    <div class="container">
+      <div class="feat-showcase reverse reveal">
+        <div class="feat-showcase-text">
+          <div class="feat-showcase-card">
+            <div class="split-label">Cmd+I to Generate</div>
+            <h2 class="split-title">Describe it, generate it</h2>
+            <p class="split-desc mb-0">Hit <code>Cmd+I</code> to open a prompt bar right in the editor. Describe what you need in plain English and AI generates the full query. Read-only queries can auto-run so you see results instantly.</p>
+          </div>
+        </div>
+        <div class="feat-showcase-screen from-right">
+          <img src="images/cmd-i-generate.png" alt="Cmd+I generate bar with natural language prompt" loading="lazy" style="top: -15%; right: -344px;" />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─── Cmd+K Inline Edit ──────────────────────────────── -->
+  <section style="padding: 40px 0;">
+    <div class="container">
+      <div class="feat-showcase reveal">
+        <div class="feat-showcase-text">
+          <div class="feat-showcase-card">
+          <div class="split-label">Cmd+K to Edit</div>
+          <h2 class="split-title">Edit SQL with a prompt</h2>
+          <p class="split-desc mb-0">Select SQL, hit <code>Cmd+K</code>, describe your change. AI rewrites the selection inline and shows a diff with new lines highlighted in green. Accept or reject with a keystroke.</p>
+        </div>
+        </div>
+        <div class="feat-showcase-screen from-right">
+          <img src="images/cmd-k-post-gen.png" alt="Cmd+K inline edit showing a HAVING clause added with green diff highlighting and accept/reject buttons" loading="lazy" style="top: -15%; right: -344px;" />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─── NL Filters ───────────────────────────────────── -->
+  <section style="padding: 40px 0;">
+    <div class="container">
+      <div class="feat-showcase reveal">
+        <div class="feat-showcase-text">
+          <div class="feat-showcase-card">
+            <div class="split-label">Natural Language Filters</div>
+            <h2 class="split-title">Filter in plain English</h2>
+            <p class="split-desc">Type &ldquo;shipped orders over $200&rdquo; in the filter bar and AI resolves it to a proper WHERE clause. The generated SQL is shown inline so you can verify exactly what&rsquo;s running. Or just type raw SQL; the bar accepts both.</p>
+          </div>
+        </div>
+        <div class="feat-showcase-screen from-left">
+          <img src="images/nl-filter.png" alt="Natural language filter showing 'shipped orders over $200' resolved to SQL with 2 matching rows" loading="lazy" style="top: -5%; left: -248px;" />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─── Quick Fix ────────────────────────────────────── -->
+  <section style="padding: 40px 0;">
+    <div class="container">
+      <div class="feat-showcase reverse reveal">
+        <div class="feat-showcase-text">
+          <div class="feat-showcase-card">
+            <div class="split-label">AI Quick Fix</div>
+            <h2 class="split-title">Errors fixed in one click</h2>
+            <p class="split-desc">When a query fails, Selekt reads the error and your schema, then suggests a corrected query you can apply with a single click. No more copy-pasting error messages into a chat window.</p>
+          </div>
+        </div>
+        <div class="feat-showcase-screen from-left">
+          <img src="images/ai-quick-fix-2.png" alt="AI quick fix showing a column name error with an Apply Fix button" loading="lazy" style="top: -86px; left: -280px;" />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <!-- ─── Themes ───────────────────────────────────────── -->
+  <section class="themes-section reveal">
+    <div class="container">
+      <div class="section-label">Personalize</div>
+      <h2 class="section-title" style="text-align:center; margin-left:auto; margin-right:auto;">Choose your accent</h2>
+      <p style="color: var(--text-2); max-width: 480px; margin: 0 auto; font-size: 15px; line-height: 1.7;">Nine carefully tuned accent palettes, each with matching syntax highlighting, selection colors, and glow effects. All on the same warm dark canvas.</p>
+
+      <div class="theme-swatches">
+        <div class="theme-swatch-wrapper">
+          <div class="theme-swatch" style="background: #d48a96;"></div>
+          <span class="theme-swatch-name">Rose</span>
+        </div>
+        <div class="theme-swatch-wrapper">
+          <div class="theme-swatch" style="background: #d4956a;"></div>
+          <span class="theme-swatch-name">Copper</span>
+        </div>
+        <div class="theme-swatch-wrapper">
+          <div class="theme-swatch" style="background: #f5b13d; border-color: var(--accent-bright);"></div>
+          <span class="theme-swatch-name">Amber</span>
+        </div>
+        <div class="theme-swatch-wrapper">
+          <div class="theme-swatch" style="background: #8bba6a;"></div>
+          <span class="theme-swatch-name">Sage</span>
+        </div>
+        <div class="theme-swatch-wrapper">
+          <div class="theme-swatch" style="background: #5bbaa7;"></div>
+          <span class="theme-swatch-name">Teal</span>
+        </div>
+        <div class="theme-swatch-wrapper">
+          <div class="theme-swatch" style="background: #8ab4d6;"></div>
+          <span class="theme-swatch-name">Ice</span>
+        </div>
+        <div class="theme-swatch-wrapper">
+          <div class="theme-swatch" style="background: #a890d4;"></div>
+          <span class="theme-swatch-name">Lavender</span>
+        </div>
+        <div class="theme-swatch-wrapper">
+          <div class="theme-swatch" style="background: #d47ab5;"></div>
+          <span class="theme-swatch-name">Orchid</span>
+        </div>
+        <div class="theme-swatch-wrapper">
+          <div class="theme-swatch" style="background: #a0998f;"></div>
+          <span class="theme-swatch-name">Slate</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <!-- ─── Built With ───────────────────────────────────── -->
+  <section class="features" style="padding: 80px 0;">
+    <div class="container">
+      <div class="reveal" style="text-align: center;">
+        <div class="section-label">Under the Hood</div>
+        <h2 class="section-title" style="text-align:center; margin-left:auto; margin-right:auto;">Serious foundations</h2>
+      </div>
+
+      <div class="code-block reveal" style="max-width: 680px; margin: 0 auto;">
+        <span class="cm">-- selekt.toml</span><br/>
+        <span class="kw">runtime</span> <span class="op">=</span> <span class="str">"Tauri v2"</span><br/>
+        <span class="kw">backend</span> <span class="op">=</span> <span class="str">"Rust"</span><br/>
+        <span class="kw">frontend</span> <span class="op">=</span> <span class="str">"React + TypeScript"</span><br/>
+        <span class="kw">styling</span> <span class="op">=</span> <span class="str">"Tailwind CSS"</span><br/>
+        <span class="kw">editor</span> <span class="op">=</span> <span class="str">"CodeMirror"</span><br/>
+        <span class="kw">state</span> <span class="op">=</span> <span class="str">"Zustand"</span><br/>
+        <span class="kw">local_db</span> <span class="op">=</span> <span class="str">"SQLite"</span><br/><br/>
+        <span class="cm">-- Native desktop app. No Electron. Small binary.</span><br/>
+        <span class="cm">-- Queries execute in Rust.</span>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <!-- ─── BYOK ─────────────────────────────────────────── -->
+  <section style="padding: 80px 0;">
+    <div class="container">
+      <div class="reveal" style="max-width: 680px; margin: 0 auto; text-align: center;">
+        <div class="section-label">Bring Your Own Key</div>
+        <h2 class="section-title" style="text-align:center; margin-left:auto; margin-right:auto; margin-bottom: 20px;">Your API key. Your model. Your choice.</h2>
+        <p style="color: var(--text-2); font-size: 15px; line-height: 1.7;">Selekt doesn&rsquo;t route through a proxy or charge for AI usage. Plug in your own API key, run locally with Ollama, or use your existing Claude subscription. Choose your model, set a custom base URL if needed. No account with us required.</p>
+
+        <div style="display: inline-flex; align-items: center; gap: 10px; margin-top: 32px; padding: 12px 24px; background: var(--accent-soft); border: 1px solid rgba(245, 177, 61, 0.15); border-radius: 8px;">
+          <img src="images/anthropic.svg" alt="" style="width: 18px; height: 18px; filter: brightness(0) invert(0.85);" />
+          <span style="font-family: var(--font-mono); font-size: 13px; color: var(--accent); font-weight: 500;">Claude Code subscribers &mdash; use your existing plan, no extra API costs</span>
+        </div>
+
+        <div style="display: flex; justify-content: center; align-items: center; gap: 40px; margin-top: 32px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 8px; opacity: 0.45;">
+            <img src="images/openai.svg" alt="OpenAI" style="width: 20px; height: 20px; filter: brightness(0) invert(0.7);" />
+            <span style="font-family: var(--font-mono); font-size: 13px; color: var(--text-3); font-weight: 500;">OpenAI</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; opacity: 0.45;">
+            <img src="images/anthropic.svg" alt="Anthropic" style="width: 20px; height: 20px; filter: brightness(0) invert(0.7);" />
+            <span style="font-family: var(--font-mono); font-size: 13px; color: var(--text-3); font-weight: 500;">Anthropic</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; opacity: 0.45;">
+            <img src="images/gemini.svg" alt="Google Gemini" style="width: 20px; height: 20px; filter: brightness(0) invert(0.7);" />
+            <span style="font-family: var(--font-mono); font-size: 13px; color: var(--text-3); font-weight: 500;">Gemini</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; opacity: 0.45;">
+            <img src="images/mistral.svg" alt="Mistral" style="width: 20px; height: 20px; filter: brightness(0) invert(0.7);" />
+            <span style="font-family: var(--font-mono); font-size: 13px; color: var(--text-3); font-weight: 500;">Mistral</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; opacity: 0.45;">
+            <img src="images/deepseek.svg" alt="DeepSeek" style="width: 20px; height: 20px; filter: brightness(0) invert(0.7);" />
+            <span style="font-family: var(--font-mono); font-size: 13px; color: var(--text-3); font-weight: 500;">DeepSeek</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; opacity: 0.45;">
+            <img src="images/ollama.svg" alt="Ollama" style="width: 20px; height: 20px; filter: brightness(0) invert(0.7);" />
+            <span style="font-family: var(--font-mono); font-size: 13px; color: var(--text-3); font-weight: 500;">Ollama</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; opacity: 0.45;">
+            <span style="font-family: var(--font-mono); font-size: 13px; color: var(--text-3); font-weight: 500;">+ any OpenAI-compatible API</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="divider" />
+
+  <!-- ─── Download CTA ─────────────────────────────────── -->
+  <section class="download" id="download">
+    <div class="download-glow"></div>
+    <div class="container reveal">
+      <img src="images/selekt-icon.png" alt="" style="width: 72px; height: 72px; margin: 0 auto 24px; filter: drop-shadow(0 6px 20px rgba(245, 177, 61, 0.15));" />
+      <h2 class="download-title">Ready to <em style="font-style:normal; color:var(--accent); text-shadow:0 0 30px var(--accent-glow);">selekt</em>?</h2>
+      <p class="download-sub">Free, open source, and built for developers who care about their tools. Download for your platform and start querying in seconds.</p>
+
+      <div class="download-buttons">
+        <!-- macOS -->
+        <a href="#" class="dl-btn">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
+          <div class="dl-btn-label">
+            <span class="dl-btn-small">Download for</span>
+            <span class="dl-btn-os">macOS</span>
+          </div>
+        </a>
+
+        <!-- Windows -->
+        <a href="#" class="dl-btn">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801"/></svg>
+          <div class="dl-btn-label">
+            <span class="dl-btn-small">Download for</span>
+            <span class="dl-btn-os">Windows</span>
+          </div>
+        </a>
+
+        <!-- Linux -->
+        <a href="#" class="dl-btn">
+          <img src="images/linux.svg" alt="" style="width: 20px; height: 20px; filter: brightness(0) invert(0.85);" />
+          <div class="dl-btn-label">
+            <span class="dl-btn-small">Download for</span>
+            <span class="dl-btn-os">Linux</span>
+          </div>
+        </a>
+      </div>
+
+      <p style="font-family: var(--font-mono); font-size: 12px; color: var(--text-4); letter-spacing: 0.04em;">
+        v0.1.0 &nbsp;&middot;&nbsp; MIT License &nbsp;&middot;&nbsp; ~15 MB
+      </p>
+    </div>
+  </section>
+
+  <!-- ─── Footer ───────────────────────────────────────── -->
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-inner">
+        <div class="footer-left">
+          <svg class="footer-wordmark" viewBox="0 0 1020 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g transform="translate(30, 50)" stroke="#ECE6D8" stroke-width="38" stroke-linecap="round" stroke-linejoin="round" fill="none">
+              <g transform="translate(0, 0)"><path d="M 153 50 C 153 28, 136 19, 112 19 L 60 19 C 35 19, 19 36, 19 59 C 19 82, 35 100, 60 100 L 111 100 C 135 100, 153 117, 153 140 C 153 164, 136 181, 112 181 L 60 181 C 35 181, 19 171, 19 148"/></g>
+              <g transform="translate(204, 0)"><line x1="19" y1="19" x2="101" y2="19"/><line x1="19" y1="100" x2="101" y2="100" stroke="#F89437"/><line x1="19" y1="181" x2="101" y2="181"/></g>
+              <g transform="translate(356, 0)"><line x1="19" y1="19" x2="19" y2="181"/><line x1="19" y1="181" x2="81" y2="181"/></g>
+              <g transform="translate(488, 0)"><line x1="19" y1="19" x2="101" y2="19"/><line x1="19" y1="100" x2="101" y2="100" stroke="#F89437"/><line x1="19" y1="181" x2="101" y2="181"/></g>
+              <g transform="translate(640, 0)"><line x1="19" y1="19" x2="19" y2="181"/><line x1="111" y1="19" x2="38" y2="100"/><line x1="38" y1="100" x2="111" y2="181"/></g>
+              <g transform="translate(802, 0)"><line x1="19" y1="19" x2="119" y2="19"/><line x1="69" y1="19" x2="69" y2="181"/></g>
+            </g>
+          </svg>
+          <span class="footer-copy">&copy; 2026 Selekt</span>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/joshcrawmer4/selekt" class="footer-link" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/joshcrawmer4/selekt/releases" class="footer-link" target="_blank" rel="noopener">Releases</a>
+          <a href="https://github.com/joshcrawmer4/selekt/issues" class="footer-link" target="_blank" rel="noopener">Issues</a>
+          <a href="https://github.com/joshcrawmer4/selekt/blob/main/LICENSE" class="footer-link" target="_blank" rel="noopener">License</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ─── Scroll Reveal ────────────────────────────────── -->
+  <script>
+    const reveals = document.querySelectorAll('.reveal');
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.15, rootMargin: '0px 0px -40px 0px' });
+
+    reveals.forEach((el) => observer.observe(el));
+
+    // Smooth nav background on scroll
+    const nav = document.querySelector('.nav');
+    window.addEventListener('scroll', () => {
+      if (window.scrollY > 40) {
+        nav.style.background = 'rgba(15, 14, 12, 0.95)';
+        nav.style.borderBottomColor = 'var(--line)';
+      } else {
+        nav.style.background = 'rgba(15, 14, 12, 0.8)';
+        nav.style.borderBottomColor = 'var(--line-soft)';
+      }
+    }, { passive: true });
+  </script>
+
+</body>
+</html>
