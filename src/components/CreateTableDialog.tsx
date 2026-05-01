@@ -48,6 +48,8 @@ const PG_TYPES = [
   "jsonb[]",
 ];
 
+const SQLITE_TYPES = ["INTEGER", "REAL", "TEXT", "BLOB", "NUMERIC"];
+
 interface ColumnDef {
   id: string;
   name: string;
@@ -75,6 +77,7 @@ function newCol(): ColumnDef {
 
 export function CreateTableDialog({ onClose }: { onClose: () => void }) {
   const connId = useStore((s) => s.activeConnectionId);
+  const isSqlite = useStore((s) => s.activeConnection?.db_type === "sqlite");
   const schema = useStore((s) => s.selectedSchema);
   const setTables = useStore((s) => s.setTables);
   const setFunctions = useStore((s) => s.setFunctions);
@@ -145,7 +148,8 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
       );
     }
 
-    const sql = `CREATE TABLE ${qi(schema)}.${qi(tableName.trim())} (\n${colDefs.join(",\n")}\n)`;
+    const tblRef = isSqlite ? qi(tableName.trim()) : `${qi(schema)}.${qi(tableName.trim())}`;
+    const sql = `CREATE TABLE ${tblRef} (\n${colDefs.join(",\n")}\n)`;
 
     setBusy(true);
     try {
@@ -282,6 +286,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
                   <MiniTypeSelect
                     value={col.type}
                     onChange={(v) => updateColumn(col.id, { type: v })}
+                    isSqlite={isSqlite}
                   />
                   <button
                     onClick={() =>
@@ -351,9 +356,11 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
 function MiniTypeSelect({
   value,
   onChange,
+  isSqlite,
 }: {
   value: string;
   onChange: (v: string) => void;
+  isSqlite?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
@@ -368,9 +375,10 @@ function MiniTypeSelect({
     return () => document.removeEventListener("mousedown", handleClick);
   }, [open]);
 
+  const typeList = isSqlite ? SQLITE_TYPES : PG_TYPES;
   const filtered = filter
-    ? PG_TYPES.filter((t) => t.includes(filter.toLowerCase()))
-    : PG_TYPES;
+    ? typeList.filter((t) => t.toLowerCase().includes(filter.toLowerCase()))
+    : typeList;
 
   return (
     <div ref={ref} className="relative">

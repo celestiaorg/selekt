@@ -44,8 +44,8 @@
   --color-accent-fold: rgba(245, 177, 61, 0.12);
 
   /* --- SEMANTIC ----------------------------------------------------- */
-  --color-ok: #9bcc4a;
-  --color-ok-soft: rgba(155, 204, 74, 0.10);
+  --color-ok: #7dba6a;
+  --color-ok-soft: rgba(125, 186, 106, 0.10);
   --color-bad: #e8584d;
   --color-bad-soft: rgba(232, 88, 77, 0.10);
   --color-info: #6db3c9;
@@ -57,11 +57,11 @@
   --color-type-text: #f5b13d;
   --color-type-num: #6db3c9;
   --color-type-bool: #c779b5;
-  --color-type-date: #9bcc4a;
+  --color-type-date: #7dba6a;
 
   /* --- SYNTAX HIGHLIGHTING (swapped by theme) ---------------------- */
   --color-syntax-key: #6db3c9;
-  --color-syntax-string: #9bcc4a;
+  --color-syntax-string: #7dba6a;
   --color-syntax-number: #d4956a;
   --color-syntax-bool: #c779b5;
   --color-syntax-null: #6b6452;
@@ -223,6 +223,220 @@
 }
 .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail {
   color: var(--color-accent-deep) !important;
+}
+
+/* --- CodeMirror AI inline-edit (forked, no baseTheme) --------------- */
+.cm-ai-input-container {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(calc(100% + 7px), 500px);
+  padding: 6px;
+  margin: 4px 0 4px -6px;
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.cm-ai-input-followup {
+  margin: 4px 18px;
+  width: min(calc(100% - 36px), 500px);
+}
+.cm-ai-input {
+  display: block;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--color-inset);
+  color: var(--color-text);
+  border: 1px solid var(--color-accent);
+  border-radius: 4px;
+  padding: 5px 10px;
+  caret-color: var(--color-accent);
+}
+.cm-ai-input::placeholder { color: var(--color-text-4); }
+.cm-ai-input:focus {
+  outline: none;
+  border-color: var(--color-accent-bright);
+  box-shadow: 0 0 0 1px var(--color-accent-medium);
+}
+.cm-ai-input:disabled { opacity: 0.4; }
+.cm-ai-help-info {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.cm-ai-generate-button {
+  background: var(--color-accent);
+  color: var(--color-bg);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 4px;
+  margin-left: auto;
+  cursor: pointer;
+}
+.cm-ai-generate-button:hover { background: var(--color-accent-bright); }
+.cm-ai-help-info-button {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-text-4);
+  letter-spacing: 0.04em;
+}
+.cm-ai-help-info-button:hover { color: var(--color-text-3); }
+.cm-ai-loading-container {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  gap: 8px;
+}
+.cm-ai-loading-indicator {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-style: italic;
+  color: var(--color-text-3);
+  letter-spacing: 0.05em;
+  width: 80px;
+}
+.cm-ai-loading-indicator::after {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  text-align: left;
+  animation: ai-ellipsis 1.5s steps(4, end) infinite;
+}
+@keyframes ai-ellipsis {
+  0%  { content: "."; }
+  25% { content: ".."; }
+  50% { content: "..."; }
+  75% { content: ""; }
+}
+.cm-ai-cancel-button {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--color-text-3);
+  border-radius: 4px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.cm-ai-cancel-button:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+/* Selection highlight — must beat .cm-activeLine */
+.cm-editor .cm-line.cm-ai-selection,
+.cm-editor .cm-line.cm-ai-selection.cm-activeLine,
+.cm-editor .cm-line.cm-ai-selection.cm-active-line {
+  background: var(--color-accent-medium) !important;
+}
+
+/* Diff region — subtle left border on all lines in the diff zone */
+.cm-editor .cm-line.cm-ai-diff-region {
+  box-shadow: inset 2px 0 0 var(--color-accent-deep);
+}
+
+/* New code (green) — added lines within the diff */
+.cm-editor .cm-line.cm-ai-new-code {
+  background: rgba(125, 186, 106, 0.12);
+  box-shadow: inset 2px 0 0 var(--color-ok);
+}
+
+/* Diff gutter column — + markers for added lines */
+.cm-ai-diff-gutter-col {
+  width: 16px;
+  min-width: 16px;
+}
+.cm-ai-diff-gutter-col .cm-gutterElement {
+  padding: 0 !important;
+  text-align: center;
+}
+.cm-ai-gutter-add {
+  color: var(--color-ok);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+/* Removed lines block widget (injected inline between editor lines) */
+.cm-ai-removed-block {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  box-shadow: inset 2px 0 0 var(--color-bad);
+}
+.cm-ai-diff-line {
+  line-height: 1.55;
+  min-height: 22px;
+}
+.cm-ai-diff-content {
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 0 18px;
+}
+.cm-ai-diff-line-removed {
+  background: rgba(232, 88, 77, 0.08);
+  color: var(--color-text-3);
+}
+.cm-ai-diff-char-removed {
+  background: rgba(232, 88, 77, 0.30);
+  color: var(--color-bad);
+  border-radius: 2px;
+}
+
+/* Followup history (inside the input container) */
+.cm-ai-followup-history {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 2px;
+}
+.cm-ai-followup-item {
+  font-size: 11px;
+  color: var(--color-text-3);
+  padding: 1px 0;
+}
+.cm-ai-followup-item::before {
+  content: "› ";
+  color: var(--color-accent-deep);
+}
+
+.cm-ai-diff-buttons-row {
+  display: flex;
+  gap: 4px;
+}
+.cm-ai-diff-btn {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  cursor: pointer;
+  border: none;
+  outline: none;
+}
+.cm-ai-diff-btn:focus-visible {
+  outline: none;
+}
+.cm-ai-diff-btn-accept {
+  background: var(--color-ok);
+  color: #fff;
+  border-radius: 4px;
+}
+.cm-ai-diff-btn-accept:hover { background: #8ec97a; }
+.cm-ai-diff-btn-reject {
+  background: var(--color-bad);
+  color: #fff;
+  border-radius: 4px;
+}
+.cm-ai-diff-btn-reject:hover { background: #f06b62; }
+.cm-ai-diff-hotkey {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+  font-size: 9px;
 }
 
 /* --- TAURI window drag (components layer so utilities can override) -- */

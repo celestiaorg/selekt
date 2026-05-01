@@ -6,14 +6,16 @@ import { CommandPalette } from "./components/CommandPalette";
 import { Toaster } from "sonner";
 import { applyTheme, DEFAULT_THEME } from "./lib/themes";
 import { saveWorkspace } from "./lib/workspace";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 export default function App() {
   const view = useStore((s) => s.view);
   const setSavedConnections = useStore((s) => s.setSavedConnections);
   const setAiSettings = useStore((s) => s.setAiSettings);
-  const setThemeId = useStore((s) => s.setThemeId);
+  const setNlAutoRun = useStore((s) => s.setNlAutoRun);
   const toggleCommand = useStore((s) => s.toggleCommand);
   const toggleAiPanel = useStore((s) => s.toggleAiPanel);
+  const toggleHistory = useStore((s) => s.toggleHistory);
   const setCommandOpen = useStore((s) => s.setCommandOpen);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
 
@@ -21,7 +23,12 @@ export default function App() {
     const stored = localStorage.getItem("selekt_connections");
     if (stored) {
       try {
-        setSavedConnections(JSON.parse(stored));
+        const parsed = JSON.parse(stored);
+        const migrated = parsed.map((c: Record<string, unknown>) => ({
+          ...c,
+          db_type: c.db_type ?? "postgres",
+        }));
+        setSavedConnections(migrated);
       } catch {
         /* ignore */
       }
@@ -34,10 +41,21 @@ export default function App() {
         /* ignore */
       }
     }
-    const savedTheme = localStorage.getItem("selekt_theme") ?? DEFAULT_THEME;
-    setThemeId(savedTheme);
-    applyTheme(savedTheme);
-  }, [setSavedConnections, setAiSettings, setThemeId]);
+    applyTheme(DEFAULT_THEME);
+    const savedAutoRun = localStorage.getItem("selekt_nl_auto_run");
+    if (savedAutoRun !== null) {
+      setNlAutoRun(savedAutoRun !== "false");
+    }
+  }, [setSavedConnections, setAiSettings, setNlAutoRun]);
+
+  // Listen for menu events from the native menu bar
+  useEffect(() => {
+    const unlisten = getCurrentWindow().listen("menu-settings", () => {
+      const { settingsOpen } = useStore.getState();
+      setSettingsOpen(!settingsOpen);
+    });
+    return () => { unlisten.then((f) => f()); };
+  }, [setSettingsOpen]);
 
   // Persist workspace state per connection (debounced)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -57,7 +75,7 @@ export default function App() {
         const s = useStore.getState();
         if (!s.activeConnectionId) return;
         const tabs = s.tabs
-          .filter((t) => t.type !== "chart")
+          .filter((t) => t.type !== "chart" && t.type !== "activity")
           .map((t) => {
             const { queryResult, queryError, suggestedFix, chartData, ...rest } = t;
             return t.id === s.activeTabId && t.type === "query"
@@ -83,16 +101,15 @@ export default function App() {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "k") {
+      if (mod && e.key.toLowerCase() === "p") {
         e.preventDefault();
         if (view === "database") toggleCommand();
       } else if (mod && e.key.toLowerCase() === "l") {
         e.preventDefault();
         if (view === "database") toggleAiPanel();
-      } else if (mod && e.key === ",") {
+      } else if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault();
-        setSettingsOpen(true);
-        setCommandOpen(false);
+        if (view === "database") toggleHistory();
       } else if (mod && e.key.toLowerCase() === "t") {
         e.preventDefault();
         if (view === "database") {
@@ -102,6 +119,12 @@ export default function App() {
             type: "query",
             title: "SQL Query",
           });
+        }
+      } else if (mod && e.shiftKey && e.code === "KeyA") {
+        e.preventDefault();
+        if (view === "database" && useStore.getState().activeConnection?.db_type !== "sqlite") {
+          const { addTab } = useStore.getState();
+          addTab({ id: "activity", type: "activity", title: "Active Sessions" });
         }
       } else if (mod && e.key.toLowerCase() === "w") {
         e.preventDefault();
@@ -130,7 +153,7 @@ export default function App() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleCommand, toggleAiPanel, setSettingsOpen, setCommandOpen, view]);
+  }, [toggleCommand, toggleAiPanel, toggleHistory, setSettingsOpen, setCommandOpen, view]);
 
   return (
     <div className="h-full w-full flex flex-col bg-bg">

@@ -168,7 +168,13 @@ export function CellDetail({ value, column, typeName, onClose }: CellDetailProps
 
       {/* Content */}
       <div className="flex-1 overflow-auto min-h-0">
-        <div className="grid min-h-full" style={{ gridTemplateColumns: "auto 1fr" }}>
+        <div
+          className="grid min-h-full"
+          style={{
+            gridTemplateColumns: "auto 1fr",
+            gridTemplateRows: `repeat(${lines.length}, auto) 1fr`,
+          }}
+        >
           {lines.map((line, i) => (
             <div key={i} className="contents">
               <div className="sticky left-0 bg-inset border-r border-line-soft select-none z-[1] px-3 text-right font-mono text-[11px] text-text-4 tabular leading-[1.7] whitespace-nowrap">
@@ -184,6 +190,8 @@ export function CellDetail({ value, column, typeName, onClose }: CellDetailProps
               </div>
             </div>
           ))}
+          <div className="sticky left-0 bg-inset border-r border-line-soft" />
+          <div />
         </div>
       </div>
     </div>

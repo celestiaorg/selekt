@@ -11,6 +11,13 @@ pub struct ConnectionConfig {
     pub password: String,
     pub ssl_mode: String,
     pub color: Option<String>,
+    #[serde(default = "default_db_type")]
+    pub db_type: String,
+    pub file_path: Option<String>,
+}
+
+fn default_db_type() -> String {
+    "postgres".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +112,8 @@ pub struct AiRequest {
     pub api_key: String,
     pub model: Option<String>,
     pub base_url: Option<String>,
+    #[serde(default = "default_db_type")]
+    pub db_type: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -117,6 +126,7 @@ pub enum AiStreamEvent {
     ToolResult { name: String, summary: String },
     UiAction { action: String, params: String },
     Thinking,
+    ToolLimitReached { rounds: usize },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -128,6 +138,8 @@ pub struct AiQuickFixRequest {
     pub api_key: String,
     pub model: Option<String>,
     pub base_url: Option<String>,
+    #[serde(default = "default_db_type")]
+    pub db_type: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -154,4 +166,153 @@ pub struct TableDataRequest {
     pub sort_column: Option<String>,
     pub sort_direction: Option<String>,
     pub filter: Option<String>,
+}
+
+// ─── Data Manipulation ───
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateCellRequest {
+    pub schema: String,
+    pub table: String,
+    pub pk_columns: Vec<String>,
+    pub pk_values: Vec<Option<String>>,
+    pub column: String,
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InsertRowRequest {
+    pub schema: String,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub values: Vec<Option<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeleteRowRequest {
+    pub schema: String,
+    pub table: String,
+    pub pk_columns: Vec<String>,
+    pub pk_values: Vec<Option<String>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ForeignKeyDetail {
+    pub column_name: String,
+    pub foreign_schema: String,
+    pub foreign_table: String,
+    pub foreign_column: String,
+    pub constraint_name: String,
+}
+
+// ─── Batched / Staged Changes ───
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ApplyChangesRequest {
+    pub schema: String,
+    pub table: String,
+    pub pk_columns: Vec<String>,
+    pub edits: Vec<EditChange>,
+    pub inserts: Vec<InsertChange>,
+    pub deletes: Vec<DeleteChange>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EditChange {
+    pub pk_values: Vec<Option<String>>,
+    pub changes: std::collections::HashMap<String, Option<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InsertChange {
+    pub columns: Vec<String>,
+    pub values: Vec<Option<String>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeleteChange {
+    pub pk_values: Vec<Option<String>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ApplyChangesResult {
+    pub deleted: u64,
+    pub updated: u64,
+    pub inserted: u64,
+}
+
+// ─── AI Natural-Language Filter ───
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AiFilterRequest {
+    pub connection_id: String,
+    pub schema: String,
+    pub table: String,
+    pub natural_language: String,
+    pub provider: String,
+    pub api_key: String,
+    pub model: Option<String>,
+    pub base_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiFilterResponse {
+    pub sql: String,
+    pub explanation: String,
+}
+
+// ─── AI Generate SQL (NL → SQL prompt bar) ───
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AiGenerateSqlRequest {
+    pub prompt: String,
+    pub current_sql: Option<String>,
+    pub connection_id: String,
+    pub provider: String,
+    pub api_key: String,
+    pub model: Option<String>,
+    pub base_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiGenerateSqlResponse {
+    pub sql: String,
+    pub explanation: String,
+}
+
+// ─── AI Inline Edit ───
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AiInlineEditRequest {
+    pub prompt: String,
+    pub selection: String,
+    pub code_before: String,
+    pub code_after: String,
+    pub schema_context: String,
+    pub provider: String,
+    pub api_key: String,
+    pub model: Option<String>,
+    pub base_url: Option<String>,
+    #[serde(default = "default_db_type")]
+    pub db_type: String,
+}
+
+// ─── Server Activity ───
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ServerActivity {
+    pub pid: i32,
+    pub database: Option<String>,
+    pub user: Option<String>,
+    pub application_name: Option<String>,
+    pub client_addr: Option<String>,
+    pub state: Option<String>,
+    pub wait_event_type: Option<String>,
+    pub wait_event: Option<String>,
+    pub query: Option<String>,
+    pub query_start: Option<String>,
+    pub state_change: Option<String>,
+    pub backend_start: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub backend_type: Option<String>,
 }

@@ -8,7 +8,6 @@ import {
   Area,
   PieChart,
   Pie,
-  Cell,
   ScatterChart,
   Scatter,
   XAxis,
@@ -24,7 +23,7 @@ export type { ChartSpec };
 const PALETTE = [
   "var(--color-accent)",
   "#6db3c9",
-  "#9bcc4a",
+  "#7dba6a",
   "#c779b5",
   "#d4956a",
   "#e8584d",
@@ -192,7 +191,7 @@ export function AiChart({
           <PieChart>
             <Tooltip content={<ChartTooltip />} />
             <Pie
-              data={numericData}
+              data={numericData.map((d, i) => ({ ...d, fill: PALETTE[i % PALETTE.length] }))}
               dataKey={y_key}
               nameKey={x_key}
               cx="50%"
@@ -202,16 +201,25 @@ export function AiChart({
               strokeWidth={2}
               stroke="var(--color-inset)"
               paddingAngle={2}
-              label={({ name, percent }: any) =>
-                `${name ?? ""} ${((percent ?? 0) * 100).toFixed(0)}%`
-              }
+              label={({ cx, cy, midAngle, outerRadius, name, percent }: any) => {
+                const RADIAN = Math.PI / 180;
+                const radius = Number(outerRadius) + 16;
+                const x = Number(cx) + radius * Math.cos(-midAngle * RADIAN);
+                const y = Number(cy) + radius * Math.sin(-midAngle * RADIAN);
+                return (
+                  <text
+                    x={x}
+                    y={y}
+                    textAnchor={x > Number(cx) ? "start" : "end"}
+                    dominantBaseline="central"
+                    style={{ fontSize: 10, fontFamily: "var(--font-mono)", fill: "var(--color-text-3)" }}
+                  >
+                    {`${name ?? ""} ${((percent ?? 0) * 100).toFixed(0)}%`}
+                  </text>
+                );
+              }}
               labelLine={false}
-              style={{ fontSize: 10, fontFamily: "var(--font-mono)", fill: "var(--color-text-3)" }}
-            >
-              {numericData.map((_, i) => (
-                <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
-              ))}
-            </Pie>
+            />
           </PieChart>
         ) : (
           <ScatterChart {...common}>
@@ -220,13 +228,9 @@ export function AiChart({
             <YAxis dataKey={y_key} {...axisProps} width={48} name={y_key} tickFormatter={formatAxisValue} />
             <Tooltip content={<ChartTooltip />} />
             <Scatter
-              data={numericData}
+              data={numericData.map((d, i) => ({ ...d, fill: PALETTE[i % PALETTE.length] }))}
               fill={PALETTE[0]}
-            >
-              {numericData.map((_, i) => (
-                <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
-              ))}
-            </Scatter>
+            />
           </ScatterChart>
         )}
       </ResponsiveContainer>

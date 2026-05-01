@@ -33,6 +33,7 @@ import {
 } from "@/lib/commands";
 import type { AiMessage, ChatMessageRow } from "@/lib/types";
 import { AiIcon } from "@/lib/icons";
+import { highlightSql } from "@/lib/sql-highlight";
 import { toast } from "sonner";
 
 let _typewriteRaf = 0;
@@ -86,7 +87,8 @@ function resolveAiQueryTab(): void {
 
 function handleUiAction(action: string, params: Record<string, unknown>) {
   const store = useStore.getState();
-  const schema = (params.schema as string) || store.selectedSchema || "public";
+  const defaultSchema = store.activeConnection?.db_type === "sqlite" ? "main" : "public";
+  const schema = (params.schema as string) || store.selectedSchema || defaultSchema;
 
   switch (action) {
     case "open_table": {
@@ -293,6 +295,7 @@ export function AiPanel() {
   const setBusy = useStore((s) => s.setAiLoading);
   const settings = useStore((s) => s.aiSettings);
   const connId = useStore((s) => s.activeConnectionId);
+  const conn = useStore((s) => s.activeConnection);
   const ctx = useStore((s) => s.schemaContext);
   const queryText = useStore((s) => s.queryText);
   const setQueryText = useStore((s) => s.setQueryText);
@@ -436,6 +439,7 @@ export function AiPanel() {
             api_key: settings.apiKey,
             model: settings.model || undefined,
             base_url: settings.baseUrl || undefined,
+            db_type: conn?.db_type || "postgres",
           },
           (event: AiStreamEvent) => {
             const scroll = () => scrollRef.current?.scrollTo({ top: 9e9 });
@@ -472,6 +476,13 @@ export function AiPanel() {
               }
             } else if (event.event === "Thinking") {
               updateMsg(assistantId, { content: accumulated, thinking: true });
+              scroll();
+            } else if (event.event === "ToolLimitReached") {
+              const notice = accumulated
+                ? accumulated + "\n\n---\n\nReached the tool-use limit after " + event.data.rounds + " rounds. Click **Continue** to keep going."
+                : "Reached the tool-use limit after " + event.data.rounds + " rounds. Click **Continue** to keep going.";
+              accumulated = notice;
+              updateMsg(assistantId, { content: notice, thinking: false, toolLimitHit: true });
               scroll();
             }
           },
@@ -614,6 +625,7 @@ export function AiPanel() {
                     onRun={(sql) => {
                       handleUiAction("run_sql", { sql });
                     }}
+                    onContinue={m.toolLimitHit && !busy ? () => askAI("Continue from where you left off.") : undefined}
                   />
                 );
               })}
@@ -718,6 +730,7 @@ function ConversationEntry({
   onInsert,
   onCopy,
   onRun,
+  onContinue,
 }: {
   message: import("@/lib/types").AiMessage;
   isFirstInTurn?: boolean;
@@ -725,6 +738,7 @@ function ConversationEntry({
   onInsert: (sql: string) => void;
   onCopy: (sql: string) => void;
   onRun: (sql: string) => void;
+  onContinue?: () => void;
 }) {
   const { role, content, sql, toolCalls, toolResults, thinking, charts } = message;
   const isDestructive = sql ? DESTRUCTIVE_RE.test(sql) : false;
@@ -855,49 +869,16 @@ function ConversationEntry({
           </div>
         </div>
       ))}
+      {onContinue && (
+        <button
+          onClick={onContinue}
+          className="flex items-center gap-2 h-8 px-4 rounded border border-accent/30 bg-accent-soft text-accent text-[11px] font-semibold tracking-wider hover:bg-accent-medium transition-colors"
+        >
+          <Play size={10} weight="fill" /> Continue
+        </button>
+      )}
     </div>
   );
-}
-
-const SQL_KEYWORDS = new Set([
-  "SELECT","FROM","WHERE","AND","OR","NOT","IN","AS","ON","JOIN","LEFT","RIGHT","INNER","OUTER",
-  "FULL","CROSS","GROUP","BY","ORDER","HAVING","LIMIT","OFFSET","UNION","ALL","INSERT","INTO",
-  "VALUES","UPDATE","SET","DELETE","CREATE","ALTER","DROP","TABLE","INDEX","VIEW","SCHEMA",
-  "PRIMARY","KEY","FOREIGN","REFERENCES","CONSTRAINT","UNIQUE","CHECK","DEFAULT","NULL","NOT",
-  "EXISTS","BETWEEN","LIKE","ILIKE","IS","CASE","WHEN","THEN","ELSE","END","DISTINCT","COUNT",
-  "SUM","AVG","MIN","MAX","ASC","DESC","CASCADE","TRUNCATE","BEGIN","COMMIT","ROLLBACK",
-  "WITH","RECURSIVE","RETURNING","EXPLAIN","ANALYZE","USING","GRANT","REVOKE","BOOLEAN",
-  "INTEGER","TEXT","VARCHAR","BIGINT","SERIAL","TIMESTAMP","DATE","NUMERIC","FLOAT","DOUBLE",
-  "COALESCE","NULLIF","CAST","TRUE","FALSE","LATERAL","MATERIALIZED","CONCURRENTLY",
-]);
-
-const SQL_TOKEN_RE = /('(?:[^'\\]|\\.)*')|(--.*)|((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)|(\b[A-Za-z_]\w*\b)|([<>=!]+|[;,().*])/gi;
-
-function highlightSql(sql: string): React.ReactNode[] {
-  const nodes: React.ReactNode[] = [];
-  let last = 0;
-  let match: RegExpExecArray | null;
-  SQL_TOKEN_RE.lastIndex = 0;
-
-  while ((match = SQL_TOKEN_RE.exec(sql)) !== null) {
-    if (match.index > last) nodes.push(sql.slice(last, match.index));
-    const [full, str, comment, num, word] = match;
-
-    if (str) {
-      nodes.push(<span key={match.index} style={{ color: "#cfa45e" }}>{full}</span>);
-    } else if (comment) {
-      nodes.push(<span key={match.index} style={{ color: "#5e5749", fontStyle: "italic" }}>{full}</span>);
-    } else if (num) {
-      nodes.push(<span key={match.index} style={{ color: "var(--color-syntax-number)" }}>{full}</span>);
-    } else if (word && SQL_KEYWORDS.has(word.toUpperCase())) {
-      nodes.push(<span key={match.index} style={{ color: "var(--color-accent)", fontWeight: 600 }}>{full}</span>);
-    } else {
-      nodes.push(full);
-    }
-    last = match.index + full.length;
-  }
-  if (last < sql.length) nodes.push(sql.slice(last));
-  return nodes;
 }
 
 function formatToolSummary(name: string, input: string): { label: string; detail: string } {

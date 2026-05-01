@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   ConnectionConfig,
   Tab,
@@ -10,6 +11,7 @@ import type {
   AiSettings,
 } from "./types";
 import { loadWorkspace } from "./workspace";
+import { applyTheme, DEFAULT_THEME } from "./themes";
 
 interface TableViewState {
   sortCol: string | null;
@@ -18,6 +20,12 @@ interface TableViewState {
   filter: string;
   data: QueryResult | null;
   total: number;
+  // NL filter
+  nlFilterInput?: string;
+  nlQuery?: string | null;
+  nlExplanation?: string | null;
+  nlData?: QueryResult | null;
+  nlShowSql?: boolean;
 }
 
 interface AppState {
@@ -31,6 +39,7 @@ interface AppState {
   activeConnectionId: string | null;
   activeConnection: ConnectionConfig | null;
   setActiveConnection: (config: ConnectionConfig | null) => void;
+  updateActiveConnectionColor: (color: string) => void;
   updateActiveConnectionDatabase: (database: string) => void;
 
   // Database browser
@@ -110,13 +119,18 @@ interface AppState {
   suggestedFix: { original: string; fixed: string; explanation: string } | null;
   setSuggestedFix: (fix: { original: string; fixed: string; explanation: string } | null) => void;
 
-  // Appearance
-  themeId: string;
-  setThemeId: (id: string) => void;
+  // Preferences
+  nlAutoRun: boolean;
+  setNlAutoRun: (v: boolean) => void;
 
   // Settings
   settingsOpen: boolean;
   setSettingsOpen: (open: boolean) => void;
+
+  // Query history panel
+  historyOpen: boolean;
+  setHistoryOpen: (open: boolean) => void;
+  toggleHistory: () => void;
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -129,6 +143,8 @@ export const useStore = create<AppState>((set) => ({
   activeConnection: null,
   setActiveConnection: (config) => {
     if (!config) {
+      getCurrentWindow().setTitle("Selekt").catch(() => {});
+      applyTheme(DEFAULT_THEME);
       return set({
         activeConnection: null,
         activeConnectionId: null,
@@ -143,6 +159,9 @@ export const useStore = create<AppState>((set) => ({
         chatSessionId: null,
       });
     }
+
+    getCurrentWindow().setTitle(config.name).catch(() => {});
+    applyTheme(config.color || DEFAULT_THEME);
 
     const saved = loadWorkspace(config.id);
     const tabs = saved?.tabs?.length
@@ -165,12 +184,30 @@ export const useStore = create<AppState>((set) => ({
       selectedSchema: saved?.selectedSchema ?? "public",
     });
   },
+  updateActiveConnectionColor: (color: string) =>
+    set((state) => {
+      if (state.activeConnection) {
+        applyTheme(color);
+        const updated = { ...state.activeConnection, color };
+        const conns = state.savedConnections.map((c) =>
+          c.id === updated.id ? { ...c, color } : c
+        );
+        localStorage.setItem("selekt_connections", JSON.stringify(conns));
+        return { activeConnection: updated, savedConnections: conns };
+      }
+      return {};
+    }),
   updateActiveConnectionDatabase: (database: string) =>
-    set((state) => ({
-      activeConnection: state.activeConnection
-        ? { ...state.activeConnection, database }
-        : null,
-    })),
+    set((state) => {
+      if (state.activeConnection) {
+        getCurrentWindow().setTitle(`${state.activeConnection.name} / ${database}`).catch(() => {});
+      }
+      return {
+        activeConnection: state.activeConnection
+          ? { ...state.activeConnection, database }
+          : null,
+      };
+    }),
 
   databases: [],
   setDatabases: (databases) => set({ databases }),
@@ -326,8 +363,8 @@ export const useStore = create<AppState>((set) => ({
   schemaContext: "",
   setSchemaContext: (context) => set({ schemaContext: context }),
 
-  themeId: "amber",
-  setThemeId: (id) => set({ themeId: id }),
+  nlAutoRun: true,
+  setNlAutoRun: (v) => set({ nlAutoRun: v }),
 
   tableViewStates: {},
   setTableViewState: (key, state) => set((s) => ({ tableViewStates: { ...s.tableViewStates, [key]: state } })),
@@ -342,4 +379,8 @@ export const useStore = create<AppState>((set) => ({
 
   settingsOpen: false,
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+
+  historyOpen: false,
+  setHistoryOpen: (open) => set({ historyOpen: open }),
+  toggleHistory: () => set((s) => ({ historyOpen: !s.historyOpen })),
 }));

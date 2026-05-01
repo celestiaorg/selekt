@@ -9,10 +9,13 @@ import {
   Lightning,
   Eye,
   EyeSlash,
+  FolderOpen,
 } from "@phosphor-icons/react";
 import { testConnection } from "@/lib/commands";
 import type { ConnectionConfig } from "@/lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open } from "@tauri-apps/plugin-dialog";
+import { themes, getTheme, DEFAULT_THEME } from "@/lib/themes";
 
 interface Props {
   initial?: ConnectionConfig;
@@ -21,20 +24,9 @@ interface Props {
   onCancel: () => void;
 }
 
-const COLORS = [
-  "#f5b13d",
-  "#9bcc4a",
-  "#6db3c9",
-  "#c779b5",
-  "#e8584d",
-  "#ffa657",
-  "#79c0ff",
-  "#56d4dd",
-];
-
 function pickInitialColor(saved?: string): string {
-  if (saved) return saved;
-  return COLORS[Math.floor(Math.random() * COLORS.length)];
+  if (saved && themes.some((t) => t.id === saved)) return saved;
+  return themes[Math.floor(Math.random() * themes.length)].id;
 }
 
 export function ConnectionForm({
@@ -43,6 +35,7 @@ export function ConnectionForm({
   onSaveAndConnect,
   onCancel,
 }: Props) {
+  const [dbType, setDbType] = useState<"postgres" | "sqlite">(initial?.db_type ?? "postgres");
   const [name, setName] = useState(initial?.name ?? "");
   const [host, setHost] = useState(initial?.host ?? "");
   const [port, setPort] = useState(initial?.port?.toString() ?? "");
@@ -50,6 +43,7 @@ export function ConnectionForm({
   const [user, setUser] = useState(initial?.user ?? "");
   const [password, setPassword] = useState(initial?.password ?? "");
   const [sslMode, setSslMode] = useState(initial?.ssl_mode ?? "disable");
+  const [filePath, setFilePath] = useState(initial?.file_path ?? "");
   const [color, setColor] = useState(() =>
     pickInitialColor(initial?.color)
   );
@@ -136,6 +130,22 @@ export function ConnectionForm({
 
   const buildConfig = useCallback(
     (): ConnectionConfig => {
+      if (dbType === "sqlite") {
+        const fileName = filePath.split("/").pop()?.replace(/\.\w+$/, "") ?? "database";
+        return {
+          id: configIdRef.current,
+          name: name.trim() || fileName,
+          host: "",
+          port: 0,
+          database: fileName,
+          user: "",
+          password: "",
+          ssl_mode: "disable",
+          color,
+          db_type: "sqlite",
+          file_path: filePath,
+        };
+      }
       const h = host.trim() || "localhost";
       const p = parseInt(port) || 5432;
       const db = database.trim() || "postgres";
@@ -150,9 +160,10 @@ export function ConnectionForm({
         password,
         ssl_mode: sslMode,
         color,
+        db_type: "postgres",
       };
     },
-    [name, host, port, database, user, password, sslMode, color]
+    [name, host, port, database, user, password, sslMode, color, dbType, filePath]
   );
 
   async function handleTest() {
@@ -189,6 +200,23 @@ export function ConnectionForm({
     }
     setConnecting(true);
     onSaveAndConnect(buildConfig());
+  }
+
+  async function handleBrowse() {
+    const selected = await open({
+      title: "Select SQLite Database",
+      filters: [
+        { name: "SQLite", extensions: ["db", "sqlite", "sqlite3", "s3db"] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+    });
+    if (selected && typeof selected === "string") {
+      setFilePath(selected);
+      if (!name.trim()) {
+        const fileName = selected.split("/").pop()?.replace(/\.\w+$/, "") ?? "";
+        setName(fileName);
+      }
+    }
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
@@ -245,7 +273,7 @@ export function ConnectionForm({
                 </>
               ) : (
                 <>
-                  Connect to <span className="text-accent">PostgreSQL</span>
+                  Connect to <span className="text-accent">{dbType === "sqlite" ? "SQLite" : "PostgreSQL"}</span>
                 </>
               )}
             </h2>
@@ -255,124 +283,19 @@ export function ConnectionForm({
           </div>
 
           <div className="space-y-4">
-            {/* Color + Name */}
-            <div className="flex gap-4 items-end">
-              <div className="shrink-0">
-                <FieldLabel>Color</FieldLabel>
-                <div className="flex gap-1.5 items-center h-8">
-                  {COLORS.map((c) => (
-                    <button
-                      key={c}
-                      onClick={() => setColor(c)}
-                      type="button"
-                      className="w-4 h-4 rounded-full transition-all hover:scale-125 focus:outline-none"
-                      style={{
-                        backgroundColor: c,
-                        boxShadow:
-                          color === c
-                            ? `0 0 0 2px var(--color-bg), 0 0 0 3px ${c}`
-                            : "none",
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-              <div className="flex-1">
-                <FieldLabel>Nickname</FieldLabel>
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={`${database || "mydb"}@${host || "localhost"}`}
-                  className={inputCls(null)}
-                />
-              </div>
-            </div>
-
-            {/* Host + Port */}
-            <div className="grid grid-cols-4 gap-3">
-              <div className="col-span-3">
-                <FormField label="Host" required error={hostErr}>
-                  <input
-                    ref={hostInputRef}
-                    value={host}
-                    onChange={(e) => setHost(e.target.value)}
-                    onBlur={() => markTouched("host")}
-                    placeholder="localhost"
-                    className={inputCls(hostErr)}
-                  />
-                </FormField>
-              </div>
-              <div>
-                <FormField label="Port">
-                  <input
-                    value={port}
-                    onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))}
-                    placeholder="5432"
-                    className={inputCls(null)}
-                    inputMode="numeric"
-                  />
-                </FormField>
-              </div>
-            </div>
-
-            {/* Database */}
-            <FormField label="Database" required error={dbErr}>
-              <input
-                value={database}
-                onChange={(e) => setDatabase(e.target.value)}
-                onBlur={() => markTouched("database")}
-                placeholder="postgres"
-                className={inputCls(dbErr)}
-              />
-            </FormField>
-
-            {/* User + Password */}
-            <div className="grid grid-cols-2 gap-3">
-              <FormField label="User" required error={userErr}>
-                <input
-                  value={user}
-                  onChange={(e) => setUser(e.target.value)}
-                  onBlur={() => markTouched("user")}
-                  placeholder="postgres"
-                  className={inputCls(userErr)}
-                />
-              </FormField>
-              <FormField label="Password">
-                <div className="relative">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="optional"
-                    className={`${inputCls(null)} pr-9`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-text-4 hover:text-accent transition-colors"
-                    tabIndex={-1}
-                  >
-                    {showPassword ? <EyeSlash size={13} /> : <Eye size={13} />}
-                  </button>
-                </div>
-              </FormField>
-            </div>
-
-            {/* SSL */}
-            <FormField label="SSL Mode">
-              <div className="grid grid-cols-4 gap-1.5">
-                {[
-                  { value: "disable", label: "Off" },
-                  { value: "prefer", label: "Prefer" },
-                  { value: "require", label: "Require" },
-                  { value: "verify-full", label: "Verify" },
-                ].map((opt) => (
+            {/* Database Type */}
+            <FormField label="Database Type">
+              <div className="grid grid-cols-2 gap-1.5">
+                {([
+                  { value: "postgres" as const, label: "PostgreSQL" },
+                  { value: "sqlite" as const, label: "SQLite" },
+                ] as const).map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setSslMode(opt.value)}
+                    onClick={() => setDbType(opt.value)}
                     className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
-                      sslMode === opt.value
+                      dbType === opt.value
                         ? "bg-accent-soft text-accent border-accent/30"
                         : "bg-inset text-text-3 border-line-soft hover:border-line-strong hover:text-text"
                     }`}
@@ -382,6 +305,164 @@ export function ConnectionForm({
                 ))}
               </div>
             </FormField>
+
+            {/* Color + Name */}
+            <div className="flex gap-4 items-end">
+              <div className="shrink-0">
+                <FieldLabel>Color</FieldLabel>
+                <div className="flex gap-1.5 items-center h-8">
+                  {themes.map((t) => {
+                    const hex = t.colors.accent;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => setColor(t.id)}
+                        type="button"
+                        className="w-4 h-4 rounded-full transition-all hover:scale-125 focus:outline-none"
+                        title={t.name}
+                        style={{
+                          backgroundColor: hex,
+                          boxShadow:
+                            color === t.id
+                              ? `0 0 0 2px var(--color-bg), 0 0 0 3px ${hex}`
+                              : "none",
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex-1">
+                <FieldLabel>Nickname</FieldLabel>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={dbType === "sqlite" ? (filePath.split("/").pop() || "my.db") : `${database || "mydb"}@${host || "localhost"}`}
+                  className={inputCls(null)}
+                />
+              </div>
+            </div>
+
+            {dbType === "sqlite" ? (
+              <>
+                {/* SQLite File Path */}
+                <FormField label="Database File" required>
+                  <div className="flex gap-2">
+                    <input
+                      value={filePath}
+                      onChange={(e) => setFilePath(e.target.value)}
+                      placeholder="/path/to/database.db"
+                      className={`flex-1 ${inputCls(null)}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleBrowse}
+                      className="shrink-0 flex items-center gap-1.5 h-9 px-3 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-[10px] tracking-wider uppercase font-semibold transition-all"
+                    >
+                      <FolderOpen size={13} weight="bold" />
+                      Browse
+                    </button>
+                  </div>
+                </FormField>
+              </>
+            ) : (
+              <>
+                {/* Host + Port */}
+                <div className="grid grid-cols-4 gap-3">
+                  <div className="col-span-3">
+                    <FormField label="Host" required error={hostErr}>
+                      <input
+                        ref={hostInputRef}
+                        value={host}
+                        onChange={(e) => setHost(e.target.value)}
+                        onBlur={() => markTouched("host")}
+                        placeholder="localhost"
+                        className={inputCls(hostErr)}
+                      />
+                    </FormField>
+                  </div>
+                  <div>
+                    <FormField label="Port">
+                      <input
+                        value={port}
+                        onChange={(e) => setPort(e.target.value.replace(/\D/g, ""))}
+                        placeholder="5432"
+                        className={inputCls(null)}
+                        inputMode="numeric"
+                      />
+                    </FormField>
+                  </div>
+                </div>
+
+                {/* Database */}
+                <FormField label="Database" required error={dbErr}>
+                  <input
+                    value={database}
+                    onChange={(e) => setDatabase(e.target.value)}
+                    onBlur={() => markTouched("database")}
+                    placeholder="postgres"
+                    className={inputCls(dbErr)}
+                  />
+                </FormField>
+
+                {/* User + Password */}
+                <div className="grid grid-cols-2 gap-3">
+                  <FormField label="User" required error={userErr}>
+                    <input
+                      value={user}
+                      onChange={(e) => setUser(e.target.value)}
+                      onBlur={() => markTouched("user")}
+                      placeholder="postgres"
+                      className={inputCls(userErr)}
+                    />
+                  </FormField>
+                  <FormField label="Password">
+                    <div className="relative">
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="optional"
+                        className={`${inputCls(null)} pr-9`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-text-4 hover:text-accent transition-colors"
+                        tabIndex={-1}
+                      >
+                        {showPassword ? <EyeSlash size={13} /> : <Eye size={13} />}
+                      </button>
+                    </div>
+                  </FormField>
+                </div>
+
+                {/* SSL */}
+                <FormField label="SSL Mode">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[
+                      { value: "disable", label: "Off" },
+                      { value: "prefer", label: "Prefer" },
+                      { value: "require", label: "Require" },
+                      { value: "verify-full", label: "Verify" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setSslMode(opt.value)}
+                        className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                          sslMode === opt.value
+                            ? "bg-accent-soft text-accent border-accent/30"
+                            : "bg-inset text-text-3 border-line-soft hover:border-line-strong hover:text-text"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </FormField>
+              </>
+            )}
 
             {/* Result */}
             {testResult && (

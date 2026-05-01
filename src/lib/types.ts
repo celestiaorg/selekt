@@ -8,6 +8,8 @@ export interface ConnectionConfig {
   password: string;
   ssl_mode: string;
   color?: string;
+  db_type: "postgres" | "sqlite";
+  file_path?: string;
 }
 
 export interface QueryResult {
@@ -87,6 +89,7 @@ export interface AiRequest {
   api_key: string;
   model?: string;
   base_url?: string;
+  db_type?: string;
 }
 
 export interface TableDataRequest {
@@ -99,7 +102,24 @@ export interface TableDataRequest {
   filter?: string;
 }
 
-export type TabType = "content" | "structure" | "query" | "chart";
+export interface ServerActivity {
+  pid: number;
+  database: string | null;
+  user: string | null;
+  application_name: string | null;
+  client_addr: string | null;
+  state: string | null;
+  wait_event_type: string | null;
+  wait_event: string | null;
+  query: string | null;
+  query_start: string | null;
+  state_change: string | null;
+  backend_start: string | null;
+  duration_ms: number | null;
+  backend_type: string | null;
+}
+
+export type TabType = "content" | "structure" | "query" | "chart" | "activity";
 
 export interface Tab {
   id: string;
@@ -133,7 +153,68 @@ export interface AiMessage {
   toolResults?: { name: string; summary: string }[];
   charts?: ChartSpec[];
   thinking?: boolean;
+  toolLimitHit?: boolean;
   timestamp: number;
+}
+
+export interface UpdateCellRequest {
+  schema: string;
+  table: string;
+  pk_columns: string[];
+  pk_values: (string | null)[];
+  column: string;
+  value: string | null;
+}
+
+export interface InsertRowRequest {
+  schema: string;
+  table: string;
+  columns: string[];
+  values: (string | null)[];
+}
+
+export interface DeleteRowRequest {
+  schema: string;
+  table: string;
+  pk_columns: string[];
+  pk_values: (string | null)[];
+}
+
+export interface ForeignKeyDetail {
+  column_name: string;
+  foreign_schema: string;
+  foreign_table: string;
+  foreign_column: string;
+  constraint_name: string;
+}
+
+export interface EditChange {
+  pk_values: (string | null)[];
+  changes: Record<string, string | null>;
+}
+
+export interface InsertChange {
+  columns: string[];
+  values: (string | null)[];
+}
+
+export interface DeleteChange {
+  pk_values: (string | null)[];
+}
+
+export interface ApplyChangesRequest {
+  schema: string;
+  table: string;
+  pk_columns: string[];
+  edits: EditChange[];
+  inserts: InsertChange[];
+  deletes: DeleteChange[];
+}
+
+export interface ApplyChangesResult {
+  deleted: number;
+  updated: number;
+  inserted: number;
 }
 
 export interface AiSettings {
@@ -141,6 +222,28 @@ export interface AiSettings {
   apiKey: string;
   model: string;
   baseUrl: string;
+}
+
+export interface QueryHistoryRow {
+  id: string;
+  connection_id: string;
+  database: string;
+  sql: string;
+  execution_time_ms: number;
+  row_count: number;
+  is_error: boolean;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface SavedQueryRow {
+  id: string;
+  connection_id: string;
+  name: string;
+  sql: string;
+  database: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ChatSession {

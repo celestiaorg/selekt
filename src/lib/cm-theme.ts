@@ -17,7 +17,7 @@ const C = {
 
   accent: "var(--color-accent)",
   accentBright: "var(--color-accent-bright)",
-  green: "#9bcc4a",
+  green: "#7dba6a",
   cyan: "#6db3c9",
   red: "#e8584d",
   magenta: "#c779b5",

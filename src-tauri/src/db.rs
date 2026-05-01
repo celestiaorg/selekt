@@ -17,22 +17,32 @@ fn escape_conn_value(s: &str) -> String {
     }
 }
 
+#[derive(Clone)]
+pub enum DbConn {
+    Postgres(Arc<Client>),
+    Sqlite(Arc<std::sync::Mutex<rusqlite::Connection>>),
+}
+
 pub struct DbManager {
-    clients: HashMap<String, Arc<Client>>,
+    conns: HashMap<String, DbConn>,
     tasks: HashMap<String, JoinHandle<()>>,
 }
 
 impl DbManager {
     pub fn new() -> Self {
         Self {
-            clients: HashMap::new(),
+            conns: HashMap::new(),
             tasks: HashMap::new(),
         }
     }
 
     pub async fn connect(&mut self, config: &ConnectionConfig) -> Result<(), String> {
-        if self.clients.contains_key(&config.id) {
+        if self.conns.contains_key(&config.id) {
             self.disconnect(&config.id);
+        }
+
+        if config.db_type == "sqlite" {
+            return self.connect_sqlite(config);
         }
 
         let conn_str = format!(
@@ -75,30 +85,53 @@ impl DbManager {
             (c, h)
         };
 
-        self.clients.insert(config.id.clone(), Arc::new(client));
+        self.conns.insert(config.id.clone(), DbConn::Postgres(Arc::new(client)));
         self.tasks.insert(config.id.clone(), task_handle);
 
         log::info!("Connected to {} ({})", config.name, config.id);
         Ok(())
     }
 
-    pub fn get_client(&self, id: &str) -> Result<Arc<Client>, String> {
-        self.clients
+    fn connect_sqlite(&mut self, config: &ConnectionConfig) -> Result<(), String> {
+        let path = config.file_path.as_deref()
+            .ok_or_else(|| "SQLite connection requires a file path".to_string())?;
+
+        let conn = rusqlite::Connection::open(path)
+            .map_err(|e| format!("SQLite connection failed: {}", e))?;
+
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+            .map_err(|e| format!("SQLite PRAGMA failed: {}", e))?;
+
+        self.conns.insert(
+            config.id.clone(),
+            DbConn::Sqlite(Arc::new(std::sync::Mutex::new(conn))),
+        );
+
+        log::info!("Connected to SQLite {} ({})", config.name, config.id);
+        Ok(())
+    }
+
+    pub fn get_conn(&self, id: &str) -> Result<DbConn, String> {
+        self.conns
             .get(id)
             .cloned()
             .ok_or_else(|| format!("No active connection: {}", id))
     }
 
+    pub fn get_client(&self, id: &str) -> Result<Arc<Client>, String> {
+        match self.conns.get(id) {
+            Some(DbConn::Postgres(c)) => Ok(c.clone()),
+            Some(DbConn::Sqlite(_)) => Err("Expected Postgres connection, got SQLite".to_string()),
+            None => Err(format!("No active connection: {}", id)),
+        }
+    }
+
     pub fn disconnect(&mut self, id: &str) {
-        self.clients.remove(id);
+        self.conns.remove(id);
         if let Some(handle) = self.tasks.remove(id) {
             handle.abort();
         }
         log::info!("Disconnected: {}", id);
-    }
-
-    pub fn is_connected(&self, id: &str) -> bool {
-        self.clients.contains_key(id)
     }
 }
 

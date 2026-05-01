@@ -4,15 +4,18 @@ import { X } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import type { AiSettings } from "@/lib/types";
 import { toast } from "sonner";
-import { themes, applyTheme } from "@/lib/themes";
+import { themes } from "@/lib/themes";
 
 export function SettingsModal() {
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const aiSettings = useStore((s) => s.aiSettings);
   const setAiSettings = useStore((s) => s.setAiSettings);
-  const themeId = useStore((s) => s.themeId);
-  const setThemeId = useStore((s) => s.setThemeId);
+  const activeConnection = useStore((s) => s.activeConnection);
+  const updateColor = useStore((s) => s.updateActiveConnectionColor);
+  const nlAutoRun = useStore((s) => s.nlAutoRun);
+  const setNlAutoRun = useStore((s) => s.setNlAutoRun);
   const [s, setS] = useState<AiSettings>({ ...aiSettings });
+  const [autoRun, setAutoRun] = useState(nlAutoRun);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -25,6 +28,8 @@ export function SettingsModal() {
   function save() {
     setAiSettings(s);
     localStorage.setItem("selekt_ai_settings", JSON.stringify(s));
+    setNlAutoRun(autoRun);
+    localStorage.setItem("selekt_nl_auto_run", String(autoRun));
     setSettingsOpen(false);
     toast.success("Settings saved");
   }
@@ -54,16 +59,33 @@ export function SettingsModal() {
 
         {/* BODY */}
         <div className="flex-1 overflow-auto px-5 py-5 space-y-6">
-          <section>
-            <div className="label-eyebrow text-text-3 mb-3">— Appearance</div>
-            <ThemePicker
-              value={themeId}
-              onChange={(id) => {
-                setThemeId(id);
-                applyTheme(id);
-                localStorage.setItem("selekt_theme", id);
-              }}
-            />
+          {activeConnection && (
+            <section>
+              <div className="label-eyebrow text-text-3 mb-3">— Connection Color</div>
+              <ThemePicker
+                value={activeConnection.color || "amber"}
+                onChange={updateColor}
+              />
+            </section>
+          )}
+
+          <section className={activeConnection ? "pt-2 border-t border-line-soft" : ""}>
+            <div className="label-eyebrow text-text-3 mb-3 mt-4">— SQL Editor</div>
+            <Field label="Auto-run generated queries" hint="Automatically execute read-only queries from the Generate bar">
+              <button
+                type="button"
+                onClick={() => setAutoRun(!autoRun)}
+                className={`relative w-9 h-5 rounded-full transition-colors ${
+                  autoRun ? "bg-accent" : "bg-line-strong"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                    autoRun ? "translate-x-4" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </Field>
           </section>
 
           <section className="pt-2 border-t border-line-soft">
@@ -84,7 +106,11 @@ export function SettingsModal() {
                     value={s.apiKey}
                     onChange={(e) => setS({ ...s, apiKey: e.target.value })}
                     placeholder={
-                      s.provider === "openai" ? "sk-…" : "sk-ant-…"
+                      s.provider === "openai"
+                        ? "sk-…"
+                        : s.provider === "anthropic"
+                          ? "sk-ant-…"
+                          : "AIza…"
                     }
                     className={inp}
                   />
@@ -100,7 +126,9 @@ export function SettingsModal() {
                       ? "gpt-4o"
                       : s.provider === "anthropic"
                         ? "claude-sonnet-4-20250514"
-                        : "llama3"
+                        : s.provider === "gemini"
+                          ? "gemini-2.5-flash"
+                          : "llama3"
                   }
                   className={inp}
                 />
@@ -133,7 +161,7 @@ export function SettingsModal() {
           <section className="pt-2 border-t border-line-soft">
             <div className="label-eyebrow text-text-3 mb-2 mt-4">— About</div>
             <p className="text-[11px] text-text-3 leading-relaxed">
-              Selekt is a local-first PostgreSQL client. Your credentials,
+              Selekt is a local-first database client for PostgreSQL and SQLite. Your credentials,
               queries, and AI settings never leave this machine. AI requests
               are sent directly from your device to your chosen provider.
             </p>
@@ -171,10 +199,11 @@ function ProviderToggle({
   const options = [
     { value: "openai", label: "OpenAI" },
     { value: "anthropic", label: "Anthropic" },
+    { value: "gemini", label: "Gemini" },
     { value: "ollama", label: "Ollama" },
   ];
   return (
-    <div className="grid grid-cols-3 gap-1.5">
+    <div className="grid grid-cols-4 gap-1.5">
       {options.map((o) => (
         <button
           key={o.value}

@@ -1,0 +1,40 @@
+# Selekt — Agent Guidelines
+
+## Architecture
+
+Tauri v2 desktop app: Rust backend (`src-tauri/`) + React/TypeScript frontend (`src/`).
+State management via Zustand (`src/lib/store.ts`). Styling via Tailwind v4 with CSS custom properties for theming (`src/index.css`).
+
+## SQL Syntax Highlighting
+
+**Always use the built-in highlighter** at `src/lib/sql-highlight.tsx` when displaying SQL anywhere in the app — history panels, chat messages, previews, diffs, tooltips, etc.
+
+- `highlightSql(sql)` — returns `React.ReactNode[]` with themed spans. Use inside `<pre>` or `<code>` blocks.
+- `formatSql(sql)` — pretty-prints SQL via `sql-formatter` (PostgreSQL dialect, uppercase keywords).
+- `formatAndHighlightSql(sql)` — formats then highlights, returns an array of highlighted lines.
+
+Do **not** spin up CodeMirror instances for read-only SQL display. The regex highlighter is fast enough for hundreds of entries and stays consistent with the theme variables.
+
+## SQL Autocompletion
+
+The custom SQL completion source lives at `src/lib/sql-completion.ts`. It provides schema-aware table/column completions from `store.completionSchema`. Extend it there rather than adding a second completion source.
+
+## CodeMirror Theme
+
+The editor theme is defined in `src/lib/cm-theme.ts`. Colors reference CSS custom properties (`--color-accent`, `--color-text-*`, etc.) so they follow the active theme. Don't hardcode hex values in editor styling.
+
+## Tauri Commands
+
+Backend commands live in `src-tauri/src/commands.rs`. TypeScript wrappers go in `src/lib/commands.ts` with matching types in `src/lib/types.ts`. Register new commands in `src-tauri/src/lib.rs`.
+
+## Local Persistence
+
+App-level data (chat history, query history, saved queries) uses SQLite via `src-tauri/src/app_db.rs`. Connection credentials are stored in `localStorage` (keyed `selekt_connections`). Workspace state (open tabs, editor text) persists per-connection via `src/lib/workspace.ts`.
+
+## Component Patterns
+
+- Icons: `@phosphor-icons/react` (duotone weight for object icons, bold for actions).
+- Toasts: `sonner` via `toast.success()` / `toast.error()`.
+- Panels: `react-resizable-panels` for split views.
+- Modals/slide-overs: `createPortal` to `document.body` with `animate-slide-in-right` or `animate-scale-in` classes.
+- Destructive actions: `window.confirm()` before DROP/TRUNCATE/DELETE/clear operations.

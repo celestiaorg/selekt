@@ -10,6 +10,8 @@ import {
   GearSix,
   SignOut,
   Sparkle,
+  Pulse,
+  ClockCounterClockwise,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import { disconnectDb } from "@/lib/commands";
@@ -48,6 +50,7 @@ export function CommandPalette() {
   const setActiveConnection = useStore((s) => s.setActiveConnection);
   const conn = useStore((s) => s.activeConnection);
   const setAiPanelOpen = useStore((s) => s.setAiPanelOpen);
+  const setHistoryOpen = useStore((s) => s.setHistoryOpen);
 
   const [input, setInput] = useState("");
   const [active, setActive] = useState(0);
@@ -196,6 +199,32 @@ export function CommandPalette() {
         icon: Plus,
         run: newQueryTab,
       },
+      {
+        id: "cmd-query-history",
+        kind: "command",
+        label: "Query History",
+        hint: "⌘Y",
+        icon: ClockCounterClockwise,
+        run: () => {
+          setHistoryOpen(true);
+          setOpen(false);
+        },
+      },
+      ...(conn?.db_type !== "sqlite" ? [{
+        id: "cmd-active-sessions",
+        kind: "command" as const,
+        label: "Active Sessions",
+        hint: "⇧⌘A",
+        icon: Pulse,
+        run: () => {
+          addTab({
+            id: "activity",
+            type: "activity",
+            title: "Active Sessions",
+          });
+          setOpen(false);
+        },
+      }] : []),
       {
         id: "cmd-settings",
         kind: "command",
@@ -399,7 +428,7 @@ function ResultRow({
       {iconNode}
       <span className="text-[13px] truncate flex-1 min-w-0">{item.label}</span>
       {item.hint && (
-        item.hint.startsWith("⌘") ? (
+        /[⌘⇧⌥⌃↵]/.test(item.hint) ? (
           <kbd className="text-[11px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px shrink-0 ml-3">
             {item.hint}
           </kbd>

@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from "react";
-import { X, Table, TreeStructure, Terminal, Plus, ChartBar } from "@phosphor-icons/react";
+import { X, Table, TreeStructure, Terminal, Plus, ChartBar, Pulse } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 
@@ -8,6 +8,7 @@ const ICONS: Record<string, Icon> = {
   structure: TreeStructure,
   query: Terminal,
   chart: ChartBar,
+  activity: Pulse,
 };
 
 const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%&*";

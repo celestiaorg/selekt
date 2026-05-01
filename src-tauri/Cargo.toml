@@ -33,3 +33,4 @@ rust_decimal = { version = "1", features = ["db-tokio-postgres"] }
 tauri-plugin-window-state = "2"
 rusqlite = { version = "0.39.0", features = ["bundled"] }
 tauri-plugin-dialog = "2"
+sqlparser = "0.55"

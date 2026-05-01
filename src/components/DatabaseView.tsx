@@ -7,9 +7,11 @@ import { DataGrid } from "./DataGrid";
 import { TableStructure } from "./TableStructure";
 import { SQLEditor } from "./SQLEditor";
 import { AiChart } from "./AiChart";
+import { ActiveSessions } from "./ActiveSessions";
 import { SettingsModal } from "./SettingsModal";
 import { AiPanel } from "./AiPanel";
 import { CreateTableDialog } from "./CreateTableDialog";
+import { QueryHistory } from "./QueryHistory";
 import {
   Panel,
   Group as PanelGroup,
@@ -20,6 +22,7 @@ export function DatabaseView() {
   const tabs = useStore((s) => s.tabs);
   const activeTabId = useStore((s) => s.activeTabId);
   const settingsOpen = useStore((s) => s.settingsOpen);
+  const historyOpen = useStore((s) => s.historyOpen);
   const setCommandOpen = useStore((s) => s.setCommandOpen);
   const aiPanelOpen = useStore((s) => s.aiPanelOpen);
   const activeTab = tabs.find((t) => t.id === activeTabId);
@@ -39,7 +42,7 @@ export function DatabaseView() {
               onClick={() => setCommandOpen(true)}
               className="cursor-pointer text-[12px] text-accent bg-accent-soft border border-accent/30 rounded px-1.5 py-px hover:bg-accent-medium transition-colors"
             >
-              ⌘K
+              ⌘P
             </kbd>
           </p>
           <button
@@ -61,6 +64,8 @@ export function DatabaseView() {
         );
       case "query":
         return <SQLEditor />;
+      case "activity":
+        return <ActiveSessions />;
       case "chart":
         return activeTab.chartData ? (
           <div className="h-full flex flex-col bg-inset">
@@ -103,6 +108,7 @@ export function DatabaseView() {
         </div>
       </div>
       {settingsOpen && <SettingsModal />}
+      {historyOpen && <QueryHistory />}
       {createTableOpen && (
         <CreateTableDialog onClose={() => setCreateTableOpen(false)} />
       )}

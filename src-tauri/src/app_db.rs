@@ -28,6 +28,30 @@ pub struct ChatMessage {
     pub sort_order: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueryHistoryRow {
+    pub id: String,
+    pub connection_id: String,
+    pub database: String,
+    pub sql: String,
+    pub execution_time_ms: i64,
+    pub row_count: i64,
+    pub is_error: bool,
+    pub error_message: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedQueryRow {
+    pub id: String,
+    pub connection_id: String,
+    pub name: String,
+    pub sql: String,
+    pub database: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 pub struct AppDb {
     conn: Mutex<Connection>,
 }
@@ -72,6 +96,38 @@ impl AppDb {
         conn.execute_batch(
             "ALTER TABLE chat_messages ADD COLUMN chart_data TEXT;"
         ).ok();
+
+        conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS query_history (
+                id                TEXT PRIMARY KEY,
+                connection_id     TEXT NOT NULL,
+                database          TEXT NOT NULL DEFAULT '',
+                sql               TEXT NOT NULL,
+                execution_time_ms INTEGER NOT NULL DEFAULT 0,
+                row_count         INTEGER NOT NULL DEFAULT 0,
+                is_error          INTEGER NOT NULL DEFAULT 0,
+                error_message     TEXT,
+                created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_history_conn_time
+                ON query_history(connection_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS saved_queries (
+                id            TEXT PRIMARY KEY,
+                connection_id TEXT NOT NULL,
+                name          TEXT NOT NULL,
+                sql           TEXT NOT NULL,
+                database      TEXT,
+                created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_saved_conn
+                ON saved_queries(connection_id, updated_at DESC);
+            ",
+        )?;
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -256,6 +312,170 @@ impl AppDb {
             "DELETE FROM chat_sessions WHERE id = ?1",
             params![session_id],
         )?;
+        Ok(())
+    }
+
+    // ── Query History ──────────────────────────────────────────────────
+
+    pub fn record_history(
+        &self,
+        id: &str,
+        connection_id: &str,
+        database: &str,
+        sql: &str,
+        execution_time_ms: i64,
+        row_count: i64,
+        is_error: bool,
+        error_message: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO query_history (id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_history(
+        &self,
+        connection_id: &str,
+        search: Option<&str>,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<QueryHistoryRow>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let (query, search_param);
+        if let Some(s) = search {
+            if !s.is_empty() {
+                query = "SELECT id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message, created_at
+                         FROM query_history
+                         WHERE connection_id = ?1 AND sql LIKE '%' || ?4 || '%'
+                         ORDER BY created_at DESC LIMIT ?2 OFFSET ?3";
+                search_param = Some(s.to_string());
+            } else {
+                query = "SELECT id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message, created_at
+                         FROM query_history
+                         WHERE connection_id = ?1
+                         ORDER BY created_at DESC LIMIT ?2 OFFSET ?3";
+                search_param = None;
+            }
+        } else {
+            query = "SELECT id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message, created_at
+                     FROM query_history
+                     WHERE connection_id = ?1
+                     ORDER BY created_at DESC LIMIT ?2 OFFSET ?3";
+            search_param = None;
+        }
+
+        if let Some(ref s) = search_param {
+            let mut stmt = conn.prepare(query)?;
+            let rows = stmt.query_map(params![connection_id, limit, offset, s], Self::map_history_row)?;
+            rows.collect()
+        } else {
+            let mut stmt = conn.prepare(query)?;
+            let rows = stmt.query_map(params![connection_id, limit, offset], Self::map_history_row)?;
+            rows.collect()
+        }
+    }
+
+    fn map_history_row(row: &rusqlite::Row) -> Result<QueryHistoryRow, rusqlite::Error> {
+        Ok(QueryHistoryRow {
+            id: row.get(0)?,
+            connection_id: row.get(1)?,
+            database: row.get(2)?,
+            sql: row.get(3)?,
+            execution_time_ms: row.get(4)?,
+            row_count: row.get(5)?,
+            is_error: row.get::<_, i64>(6)? != 0,
+            error_message: row.get(7)?,
+            created_at: row.get(8)?,
+        })
+    }
+
+    pub fn clear_history(&self, connection_id: &str) -> Result<i64, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let count = conn.execute(
+            "DELETE FROM query_history WHERE connection_id = ?1",
+            params![connection_id],
+        )?;
+        Ok(count as i64)
+    }
+
+    pub fn delete_history_entry(&self, id: &str) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM query_history WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    // ── Saved Queries ──────────────────────────────────────────────────
+
+    pub fn save_query(
+        &self,
+        id: &str,
+        connection_id: &str,
+        name: &str,
+        sql: &str,
+        database: Option<&str>,
+    ) -> Result<SavedQueryRow, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO saved_queries (id, connection_id, name, sql, database)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, connection_id, name, sql, database],
+        )?;
+        conn.query_row(
+            "SELECT id, connection_id, name, sql, database, created_at, updated_at
+             FROM saved_queries WHERE id = ?1",
+            params![id],
+            Self::map_saved_row,
+        )
+    }
+
+    pub fn list_saved_queries(
+        &self,
+        connection_id: &str,
+    ) -> Result<Vec<SavedQueryRow>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, connection_id, name, sql, database, created_at, updated_at
+             FROM saved_queries
+             WHERE connection_id = ?1
+             ORDER BY updated_at DESC",
+        )?;
+        let rows = stmt.query_map(params![connection_id], Self::map_saved_row)?;
+        rows.collect()
+    }
+
+    fn map_saved_row(row: &rusqlite::Row) -> Result<SavedQueryRow, rusqlite::Error> {
+        Ok(SavedQueryRow {
+            id: row.get(0)?,
+            connection_id: row.get(1)?,
+            name: row.get(2)?,
+            sql: row.get(3)?,
+            database: row.get(4)?,
+            created_at: row.get(5)?,
+            updated_at: row.get(6)?,
+        })
+    }
+
+    pub fn update_saved_query(
+        &self,
+        id: &str,
+        name: &str,
+        sql: &str,
+    ) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE saved_queries SET name = ?2, sql = ?3, updated_at = datetime('now') WHERE id = ?1",
+            params![id, name, sql],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_saved_query(&self, id: &str) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM saved_queries WHERE id = ?1", params![id])?;
         Ok(())
     }
 }

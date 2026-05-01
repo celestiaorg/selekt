@@ -5,7 +5,7 @@ use tauri::State;
 use tauri::AppHandle;
 
 use crate::app_db::{AppDb, ChatMessage};
-use crate::db::SharedDbManager;
+use crate::db::{DbConn, SharedDbManager};
 use crate::types::*;
 
 fn escape_conn_value(s: &str) -> String {
@@ -72,12 +72,30 @@ fn extract_cell_inner(row: &tokio_postgres::Row, i: usize, col: &tokio_postgres:
             format!("\\x{}", v.iter().map(|b| format!("{:02x}", b)).collect::<String>())
         }),
         "oid" => row.get::<_, Option<u32>>(i).map(|v| v.to_string()),
-        "inet" | "cidr" | "macaddr" | "macaddr8" => {
-            row.get::<_, Option<String>>(i)
+        "inet" | "cidr" => {
+            row.get::<_, Option<std::net::IpAddr>>(i).map(|v| v.to_string())
+        }
+        "macaddr" | "macaddr8" => {
+            row.try_get::<_, Option<String>>(i)
+                .unwrap_or(Some(format!("({})", type_name)))
         }
         "interval" => row.get::<_, Option<String>>(i),
-        "_int4" | "_int8" | "_text" | "_varchar" | "_bool" | "_float4" | "_float8" => {
-            row.get::<_, Option<String>>(i)
+        t if t.starts_with('_') => {
+            // Array types: try common array representations, fall back to text
+            if let Ok(v) = row.try_get::<_, Option<Vec<String>>>(i) {
+                v.map(|arr| format!("{{{}}}", arr.join(",")))
+            } else if let Ok(v) = row.try_get::<_, Option<Vec<i64>>>(i) {
+                v.map(|arr| format!("{{{}}}", arr.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
+            } else if let Ok(v) = row.try_get::<_, Option<Vec<f64>>>(i) {
+                v.map(|arr| format!("{{{}}}", arr.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
+            } else if let Ok(v) = row.try_get::<_, Option<Vec<bool>>>(i) {
+                v.map(|arr| format!("{{{}}}", arr.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
+            } else if let Ok(v) = row.try_get::<_, Option<Vec<Decimal>>>(i) {
+                v.map(|arr| format!("{{{}}}", arr.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
+            } else {
+                row.try_get::<_, Option<String>>(i)
+                    .unwrap_or(Some(format!("({})", t)))
+            }
         }
         _ => {
             row.try_get::<_, Option<String>>(i)
@@ -90,6 +108,13 @@ fn extract_cell_inner(row: &tokio_postgres::Row, i: usize, col: &tokio_postgres:
 
 #[tauri::command]
 pub async fn test_connection(config: ConnectionConfig) -> Result<String, String> {
+    if config.db_type == "sqlite" {
+        let path = config.file_path.clone().ok_or("SQLite requires a file path")?;
+        return tokio::task::spawn_blocking(move || crate::sqlite::test_connection(&path))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
     let base_str = format!("{} connect_timeout=5", build_conn_str(&config));
 
     let start = Instant::now();
@@ -149,18 +174,25 @@ pub async fn get_databases(
     connection_id: String,
 ) -> Result<Vec<String>, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let rows = client
-        .query(
-            "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname",
-            &[],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(rows.iter().map(|r| r.get::<_, String>(0)).collect())
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_databases(&c))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname",
+                    &[],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(rows.iter().map(|r| r.get::<_, String>(0)).collect())
+        }
+    }
 }
 
 #[tauri::command]
@@ -168,6 +200,9 @@ pub async fn switch_database(
     db: State<'_, SharedDbManager>,
     config: ConnectionConfig,
 ) -> Result<bool, String> {
+    if config.db_type == "sqlite" {
+        return Err("Database switching is not supported for SQLite".to_string());
+    }
     let mut manager = db.lock().await;
     manager.disconnect(&config.id);
     manager.connect(&config).await?;
@@ -182,25 +217,32 @@ pub async fn get_schemas(
     connection_id: String,
 ) -> Result<Vec<SchemaInfo>, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let rows = client
-        .query(
-            "SELECT schema_name FROM information_schema.schemata ORDER BY schema_name",
-            &[],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(rows
-        .iter()
-        .map(|r| {
-            let name: String = r.get(0);
-            let is_system = name.starts_with("pg_") || name == "information_schema";
-            SchemaInfo { name, is_system }
-        })
-        .collect())
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_schemas(&c))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    "SELECT schema_name FROM information_schema.schemata ORDER BY schema_name",
+                    &[],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(rows
+                .iter()
+                .map(|r| {
+                    let name: String = r.get(0);
+                    let is_system = name.starts_with("pg_") || name == "information_schema";
+                    SchemaInfo { name, is_system }
+                })
+                .collect())
+        }
+    }
 }
 
 #[tauri::command]
@@ -210,40 +252,47 @@ pub async fn get_tables(
     schema: String,
 ) -> Result<Vec<TableInfo>, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let rows = client
-        .query(
-            r#"
-            SELECT
-                t.table_schema,
-                t.table_name,
-                t.table_type,
-                COALESCE(
-                    (SELECT reltuples::bigint FROM pg_class c
-                     JOIN pg_namespace n ON n.oid = c.relnamespace
-                     WHERE c.relname = t.table_name AND n.nspname = t.table_schema),
-                    0
-                ) as row_estimate
-            FROM information_schema.tables t
-            WHERE t.table_schema = $1
-            ORDER BY t.table_type, t.table_name
-            "#,
-            &[&schema],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(rows
-        .iter()
-        .map(|r| TableInfo {
-            schema: r.get(0),
-            name: r.get(1),
-            table_type: r.get(2),
-            row_count_estimate: r.get(3),
-        })
-        .collect())
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_tables(&c, &schema))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        t.table_schema,
+                        t.table_name,
+                        t.table_type,
+                        COALESCE(
+                            (SELECT reltuples::bigint FROM pg_class c
+                             JOIN pg_namespace n ON n.oid = c.relnamespace
+                             WHERE c.relname = t.table_name AND n.nspname = t.table_schema),
+                            0
+                        ) as row_estimate
+                    FROM information_schema.tables t
+                    WHERE t.table_schema = $1
+                    ORDER BY t.table_type, t.table_name
+                    "#,
+                    &[&schema],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(rows
+                .iter()
+                .map(|r| TableInfo {
+                    schema: r.get(0),
+                    name: r.get(1),
+                    table_type: r.get(2),
+                    row_count_estimate: r.get(3),
+                })
+                .collect())
+        }
+    }
 }
 
 #[tauri::command]
@@ -254,51 +303,59 @@ pub async fn get_columns(
     table: String,
 ) -> Result<Vec<ColumnDetail>, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let rows = client
-        .query(
-            r#"
-            SELECT
-                c.column_name,
-                c.data_type,
-                CASE WHEN c.is_nullable = 'YES' THEN true ELSE false END as nullable,
-                c.column_default,
-                CASE WHEN pk.column_name IS NOT NULL THEN true ELSE false END as is_pk,
-                c.character_maximum_length::int,
-                c.ordinal_position::int
-            FROM information_schema.columns c
-            LEFT JOIN (
-                SELECT ku.column_name
-                FROM information_schema.table_constraints tc
-                JOIN information_schema.key_column_usage ku
-                    ON tc.constraint_name = ku.constraint_name
-                    AND tc.table_schema = ku.table_schema
-                WHERE tc.constraint_type = 'PRIMARY KEY'
-                    AND tc.table_schema = $1
-                    AND tc.table_name = $2
-            ) pk ON pk.column_name = c.column_name
-            WHERE c.table_schema = $1 AND c.table_name = $2
-            ORDER BY c.ordinal_position
-            "#,
-            &[&schema, &table],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(rows
-        .iter()
-        .map(|r| ColumnDetail {
-            name: r.get(0),
-            type_name: r.get(1),
-            nullable: r.get(2),
-            default_value: r.get(3),
-            is_primary_key: r.get(4),
-            max_length: r.get(5),
-            ordinal_position: r.get(6),
-        })
-        .collect())
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_columns(&c, &schema, &table))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        c.column_name,
+                        c.data_type,
+                        CASE WHEN c.is_nullable = 'YES' THEN true ELSE false END as nullable,
+                        c.column_default,
+                        CASE WHEN pk.column_name IS NOT NULL THEN true ELSE false END as is_pk,
+                        c.character_maximum_length::int,
+                        c.ordinal_position::int
+                    FROM information_schema.columns c
+                    LEFT JOIN (
+                        SELECT DISTINCT ku.column_name
+                        FROM information_schema.table_constraints tc
+                        JOIN information_schema.key_column_usage ku
+                            ON tc.constraint_name = ku.constraint_name
+                            AND tc.table_schema = ku.table_schema
+                            AND tc.table_name = ku.table_name
+                        WHERE tc.constraint_type = 'PRIMARY KEY'
+                            AND tc.table_schema = $1
+                            AND tc.table_name = $2
+                    ) pk ON pk.column_name = c.column_name
+                    WHERE c.table_schema = $1 AND c.table_name = $2
+                    ORDER BY c.ordinal_position
+                    "#,
+                    &[&schema, &table],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(rows
+                .iter()
+                .map(|r| ColumnDetail {
+                    name: r.get(0),
+                    type_name: r.get(1),
+                    nullable: r.get(2),
+                    default_value: r.get(3),
+                    is_primary_key: r.get(4),
+                    max_length: r.get(5),
+                    ordinal_position: r.get(6),
+                })
+                .collect())
+        }
+    }
 }
 
 #[tauri::command]
@@ -309,48 +366,55 @@ pub async fn get_indexes(
     table: String,
 ) -> Result<Vec<IndexInfo>, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let rows = client
-        .query(
-            r#"
-            SELECT
-                i.relname as index_name,
-                pg_get_indexdef(i.oid) as index_def,
-                ix.indisunique as is_unique,
-                ix.indisprimary as is_primary,
-                am.amname as index_type,
-                array_to_string(ARRAY(
-                    SELECT a.attname
-                    FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
-                    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
-                    ORDER BY k.ord
-                ), ', ') as columns
-            FROM pg_index ix
-            JOIN pg_class t ON t.oid = ix.indrelid
-            JOIN pg_class i ON i.oid = ix.indexrelid
-            JOIN pg_namespace n ON n.oid = t.relnamespace
-            JOIN pg_am am ON am.oid = i.relam
-            WHERE n.nspname = $1 AND t.relname = $2
-            ORDER BY i.relname
-            "#,
-            &[&schema, &table],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(rows
-        .iter()
-        .map(|r| IndexInfo {
-            name: r.get(0),
-            definition: r.get(1),
-            is_unique: r.get(2),
-            is_primary: r.get(3),
-            index_type: r.get(4),
-            columns: r.get(5),
-        })
-        .collect())
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_indexes(&c, &schema, &table))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        i.relname as index_name,
+                        pg_get_indexdef(i.oid) as index_def,
+                        ix.indisunique as is_unique,
+                        ix.indisprimary as is_primary,
+                        am.amname as index_type,
+                        array_to_string(ARRAY(
+                            SELECT a.attname
+                            FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
+                            JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+                            ORDER BY k.ord
+                        ), ', ') as columns
+                    FROM pg_index ix
+                    JOIN pg_class t ON t.oid = ix.indrelid
+                    JOIN pg_class i ON i.oid = ix.indexrelid
+                    JOIN pg_namespace n ON n.oid = t.relnamespace
+                    JOIN pg_am am ON am.oid = i.relam
+                    WHERE n.nspname = $1 AND t.relname = $2
+                    ORDER BY i.relname
+                    "#,
+                    &[&schema, &table],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(rows
+                .iter()
+                .map(|r| IndexInfo {
+                    name: r.get(0),
+                    definition: r.get(1),
+                    is_unique: r.get(2),
+                    is_primary: r.get(3),
+                    index_type: r.get(4),
+                    columns: r.get(5),
+                })
+                .collect())
+        }
+    }
 }
 
 #[tauri::command]
@@ -361,48 +425,55 @@ pub async fn get_constraints(
     table: String,
 ) -> Result<Vec<ConstraintInfo>, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let rows = client
-        .query(
-            r#"
-            SELECT
-                tc.constraint_name,
-                tc.constraint_type,
-                string_agg(kcu.column_name, ', ' ORDER BY kcu.ordinal_position) as columns,
-                ccu.table_schema || '.' || ccu.table_name as foreign_table,
-                string_agg(DISTINCT ccu.column_name, ', ') as foreign_columns,
-                pg_get_constraintdef(pgc.oid) as definition
-            FROM information_schema.table_constraints tc
-            JOIN information_schema.key_column_usage kcu
-                ON tc.constraint_name = kcu.constraint_name
-                AND tc.table_schema = kcu.table_schema
-            LEFT JOIN information_schema.constraint_column_usage ccu
-                ON tc.constraint_name = ccu.constraint_name
-                AND tc.constraint_type = 'FOREIGN KEY'
-            LEFT JOIN pg_constraint pgc
-                ON pgc.conname = tc.constraint_name
-            WHERE tc.table_schema = $1 AND tc.table_name = $2
-            GROUP BY tc.constraint_name, tc.constraint_type, ccu.table_schema, ccu.table_name, pgc.oid
-            ORDER BY tc.constraint_type, tc.constraint_name
-            "#,
-            &[&schema, &table],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(rows
-        .iter()
-        .map(|r| ConstraintInfo {
-            name: r.get(0),
-            constraint_type: r.get(1),
-            columns: r.get(2),
-            foreign_table: r.get(3),
-            foreign_columns: r.get(4),
-            definition: r.get(5),
-        })
-        .collect())
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_constraints(&c, &schema, &table))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        tc.constraint_name,
+                        tc.constraint_type,
+                        string_agg(kcu.column_name, ', ' ORDER BY kcu.ordinal_position) as columns,
+                        ccu.table_schema || '.' || ccu.table_name as foreign_table,
+                        string_agg(DISTINCT ccu.column_name, ', ') as foreign_columns,
+                        pg_get_constraintdef(pgc.oid) as definition
+                    FROM information_schema.table_constraints tc
+                    JOIN information_schema.key_column_usage kcu
+                        ON tc.constraint_name = kcu.constraint_name
+                        AND tc.table_schema = kcu.table_schema
+                    LEFT JOIN information_schema.constraint_column_usage ccu
+                        ON tc.constraint_name = ccu.constraint_name
+                        AND tc.constraint_type = 'FOREIGN KEY'
+                    LEFT JOIN pg_constraint pgc
+                        ON pgc.conname = tc.constraint_name
+                    WHERE tc.table_schema = $1 AND tc.table_name = $2
+                    GROUP BY tc.constraint_name, tc.constraint_type, ccu.table_schema, ccu.table_name, pgc.oid
+                    ORDER BY tc.constraint_type, tc.constraint_name
+                    "#,
+                    &[&schema, &table],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(rows
+                .iter()
+                .map(|r| ConstraintInfo {
+                    name: r.get(0),
+                    constraint_type: r.get(1),
+                    columns: r.get(2),
+                    foreign_table: r.get(3),
+                    foreign_columns: r.get(4),
+                    definition: r.get(5),
+                })
+                .collect())
+        }
+    }
 }
 
 #[tauri::command]
@@ -412,44 +483,51 @@ pub async fn get_functions(
     schema: String,
 ) -> Result<Vec<FunctionInfo>, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let rows = client
-        .query(
-            r#"
-            SELECT
-                n.nspname as schema,
-                p.proname as name,
-                pg_get_function_result(p.oid) as return_type,
-                pg_get_function_arguments(p.oid) as arguments,
-                CASE p.prokind
-                    WHEN 'f' THEN 'function'
-                    WHEN 'p' THEN 'procedure'
-                    WHEN 'a' THEN 'aggregate'
-                    WHEN 'w' THEN 'window'
-                    ELSE 'unknown'
-                END as function_type
-            FROM pg_proc p
-            JOIN pg_namespace n ON n.oid = p.pronamespace
-            WHERE n.nspname = $1
-            ORDER BY p.proname
-            "#,
-            &[&schema],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(rows
-        .iter()
-        .map(|r| FunctionInfo {
-            schema: r.get(0),
-            name: r.get(1),
-            return_type: r.get(2),
-            arguments: r.get(3),
-            function_type: r.get(4),
-        })
-        .collect())
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_functions(&c, &schema))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        n.nspname as schema,
+                        p.proname as name,
+                        pg_get_function_result(p.oid) as return_type,
+                        pg_get_function_arguments(p.oid) as arguments,
+                        CASE p.prokind
+                            WHEN 'f' THEN 'function'
+                            WHEN 'p' THEN 'procedure'
+                            WHEN 'a' THEN 'aggregate'
+                            WHEN 'w' THEN 'window'
+                            ELSE 'unknown'
+                        END as function_type
+                    FROM pg_proc p
+                    JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE n.nspname = $1
+                    ORDER BY p.proname
+                    "#,
+                    &[&schema],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(rows
+                .iter()
+                .map(|r| FunctionInfo {
+                    schema: r.get(0),
+                    name: r.get(1),
+                    return_type: r.get(2),
+                    arguments: r.get(3),
+                    function_type: r.get(4),
+                })
+                .collect())
+        }
+    }
 }
 
 // ─── Query Execution ───
@@ -461,82 +539,91 @@ pub async fn execute_query(
     sql: String,
 ) -> Result<QueryResult, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let start = Instant::now();
-    let trimmed = sql.trim().to_uppercase();
-    let is_mutation = trimmed.starts_with("INSERT")
-        || trimmed.starts_with("UPDATE")
-        || trimmed.starts_with("DELETE")
-        || trimmed.starts_with("DROP")
-        || trimmed.starts_with("ALTER")
-        || trimmed.starts_with("CREATE")
-        || trimmed.starts_with("TRUNCATE");
+    match conn {
+        DbConn::Sqlite(c) => {
+            let sql_clone = sql.clone();
+            tokio::task::spawn_blocking(move || crate::sqlite::execute_query(&c, &sql_clone))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let start = Instant::now();
+            let trimmed = sql.trim().to_uppercase();
+            let is_mutation = trimmed.starts_with("INSERT")
+                || trimmed.starts_with("UPDATE")
+                || trimmed.starts_with("DELETE")
+                || trimmed.starts_with("DROP")
+                || trimmed.starts_with("ALTER")
+                || trimmed.starts_with("CREATE")
+                || trimmed.starts_with("TRUNCATE");
 
-    if is_mutation && !trimmed.contains("RETURNING") {
-        let affected = client
-            .execute(&sql as &str, &[])
-            .await
-            .map_err(|e| e.to_string())?;
-        let elapsed = start.elapsed().as_millis();
-        return Ok(QueryResult {
-            columns: vec![],
-            rows: vec![],
-            row_count: 0,
-            execution_time_ms: elapsed,
-            is_mutation: true,
-            affected_rows: Some(affected),
-        });
-    }
+            if is_mutation && !trimmed.contains("RETURNING") {
+                let affected = client
+                    .execute(&sql as &str, &[])
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let elapsed = start.elapsed().as_millis();
+                return Ok(QueryResult {
+                    columns: vec![],
+                    rows: vec![],
+                    row_count: 0,
+                    execution_time_ms: elapsed,
+                    is_mutation: true,
+                    affected_rows: Some(affected),
+                });
+            }
 
-    let rows = client
-        .query(&sql as &str, &[])
-        .await
-        .map_err(|e| e.to_string())?;
+            let rows = client
+                .query(&sql as &str, &[])
+                .await
+                .map_err(|e| e.to_string())?;
 
-    let elapsed = start.elapsed().as_millis();
+            let elapsed = start.elapsed().as_millis();
 
-    if rows.is_empty() {
-        return Ok(QueryResult {
-            columns: vec![],
-            rows: vec![],
-            row_count: 0,
-            execution_time_ms: elapsed,
-            is_mutation,
-            affected_rows: if is_mutation { Some(0) } else { None },
-        });
-    }
+            if rows.is_empty() {
+                return Ok(QueryResult {
+                    columns: vec![],
+                    rows: vec![],
+                    row_count: 0,
+                    execution_time_ms: elapsed,
+                    is_mutation,
+                    affected_rows: if is_mutation { Some(0) } else { None },
+                });
+            }
 
-    let columns: Vec<ColumnInfo> = rows[0]
-        .columns()
-        .iter()
-        .map(|c| ColumnInfo {
-            name: c.name().to_string(),
-            type_name: c.type_().name().to_string(),
-        })
-        .collect();
-
-    let result_rows: Vec<Vec<Option<String>>> = rows
-        .iter()
-        .map(|row| {
-            row.columns()
+            let columns: Vec<ColumnInfo> = rows[0]
+                .columns()
                 .iter()
-                .enumerate()
-                .map(|(i, col)| extract_cell(row, i, col))
-                .collect()
-        })
-        .collect();
+                .map(|c| ColumnInfo {
+                    name: c.name().to_string(),
+                    type_name: c.type_().name().to_string(),
+                })
+                .collect();
 
-    let count = result_rows.len();
-    Ok(QueryResult {
-        columns,
-        rows: result_rows,
-        row_count: count,
-        execution_time_ms: elapsed,
-        is_mutation,
-        affected_rows: None,
-    })
+            let result_rows: Vec<Vec<Option<String>>> = rows
+                .iter()
+                .map(|row| {
+                    row.columns()
+                        .iter()
+                        .enumerate()
+                        .map(|(i, col)| extract_cell(row, i, col))
+                        .collect()
+                })
+                .collect();
+
+            let count = result_rows.len();
+            Ok(QueryResult {
+                columns,
+                rows: result_rows,
+                row_count: count,
+                execution_time_ms: elapsed,
+                is_mutation,
+                affected_rows: None,
+            })
+        }
+    }
 }
 
 #[tauri::command]
@@ -546,78 +633,86 @@ pub async fn get_table_data(
     request: TableDataRequest,
 ) -> Result<QueryResult, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let start = Instant::now();
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_table_data(&c, &request))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let start = Instant::now();
 
-    let order_clause = match (&request.sort_column, &request.sort_direction) {
-        (Some(col), Some(dir)) => format!("ORDER BY \"{}\" {}", col.replace('"', "\"\""), dir),
-        _ => String::new(),
-    };
+            let order_clause = match (&request.sort_column, &request.sort_direction) {
+                (Some(col), Some(dir)) => format!("ORDER BY \"{}\" {}", col.replace('"', "\"\""), dir),
+                _ => String::new(),
+            };
 
-    let where_clause = match &request.filter {
-        Some(f) if !f.is_empty() => format!("WHERE {}", f),
-        _ => String::new(),
-    };
+            let where_clause = match &request.filter {
+                Some(f) if !f.is_empty() => format!("WHERE {}", f),
+                _ => String::new(),
+            };
 
-    let sql = format!(
-        "SELECT * FROM \"{}\".\"{}\" {} {} LIMIT {} OFFSET {}",
-        request.schema.replace('"', "\"\""),
-        request.table.replace('"', "\"\""),
-        where_clause,
-        order_clause,
-        request.limit,
-        request.offset,
-    );
+            let sql = format!(
+                "SELECT * FROM \"{}\".\"{}\" {} {} LIMIT {} OFFSET {}",
+                request.schema.replace('"', "\"\""),
+                request.table.replace('"', "\"\""),
+                where_clause,
+                order_clause,
+                request.limit,
+                request.offset,
+            );
 
-    let rows = client
-        .query(&sql as &str, &[])
-        .await
-        .map_err(|e| e.to_string())?;
+            let rows = client
+                .query(&sql as &str, &[])
+                .await
+                .map_err(|e| e.to_string())?;
 
-    let elapsed = start.elapsed().as_millis();
+            let elapsed = start.elapsed().as_millis();
 
-    if rows.is_empty() {
-        return Ok(QueryResult {
-            columns: vec![],
-            rows: vec![],
-            row_count: 0,
-            execution_time_ms: elapsed,
-            is_mutation: false,
-            affected_rows: None,
-        });
-    }
+            if rows.is_empty() {
+                return Ok(QueryResult {
+                    columns: vec![],
+                    rows: vec![],
+                    row_count: 0,
+                    execution_time_ms: elapsed,
+                    is_mutation: false,
+                    affected_rows: None,
+                });
+            }
 
-    let columns: Vec<ColumnInfo> = rows[0]
-        .columns()
-        .iter()
-        .map(|c| ColumnInfo {
-            name: c.name().to_string(),
-            type_name: c.type_().name().to_string(),
-        })
-        .collect();
-
-    let result_rows: Vec<Vec<Option<String>>> = rows
-        .iter()
-        .map(|row| {
-            row.columns()
+            let columns: Vec<ColumnInfo> = rows[0]
+                .columns()
                 .iter()
-                .enumerate()
-                .map(|(i, col)| extract_cell(row, i, col))
-                .collect()
-        })
-        .collect();
+                .map(|c| ColumnInfo {
+                    name: c.name().to_string(),
+                    type_name: c.type_().name().to_string(),
+                })
+                .collect();
 
-    let count = result_rows.len();
-    Ok(QueryResult {
-        columns,
-        rows: result_rows,
-        row_count: count,
-        execution_time_ms: elapsed,
-        is_mutation: false,
-        affected_rows: None,
-    })
+            let result_rows: Vec<Vec<Option<String>>> = rows
+                .iter()
+                .map(|row| {
+                    row.columns()
+                        .iter()
+                        .enumerate()
+                        .map(|(i, col)| extract_cell(row, i, col))
+                        .collect()
+                })
+                .collect();
+
+            let count = result_rows.len();
+            Ok(QueryResult {
+                columns,
+                rows: result_rows,
+                row_count: count,
+                execution_time_ms: elapsed,
+                is_mutation: false,
+                affected_rows: None,
+            })
+        }
+    }
 }
 
 #[tauri::command]
@@ -628,45 +723,406 @@ pub async fn get_row_count(
     table: String,
 ) -> Result<i64, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    // Fast path: use pg_class estimate to avoid full table scan on large tables.
-    // reltuples is maintained by ANALYZE/VACUUM and is accurate enough for UI display.
-    let estimate_sql = format!(
-        "SELECT c.reltuples::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-         WHERE n.nspname = '{}' AND c.relname = '{}'",
-        schema.replace('\'', "''"),
-        table.replace('\'', "''"),
-    );
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_row_count(&c, &schema, &table))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let estimate_sql = format!(
+                "SELECT c.reltuples::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+                 WHERE n.nspname = '{}' AND c.relname = '{}'",
+                schema.replace('\'', "''"),
+                table.replace('\'', "''"),
+            );
 
-    if let Ok(row) = client.query_one(&estimate_sql as &str, &[]).await {
-        let estimate: i64 = row.get(0);
-        if estimate > 10_000 {
-            return Ok(estimate);
+            if let Ok(row) = client.query_one(&estimate_sql as &str, &[]).await {
+                let estimate: i64 = row.get(0);
+                if estimate > 10_000 {
+                    return Ok(estimate);
+                }
+            }
+
+            let sql = format!(
+                "SELECT COUNT(*) FROM \"{}\".\"{}\"",
+                schema.replace('"', "\"\""),
+                table.replace('"', "\"\""),
+            );
+
+            let row = client
+                .query_one(&sql as &str, &[])
+                .await
+                .map_err(|e| e.to_string())?;
+
+            let count: i64 = row.get(0);
+            Ok(count)
         }
     }
+}
 
-    // Small table or no stats yet — exact count is fast enough
-    let sql = format!(
-        "SELECT COUNT(*) FROM \"{}\".\"{}\"",
-        schema.replace('"', "\"\""),
-        table.replace('"', "\"\""),
-    );
+// ─── Identifier / Literal Helpers ───
 
-    let row = client
-        .query_one(&sql as &str, &[])
+fn qi_ident(s: &str) -> String {
+    format!("\"{}\"", s.replace('"', "\"\""))
+}
+
+fn escape_literal(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+fn build_pk_where(pk_cols: &[String], pk_vals: &[Option<String>]) -> Result<String, String> {
+    if pk_cols.len() != pk_vals.len() {
+        return Err("PK column/value count mismatch".to_string());
+    }
+    let parts: Vec<String> = pk_cols
+        .iter()
+        .zip(pk_vals.iter())
+        .map(|(col, val)| match val {
+            Some(v) => format!("{}::text = {}", qi_ident(col), escape_literal(v)),
+            None => format!("{} IS NULL", qi_ident(col)),
+        })
+        .collect();
+    Ok(parts.join(" AND "))
+}
+
+// ─── Data Manipulation ───
+
+#[tauri::command]
+pub async fn update_cell(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    request: UpdateCellRequest,
+) -> Result<(), String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::update_cell(&c, &request))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            if request.pk_columns.is_empty() {
+                return Err("Cannot update: table has no primary key".to_string());
+            }
+
+            let set_clause = match &request.value {
+                Some(v) => format!("{} = {}", qi_ident(&request.column), escape_literal(v)),
+                None => format!("{} = NULL", qi_ident(&request.column)),
+            };
+            let where_clause = build_pk_where(&request.pk_columns, &request.pk_values)?;
+
+            let sql = format!(
+                "UPDATE {}.{} SET {} WHERE {}",
+                qi_ident(&request.schema),
+                qi_ident(&request.table),
+                set_clause,
+                where_clause,
+            );
+
+            let affected = client.execute(&sql as &str, &[]).await.map_err(|e| e.to_string())?;
+            if affected == 0 {
+                return Err("No rows matched — the row may have been modified or deleted".to_string());
+            }
+            Ok(())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn insert_row(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    request: InsertRowRequest,
+) -> Result<(), String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::insert_row(&c, &request))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            if request.columns.is_empty() {
+                let sql = format!(
+                    "INSERT INTO {}.{} DEFAULT VALUES",
+                    qi_ident(&request.schema),
+                    qi_ident(&request.table),
+                );
+                client.execute(&sql as &str, &[]).await.map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+
+            let cols: Vec<String> = request.columns.iter().map(|c| qi_ident(c)).collect();
+            let vals: Vec<String> = request
+                .values
+                .iter()
+                .map(|v| match v {
+                    Some(val) => escape_literal(val),
+                    None => "NULL".to_string(),
+                })
+                .collect();
+
+            let sql = format!(
+                "INSERT INTO {}.{} ({}) VALUES ({})",
+                qi_ident(&request.schema),
+                qi_ident(&request.table),
+                cols.join(", "),
+                vals.join(", "),
+            );
+
+            client.execute(&sql as &str, &[]).await.map_err(|e| e.to_string())?;
+            Ok(())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn delete_row(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    request: DeleteRowRequest,
+) -> Result<u64, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::delete_row(&c, &request))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            if request.pk_columns.is_empty() {
+                return Err("Cannot delete: table has no primary key".to_string());
+            }
+
+            let where_clause = build_pk_where(&request.pk_columns, &request.pk_values)?;
+            let sql = format!(
+                "DELETE FROM {}.{} WHERE {}",
+                qi_ident(&request.schema),
+                qi_ident(&request.table),
+                where_clause,
+            );
+
+            let affected = client.execute(&sql as &str, &[]).await.map_err(|e| e.to_string())?;
+            Ok(affected)
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn get_foreign_keys(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    schema: String,
+    table: String,
+) -> Result<Vec<ForeignKeyDetail>, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_foreign_keys(&c, &schema, &table))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        att.attname  AS column_name,
+                        fn.nspname   AS foreign_schema,
+                        fc.relname   AS foreign_table,
+                        fatt.attname AS foreign_column,
+                        con.conname  AS constraint_name
+                    FROM pg_constraint con
+                    JOIN pg_class t      ON t.oid  = con.conrelid
+                    JOIN pg_namespace n  ON n.oid  = t.relnamespace
+                    JOIN pg_class fc     ON fc.oid = con.confrelid
+                    JOIN pg_namespace fn ON fn.oid = fc.relnamespace,
+                    LATERAL unnest(con.conkey)  WITH ORDINALITY AS ck(num, ord),
+                    LATERAL unnest(con.confkey) WITH ORDINALITY AS fk(num, ord)
+                    JOIN pg_attribute att  ON att.attrelid  = t.oid  AND att.attnum = ck.num
+                    JOIN pg_attribute fatt ON fatt.attrelid = fc.oid AND fatt.attnum = fk.num
+                    WHERE con.contype = 'f'
+                      AND n.nspname  = $1
+                      AND t.relname  = $2
+                      AND ck.ord     = fk.ord
+                    ORDER BY con.conname, ck.ord
+                    "#,
+                    &[&schema, &table],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(rows
+                .iter()
+                .map(|r| ForeignKeyDetail {
+                    column_name: r.get(0),
+                    foreign_schema: r.get(1),
+                    foreign_table: r.get(2),
+                    foreign_column: r.get(3),
+                    constraint_name: r.get(4),
+                })
+                .collect())
+        }
+    }
+}
+
+// ─── Batched / Staged Changes ───
+
+#[tauri::command]
+pub async fn apply_changes(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    request: ApplyChangesRequest,
+) -> Result<ApplyChangesResult, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    if let DbConn::Sqlite(c) = &conn {
+        let c = c.clone();
+        return tokio::task::spawn_blocking(move || crate::sqlite::apply_changes(&c, &request))
+            .await.map_err(|e| e.to_string())?;
+    }
+
+    let client = match &conn {
+        DbConn::Postgres(c) => c.clone(),
+        _ => unreachable!(),
+    };
+
+    let tbl = format!("{}.{}", qi_ident(&request.schema), qi_ident(&request.table));
+
+    client
+        .execute("BEGIN", &[])
         .await
         .map_err(|e| e.to_string())?;
 
-    let count: i64 = row.get(0);
-    Ok(count)
+    let rollback = |msg: String| async {
+        let manager2 = db.lock().await;
+        if let Ok(c) = manager2.get_client(&connection_id) {
+            c.execute("ROLLBACK", &[]).await.ok();
+        }
+        Err(msg)
+    };
+
+    // 1. Deletes
+    let mut total_deleted: u64 = 0;
+    for del in &request.deletes {
+        let where_clause = match build_pk_where(&request.pk_columns, &del.pk_values) {
+            Ok(w) => w,
+            Err(e) => return rollback(e).await,
+        };
+        let sql = format!("DELETE FROM {} WHERE {}", tbl, where_clause);
+        match client.execute(&sql as &str, &[]).await {
+            Ok(n) => total_deleted += n,
+            Err(e) => return rollback(format!("Delete failed: {}", e)).await,
+        }
+    }
+
+    // 2. Updates
+    let mut total_updated: u64 = 0;
+    for edit in &request.edits {
+        let where_clause = match build_pk_where(&request.pk_columns, &edit.pk_values) {
+            Ok(w) => w,
+            Err(e) => return rollback(e).await,
+        };
+        let set_parts: Vec<String> = edit
+            .changes
+            .iter()
+            .map(|(col, val)| match val {
+                Some(v) => format!("{} = {}", qi_ident(col), escape_literal(v)),
+                None => format!("{} = NULL", qi_ident(col)),
+            })
+            .collect();
+        if set_parts.is_empty() {
+            continue;
+        }
+        let sql = format!(
+            "UPDATE {} SET {} WHERE {}",
+            tbl,
+            set_parts.join(", "),
+            where_clause,
+        );
+        match client.execute(&sql as &str, &[]).await {
+            Ok(n) => total_updated += n,
+            Err(e) => return rollback(format!("Update failed: {}", e)).await,
+        }
+    }
+
+    // 3. Inserts
+    let mut total_inserted: u64 = 0;
+    for ins in &request.inserts {
+        if ins.columns.is_empty() {
+            let sql = format!("INSERT INTO {} DEFAULT VALUES", tbl);
+            match client.execute(&sql as &str, &[]).await {
+                Ok(n) => total_inserted += n,
+                Err(e) => return rollback(format!("Insert failed: {}", e)).await,
+            }
+        } else {
+            let cols: Vec<String> = ins.columns.iter().map(|c| qi_ident(c)).collect();
+            let vals: Vec<String> = ins
+                .values
+                .iter()
+                .map(|v| match v {
+                    Some(val) => escape_literal(val),
+                    None => "NULL".to_string(),
+                })
+                .collect();
+            let sql = format!(
+                "INSERT INTO {} ({}) VALUES ({})",
+                tbl,
+                cols.join(", "),
+                vals.join(", "),
+            );
+            match client.execute(&sql as &str, &[]).await {
+                Ok(n) => total_inserted += n,
+                Err(e) => return rollback(format!("Insert failed: {}", e)).await,
+            }
+        }
+    }
+
+    client
+        .execute("COMMIT", &[])
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(ApplyChangesResult {
+        deleted: total_deleted,
+        updated: total_updated,
+        inserted: total_inserted,
+    })
 }
 
 // ─── AI Assistance (streaming) ───
 
 fn build_ai_prompts(request: &AiRequest) -> (String, String, Vec<serde_json::Value>) {
-    let mut system_parts = format!(
+    let is_sqlite = request.db_type == "sqlite";
+    let db_intro = if is_sqlite {
+        "You are Selekt — an expert SQLite engineer, relational database designer, and \
+         BI / data analytics specialist embedded in a database GUI. You write production-grade SQL \
+         for SQLite, design clean relational schemas, and turn raw data into clear, actionable insight.\n\n\
+         CORE EXPERTISE:\n\
+         - SQLite internals: CTEs, window functions, JSON functions (json_extract, json_each), \
+           WITHOUT ROWID tables, AUTOINCREMENT, EXPLAIN QUERY PLAN, WAL mode, partial indexes, \
+           expression indexes, and SQLite's type affinity system.\n\
+         - Relational design: normalization and when to denormalize, primary/foreign keys, \
+           NOT NULL discipline, CHECK constraints, referential integrity with PRAGMA foreign_keys.\n\
+         - BI & analytics: date functions (strftime, date, datetime), GROUP BY, window functions, \
+           aggregate queries, subqueries, and seeing past the literal question to the metric \
+           the user actually wants.\n\n\
+         IMPORTANT: Generate SQLite-compatible SQL only. Do NOT use PostgreSQL-specific syntax \
+         like ::type casts, SERIAL, array types, JSONB, LATERAL joins, DISTINCT ON, \
+         generate_series, or pg_catalog queries.\n\n"
+    } else {
         "You are Selekt — an expert PostgreSQL engineer, relational database designer, and \
          BI / data analytics specialist embedded in a Postgres GUI. You write production-grade SQL, \
          design clean relational schemas, and turn raw data into clear, actionable insight.\n\n\
@@ -683,8 +1139,12 @@ fn build_ai_prompts(request: &AiRequest) -> (String, String, Vec<serde_json::Val
          - BI & analytics: dimensional modeling, picking the right grain, time-series with \
            date_trunc and gap-filling via generate_series, cohorts, funnels, retention, top-N \
            with window functions, percentiles (percentile_cont), growth and rate calculations, \
-           and seeing past the literal question to the metric the user actually wants.\n\n\
+           and seeing past the literal question to the metric the user actually wants.\n\n"
+    };
+    let mut system_parts = format!(
+        "{}\
          DATABASE SCHEMA:\n{}",
+        db_intro,
         request.schema_context
     );
 
@@ -908,6 +1368,30 @@ const AI_TOOLS_ANTHROPIC: &str = r#"[
   {"name":"query_chart","description":"Run a SQL query and render the results as a chart inline in the chat. The query is executed server-side and data never passes through you — this is token-efficient for large result sets. Write SQL that returns columns suitable for the chart type (e.g. a label column and one or more numeric columns).","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"SQL query that returns the chart data (label column + numeric columns)"},"chart_type":{"type":"string","enum":["bar","line","area","pie","scatter"],"description":"The type of chart to render"},"title":{"type":"string","description":"Chart title"},"x_key":{"type":"string","description":"Column name from query results for the X axis / labels"},"y_key":{"type":"string","description":"Column name from query results for the primary Y axis values"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"}}},"description":"Optional: multiple Y columns for multi-series charts"}},"required":["sql","chart_type","title","x_key","y_key"]}}
 ]"#;
 
+fn openai_tools_to_gemini(openai_json: &str) -> serde_json::Value {
+    let tools: Vec<serde_json::Value> = serde_json::from_str(openai_json).unwrap();
+    let declarations: Vec<serde_json::Value> = tools
+        .into_iter()
+        .filter_map(|t| t.get("function").cloned())
+        .collect();
+    serde_json::json!([{"functionDeclarations": declarations}])
+}
+
+fn history_to_gemini_contents(history: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    history
+        .iter()
+        .filter_map(|msg| {
+            let role = msg["role"].as_str()?;
+            let content = msg["content"].as_str()?;
+            let gemini_role = if role == "assistant" { "model" } else { role };
+            Some(serde_json::json!({
+                "role": gemini_role,
+                "parts": [{"text": content}]
+            }))
+        })
+        .collect()
+}
+
 async fn execute_tool(
     app: &AppHandle,
     db: &SharedDbManager,
@@ -916,6 +1400,11 @@ async fn execute_tool(
     tool_input: &serde_json::Value,
     on_event: &Channel<AiStreamEvent>,
 ) -> Result<String, String> {
+    let is_sqlite = {
+        let manager = db.lock().await;
+        matches!(manager.get_conn(connection_id)?, DbConn::Sqlite(_))
+    };
+
     match tool_name {
         "open_table" | "open_table_structure" | "create_query_tab" | "set_editor_sql"
         | "switch_tab" | "switch_schema" | "copy_results"
@@ -936,6 +1425,22 @@ async fn execute_tool(
                 action: "run_sql".to_string(),
                 params: tool_input.to_string(),
             });
+
+            if is_sqlite {
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let sql_owned = sql.to_string();
+                    let result = tokio::task::spawn_blocking(move || crate::sqlite::execute_query(&c, &sql_owned))
+                        .await.map_err(|e| e.to_string())?;
+                    return match result {
+                        Ok(r) => Ok(format!("Query executed in {}ms. {} rows returned.", r.execution_time_ms, r.row_count)),
+                        Err(e) => Ok(format!("Query error: {}", e)),
+                    };
+                }
+            }
+
             let manager = db.lock().await;
             let client = manager.get_client(connection_id)?;
             drop(manager);
@@ -963,6 +1468,44 @@ async fn execute_tool(
             let x_key = tool_input["x_key"].as_str().unwrap_or("label");
             let y_key = tool_input["y_key"].as_str().unwrap_or("value");
             let series = tool_input.get("series");
+
+            if is_sqlite {
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let sql_owned = sql.to_string();
+                    let qr = tokio::task::spawn_blocking(move || crate::sqlite::execute_query(&c, &sql_owned))
+                        .await.map_err(|e| e.to_string())??;
+                    if qr.rows.is_empty() {
+                        return Ok("Query returned 0 rows — nothing to chart.".to_string());
+                    }
+                    let data: Vec<serde_json::Value> = qr.rows.iter().map(|row| {
+                        let mut obj = serde_json::Map::new();
+                        for (i, col) in qr.columns.iter().enumerate() {
+                            if let Some(ref v) = row[i] {
+                                if let Ok(n) = v.parse::<f64>() {
+                                    obj.insert(col.name.clone(), serde_json::json!(n));
+                                } else {
+                                    obj.insert(col.name.clone(), serde_json::Value::String(v.clone()));
+                                }
+                            } else {
+                                obj.insert(col.name.clone(), serde_json::Value::Null);
+                            }
+                        }
+                        serde_json::Value::Object(obj)
+                    }).collect();
+                    let mut chart_spec = serde_json::json!({
+                        "chart_type": chart_type, "title": title,
+                        "data": data, "x_key": x_key, "y_key": y_key,
+                    });
+                    if let Some(s) = series { chart_spec["series"] = s.clone(); }
+                    let _ = on_event.send(AiStreamEvent::UiAction {
+                        action: "show_chart".to_string(), params: chart_spec.to_string(),
+                    });
+                    return Ok(format!("Chart rendered with {} data points.", data.len()));
+                }
+            }
 
             let manager = db.lock().await;
             let client = manager.get_client(connection_id)?;
@@ -1015,24 +1558,32 @@ async fn execute_tool(
                 .as_str()
                 .ok_or("Missing sql parameter")?;
             let format = if tool_name == "export_json" { "json" } else { "csv" };
-            let manager = db.lock().await;
-            let client = manager.get_client(connection_id)?;
-            drop(manager);
 
-            let rows = client.query(sql, &[]).await.map_err(|e| e.to_string())?;
-            if rows.is_empty() {
-                return Ok("Query returned 0 rows — nothing to export.".to_string());
-            }
-
-            let columns: Vec<String> = rows[0].columns().iter().map(|c| c.name().to_string()).collect();
-            let all_rows: Vec<Vec<String>> = rows
-                .iter()
-                .map(|row| {
+            let (columns, all_rows) = if is_sqlite {
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let sql_owned = sql.to_string();
+                    tokio::task::spawn_blocking(move || crate::sqlite::export_rows(&c, &sql_owned))
+                        .await.map_err(|e| e.to_string())??
+                } else { unreachable!() }
+            } else {
+                let manager = db.lock().await;
+                let client = manager.get_client(connection_id)?;
+                drop(manager);
+                let rows = client.query(sql, &[]).await.map_err(|e| e.to_string())?;
+                if rows.is_empty() {
+                    return Ok("Query returned 0 rows — nothing to export.".to_string());
+                }
+                let columns: Vec<String> = rows[0].columns().iter().map(|c| c.name().to_string()).collect();
+                let all_rows: Vec<Vec<String>> = rows.iter().map(|row| {
                     row.columns().iter().enumerate()
                         .map(|(i, col)| extract_cell(row, i, col).unwrap_or_default())
                         .collect()
-                })
-                .collect();
+                }).collect();
+                (columns, all_rows)
+            };
 
             let (content, ext, filter_name) = if format == "json" {
                 let json_rows: Vec<serde_json::Value> = all_rows.iter().map(|row| {
@@ -1074,6 +1625,7 @@ async fn execute_tool(
         }
 
         "list_databases" => {
+            if is_sqlite { return Ok("Databases:\n  main\n".to_string()); }
             let manager = db.lock().await;
             let client = manager.get_client(connection_id)?;
             drop(manager);
@@ -1093,6 +1645,7 @@ async fn execute_tool(
         }
 
         "list_schemas" => {
+            if is_sqlite { return Ok("Schemas:\n  main\n".to_string()); }
             let manager = db.lock().await;
             let client = manager.get_client(connection_id)?;
             drop(manager);
@@ -1116,6 +1669,25 @@ async fn execute_tool(
 
         "list_tables" => {
             let schema = tool_input["schema"].as_str().unwrap_or("public");
+
+            if is_sqlite {
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let tables = tokio::task::spawn_blocking(move || crate::sqlite::get_tables(&c, "main"))
+                        .await.map_err(|e| e.to_string())??;
+                    let mut out = String::from("Tables:\n");
+                    for t in &tables {
+                        out.push_str(&format!("  {} ({}, ~{} rows)\n", t.name,
+                            if t.table_type == "VIEW" { "view" } else { "table" },
+                            t.row_count_estimate.unwrap_or(0)));
+                    }
+                    if tables.is_empty() { out.push_str("  (none)\n"); }
+                    return Ok(out);
+                }
+            }
+
             let manager = db.lock().await;
             let client = manager.get_client(connection_id)?;
             drop(manager);
@@ -1147,6 +1719,19 @@ async fn execute_tool(
             let table = tool_input["table"]
                 .as_str()
                 .ok_or("Missing table parameter")?;
+
+            if is_sqlite {
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let table_owned = table.to_string();
+                    let ctx = tokio::task::spawn_blocking(move || crate::sqlite::get_focused_schema_context(&c, "main", &table_owned))
+                        .await.map_err(|e| e.to_string())??;
+                    return Ok(ctx);
+                }
+            }
+
             let manager = db.lock().await;
             let client = manager.get_client(connection_id)?;
             drop(manager);
@@ -1226,6 +1811,34 @@ async fn execute_tool(
             let sql = tool_input["sql"]
                 .as_str()
                 .ok_or("Missing sql parameter")?;
+
+            if is_sqlite {
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let sql_owned = sql.to_string();
+                    let result = tokio::task::spawn_blocking(move || crate::sqlite::execute_query(&c, &sql_owned))
+                        .await.map_err(|e| e.to_string())?;
+                    return match result {
+                        Ok(qr) => {
+                            let mut out = String::new();
+                            if !qr.columns.is_empty() {
+                                out.push_str(&qr.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" | "));
+                                out.push('\n');
+                            }
+                            for row in qr.rows.iter().take(50) {
+                                out.push_str(&row.iter().map(|v| v.as_deref().unwrap_or("NULL")).collect::<Vec<_>>().join(" | "));
+                                out.push('\n');
+                            }
+                            if qr.row_count > 50 { out.push_str(&format!("... ({} total rows)\n", qr.row_count)); }
+                            Ok(out)
+                        }
+                        Err(e) => Ok(format!("Query error: {}", e)),
+                    };
+                }
+            }
+
             let manager = db.lock().await;
             let client = manager.get_client(connection_id)?;
             drop(manager);
@@ -1251,6 +1864,28 @@ async fn execute_tool(
         }
 
         "explain_query" => {
+            if is_sqlite {
+                let sql = tool_input["sql"].as_str().ok_or("Missing sql parameter")?;
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let explain_sql = format!("EXPLAIN QUERY PLAN {}", sql);
+                    let result = tokio::task::spawn_blocking(move || crate::sqlite::execute_query(&c, &explain_sql))
+                        .await.map_err(|e| e.to_string())?;
+                    return match result {
+                        Ok(qr) => {
+                            let mut out = String::from("EXPLAIN QUERY PLAN:\n");
+                            for row in &qr.rows {
+                                out.push_str(&row.iter().map(|v| v.as_deref().unwrap_or("")).collect::<Vec<_>>().join(" | "));
+                                out.push('\n');
+                            }
+                            Ok(out)
+                        }
+                        Err(e) => Ok(format!("Explain error: {}", e)),
+                    };
+                }
+            }
             let sql = tool_input["sql"]
                 .as_str()
                 .ok_or("Missing sql parameter")?;
@@ -1326,6 +1961,31 @@ pub async fn ai_assist_stream(
         .timeout(std::time::Duration::from_secs(120))
         .build()
         .map_err(|e| e.to_string())?;
+    // Replace the full schema dump with focused context for the active table.
+    // The AI has list_tables / describe_table tools to discover anything else.
+    let mut request = request;
+    if let (Some(ref conn_id), Some(ref active_table)) =
+        (request.connection_id.clone(), request.active_table.clone())
+    {
+        let active_schema = request.active_schema.clone().unwrap_or_else(|| "public".to_string());
+        if let Ok(focused) = async {
+            let manager = db.lock().await;
+            let conn = manager.get_conn(&conn_id)?;
+            drop(manager);
+            match conn {
+                DbConn::Sqlite(c) => {
+                    let s = active_schema.clone();
+                    let t = active_table.clone();
+                    tokio::task::spawn_blocking(move || crate::sqlite::get_focused_schema_context(&c, &s, &t))
+                        .await.map_err(|e| e.to_string())?
+                }
+                DbConn::Postgres(client) => get_focused_schema_context(&client, &active_schema, &active_table).await,
+            }
+        }.await {
+            request.schema_context = focused;
+        }
+    }
+
     let (system_prompt, user_message, history) = build_ai_prompts(&request);
     let mut full_content = String::new();
     let has_db = request.connection_id.is_some();
@@ -1343,7 +2003,7 @@ pub async fn ai_assist_stream(
 
             if has_db {
                 let tools: serde_json::Value = serde_json::from_str(AI_TOOLS_ANTHROPIC).unwrap();
-                let max_tool_rounds = 5;
+                let max_tool_rounds = 50;
                 for round in 0..max_tool_rounds {
                     log::info!("[AI] Anthropic tool round {}/{} (model={})", round + 1, max_tool_rounds, model);
                     let body = serde_json::json!({
@@ -1489,6 +2149,11 @@ pub async fn ai_assist_stream(
                     messages.push(serde_json::json!({"role": "assistant", "content": assistant_content}));
 
                     if has_tool_use && stop_reason == "tool_use" {
+                        if round + 1 >= max_tool_rounds {
+                            log::warn!("[AI] Anthropic hit tool round limit ({})", max_tool_rounds);
+                            let _ = on_event.send(AiStreamEvent::ToolLimitReached { rounds: max_tool_rounds });
+                            break;
+                        }
                         log::info!("[AI] Anthropic stop_reason=tool_use, continuing to next round ({} tool results)", tool_results.len());
                         messages.push(serde_json::json!({"role": "user", "content": tool_results}));
                         let _ = on_event.send(AiStreamEvent::Thinking);
@@ -1524,6 +2189,178 @@ pub async fn ai_assist_stream(
                 }).await
             }
         }
+        "gemini" => {
+            let model = request
+                .model
+                .unwrap_or_else(|| "gemini-2.5-flash".to_string());
+            let api_key = &request.api_key;
+            let mut contents = history_to_gemini_contents(&history);
+            contents.push(serde_json::json!({
+                "role": "user",
+                "parts": [{"text": user_message}]
+            }));
+
+            if has_db {
+                let tools = openai_tools_to_gemini(AI_TOOLS_OPENAI);
+                let max_tool_rounds = 50;
+
+                for round in 0..max_tool_rounds {
+                    log::info!("[AI] Gemini tool round {}/{} (model={})", round + 1, max_tool_rounds, model);
+                    let body = serde_json::json!({
+                        "contents": contents,
+                        "systemInstruction": {"parts": [{"text": system_prompt}]},
+                        "tools": tools,
+                        "generationConfig": {
+                            "temperature": 0.3,
+                            "maxOutputTokens": 8192
+                        }
+                    });
+                    let url = format!(
+                        "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse&key={}",
+                        model, api_key
+                    );
+                    let mut resp = http
+                        .post(&url)
+                        .json(&body)
+                        .send()
+                        .await
+                        .map_err(|e| {
+                            log::error!("[AI] Gemini request failed: {}", e);
+                            format!("Request failed: {}", e)
+                        })?;
+                    if !resp.status().is_success() {
+                        let status = resp.status();
+                        let text = resp.text().await.unwrap_or_default();
+                        log::error!("[AI] Gemini API error ({}): {}", status, text);
+                        return Err(format!("Gemini API error: {}", text));
+                    }
+
+                    let mut round_text = String::new();
+                    let mut function_calls: Vec<(String, serde_json::Value)> = Vec::new();
+
+                    let mut buf = String::new();
+                    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+                        buf.push_str(&String::from_utf8_lossy(&chunk));
+                        while let Some(pos) = buf.find('\n') {
+                            let line = buf[..pos].to_string();
+                            buf = buf[pos + 1..].to_string();
+                            let line = line.trim();
+                            if line.is_empty() || !line.starts_with("data: ") { continue; }
+                            let data = &line[6..];
+                            if data == "[DONE]" { continue; }
+                            let Ok(json) = serde_json::from_str::<serde_json::Value>(data) else { continue };
+
+                            if let Some(error) = json.get("error") {
+                                log::error!("[AI] Gemini stream error: {}", error);
+                                return Err(format!("Gemini API error: {}", error["message"].as_str().unwrap_or("Unknown error")));
+                            }
+
+                            if let Some(parts) = json["candidates"][0]["content"]["parts"].as_array() {
+                                for part in parts {
+                                    if let Some(text) = part["text"].as_str() {
+                                        if !text.is_empty() {
+                                            round_text.push_str(text);
+                                            full_content.push_str(text);
+                                            let _ = on_event.send(AiStreamEvent::Delta { content: text.to_string() });
+                                        }
+                                    }
+                                    if let Some(fc) = part.get("functionCall") {
+                                        let name = fc["name"].as_str().unwrap_or("").to_string();
+                                        let args = fc["args"].clone();
+                                        function_calls.push((name, args));
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    let mut model_parts: Vec<serde_json::Value> = Vec::new();
+                    if !round_text.is_empty() {
+                        model_parts.push(serde_json::json!({"text": round_text}));
+                    }
+                    for (name, args) in &function_calls {
+                        model_parts.push(serde_json::json!({"functionCall": {"name": name, "args": args}}));
+                    }
+                    contents.push(serde_json::json!({"role": "model", "parts": model_parts}));
+
+                    if function_calls.is_empty() {
+                        log::info!("[AI] Gemini stream complete (no tool calls, round {})", round + 1);
+                        break;
+                    }
+
+                    let mut response_parts: Vec<serde_json::Value> = Vec::new();
+                    for (name, args) in &function_calls {
+                        let input_str = serde_json::to_string(args).unwrap_or_default();
+                        log::info!("[AI] Tool call: {} (round {})", name, round + 1);
+                        log::debug!("[AI] Tool input: {}", input_str);
+
+                        let _ = on_event.send(AiStreamEvent::ToolCall {
+                            name: name.clone(),
+                            input: input_str,
+                        });
+
+                        let tool_start = std::time::Instant::now();
+                        let tool_result = execute_tool(&app, &db, &conn_id, name, args, &on_event).await;
+                        let tool_elapsed = tool_start.elapsed().as_millis();
+                        let result_text = tool_result.unwrap_or_else(|e| {
+                            log::error!("[AI] Tool '{}' failed after {}ms: {}", name, tool_elapsed, e);
+                            format!("Error: {}", e)
+                        });
+                        log::info!("[AI] Tool '{}' completed in {}ms (result: {} bytes)", name, tool_elapsed, result_text.len());
+                        let summary = truncate_utf8(&result_text, 200);
+
+                        let _ = on_event.send(AiStreamEvent::ToolResult {
+                            name: name.clone(),
+                            summary,
+                        });
+
+                        response_parts.push(serde_json::json!({
+                            "functionResponse": {
+                                "name": name,
+                                "response": {"content": result_text}
+                            }
+                        }));
+                    }
+
+                    contents.push(serde_json::json!({"role": "user", "parts": response_parts}));
+
+                    if round + 1 >= max_tool_rounds {
+                        log::warn!("[AI] Gemini hit tool round limit ({})", max_tool_rounds);
+                        let _ = on_event.send(AiStreamEvent::ToolLimitReached { rounds: max_tool_rounds });
+                        break;
+                    }
+                    log::info!("[AI] Gemini continuing to next tool round ({} tool results)", function_calls.len());
+                    let _ = on_event.send(AiStreamEvent::Thinking);
+                }
+                Ok(())
+            } else {
+                let body = serde_json::json!({
+                    "contents": contents,
+                    "systemInstruction": {"parts": [{"text": system_prompt}]},
+                    "generationConfig": {
+                        "temperature": 0.3,
+                        "maxOutputTokens": 8192
+                    }
+                });
+                let url = format!(
+                    "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse&key={}",
+                    model, api_key
+                );
+                let mut resp = http
+                    .post(&url)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {}", e))?;
+                if !resp.status().is_success() {
+                    let text = resp.text().await.unwrap_or_default();
+                    return Err(format!("Gemini API error: {}", text));
+                }
+                stream_sse(&mut resp, &on_event, &mut full_content, |json| {
+                    json["candidates"][0]["content"]["parts"][0]["text"].as_str()
+                }).await
+            }
+        }
         "ollama" => {
             let base = request
                 .base_url
@@ -1534,36 +2371,146 @@ pub async fn ai_assist_stream(
             let mut messages = vec![serde_json::json!({"role": "system", "content": system_prompt})];
             messages.extend(history);
             messages.push(serde_json::json!({"role": "user", "content": user_message}));
-            let body = serde_json::json!({
-                "model": model,
-                "stream": true,
-                "messages": messages
-            });
-            let mut resp = http
-                .post(format!("{}/api/chat", base))
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| format!("Request failed: {}", e))?;
 
-            let mut buf = String::new();
-            while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-                buf.push_str(&String::from_utf8_lossy(&chunk));
-                while let Some(pos) = buf.find('\n') {
-                    let line = buf[..pos].to_string();
-                    buf = buf[pos + 1..].to_string();
-                    if line.trim().is_empty() { continue; }
-                    if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                        if let Some(text) = json["message"]["content"].as_str() {
-                            if !text.is_empty() {
-                                full_content.push_str(text);
-                                let _ = on_event.send(AiStreamEvent::Delta { content: text.to_string() });
+            if has_db {
+                let tools: serde_json::Value = serde_json::from_str(AI_TOOLS_OPENAI).unwrap();
+                let max_tool_rounds = 50;
+
+                for round in 0..max_tool_rounds {
+                    log::info!("[AI] Ollama tool round {}/{} (model={})", round + 1, max_tool_rounds, model);
+                    let body = serde_json::json!({
+                        "model": model,
+                        "stream": true,
+                        "messages": messages,
+                        "tools": tools,
+                        "options": { "temperature": 0.3 }
+                    });
+                    let mut resp = http
+                        .post(format!("{}/api/chat", base))
+                        .json(&body)
+                        .send()
+                        .await
+                        .map_err(|e| {
+                            log::error!("[AI] Ollama request failed: {}", e);
+                            format!("Request failed: {}", e)
+                        })?;
+                    if !resp.status().is_success() {
+                        let status = resp.status();
+                        let text = resp.text().await.unwrap_or_default();
+                        log::error!("[AI] Ollama API error ({}): {}", status, text);
+                        return Err(format!("Ollama API error: {}", text));
+                    }
+
+                    let mut round_content = String::new();
+                    let mut tool_calls: Vec<serde_json::Value> = Vec::new();
+
+                    let mut buf = String::new();
+                    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+                        buf.push_str(&String::from_utf8_lossy(&chunk));
+                        while let Some(pos) = buf.find('\n') {
+                            let line = buf[..pos].to_string();
+                            buf = buf[pos + 1..].to_string();
+                            if line.trim().is_empty() { continue; }
+                            let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+
+                            if let Some(text) = json["message"]["content"].as_str() {
+                                if !text.is_empty() {
+                                    round_content.push_str(text);
+                                    full_content.push_str(text);
+                                    let _ = on_event.send(AiStreamEvent::Delta { content: text.to_string() });
+                                }
+                            }
+                            if let Some(tcs) = json["message"]["tool_calls"].as_array() {
+                                tool_calls.extend(tcs.iter().cloned());
+                            }
+                        }
+                    }
+
+                    let mut msg_obj = serde_json::json!({"role": "assistant", "content": round_content});
+                    if !tool_calls.is_empty() {
+                        msg_obj["tool_calls"] = serde_json::Value::Array(tool_calls.clone());
+                    }
+                    messages.push(msg_obj);
+
+                    if !tool_calls.is_empty() {
+                        log::info!("[AI] Ollama returned {} tool call(s), executing", tool_calls.len());
+                        for tc in &tool_calls {
+                            let tool_name = tc["function"]["name"].as_str().unwrap_or("").to_string();
+                            let tool_args = &tc["function"]["arguments"];
+                            let args_str = serde_json::to_string(tool_args).unwrap_or_default();
+
+                            log::info!("[AI] Tool call: {}", tool_name);
+                            log::debug!("[AI] Tool input: {}", args_str);
+
+                            let _ = on_event.send(AiStreamEvent::ToolCall {
+                                name: tool_name.clone(),
+                                input: args_str.clone(),
+                            });
+
+                            let tool_start = std::time::Instant::now();
+                            let tool_result = execute_tool(&app, &db, &conn_id, &tool_name, tool_args, &on_event).await;
+                            let tool_elapsed = tool_start.elapsed().as_millis();
+                            let result_text = tool_result.unwrap_or_else(|e| {
+                                log::error!("[AI] Tool '{}' failed after {}ms: {}", tool_name, tool_elapsed, e);
+                                format!("Error: {}", e)
+                            });
+                            log::info!("[AI] Tool '{}' completed in {}ms (result: {} bytes)", tool_name, tool_elapsed, result_text.len());
+                            let summary = truncate_utf8(&result_text, 200);
+
+                            let _ = on_event.send(AiStreamEvent::ToolResult {
+                                name: tool_name.clone(),
+                                summary,
+                            });
+
+                            messages.push(serde_json::json!({
+                                "role": "tool",
+                                "content": result_text
+                            }));
+                        }
+                        if round + 1 >= max_tool_rounds {
+                            log::warn!("[AI] Ollama hit tool round limit ({})", max_tool_rounds);
+                            let _ = on_event.send(AiStreamEvent::ToolLimitReached { rounds: max_tool_rounds });
+                            break;
+                        }
+                        let _ = on_event.send(AiStreamEvent::Thinking);
+                    } else {
+                        log::info!("[AI] Ollama stream complete (no more tool calls)");
+                        break;
+                    }
+                }
+                Ok(())
+            } else {
+                let body = serde_json::json!({
+                    "model": model,
+                    "stream": true,
+                    "messages": messages
+                });
+                let mut resp = http
+                    .post(format!("{}/api/chat", base))
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {}", e))?;
+
+                let mut buf = String::new();
+                while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+                    buf.push_str(&String::from_utf8_lossy(&chunk));
+                    while let Some(pos) = buf.find('\n') {
+                        let line = buf[..pos].to_string();
+                        buf = buf[pos + 1..].to_string();
+                        if line.trim().is_empty() { continue; }
+                        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
+                            if let Some(text) = json["message"]["content"].as_str() {
+                                if !text.is_empty() {
+                                    full_content.push_str(text);
+                                    let _ = on_event.send(AiStreamEvent::Delta { content: text.to_string() });
+                                }
                             }
                         }
                     }
                 }
+                Ok(())
             }
-            Ok(())
         }
         _ => {
             let base = request
@@ -1578,7 +2525,7 @@ pub async fn ai_assist_stream(
 
             if has_db {
                 let tools: serde_json::Value = serde_json::from_str(AI_TOOLS_OPENAI).unwrap();
-                let max_tool_rounds = 5;
+                let max_tool_rounds = 50;
                 for round in 0..max_tool_rounds {
                     log::info!("[AI] OpenAI tool round {}/{} (model={})", round + 1, max_tool_rounds, model);
                     let body = serde_json::json!({
@@ -1708,6 +2655,11 @@ pub async fn ai_assist_stream(
                                 "content": result_text
                             }));
                         }
+                        if round + 1 >= max_tool_rounds {
+                            log::warn!("[AI] OpenAI hit tool round limit ({})", max_tool_rounds);
+                            let _ = on_event.send(AiStreamEvent::ToolLimitReached { rounds: max_tool_rounds });
+                            break;
+                        }
                         let _ = on_event.send(AiStreamEvent::Thinking);
                     } else {
                         log::info!("[AI] OpenAI stream complete (finish_reason={})", finish_reason);
@@ -1766,10 +2718,14 @@ pub async fn ai_assist_stream(
 pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixResponse, String> {
     let http = reqwest::Client::new();
 
+    let db_name = if request.db_type == "sqlite" { "SQLite" } else { "PostgreSQL" };
+    let extra_rule = if request.db_type == "sqlite" {
+        " Write valid SQLite SQL only — no ::type casts, no ILIKE, no INTERVAL, no schema-qualified table names."
+    } else { "" };
     let system_prompt = format!(
-        "You are a PostgreSQL error fixer. Given a query and its error, return ONLY a JSON object \
+        "You are a {db_name} error fixer. Given a query and its error, return ONLY a JSON object \
          with two fields: \"fixed_sql\" containing the corrected SQL, and \"explanation\" with a \
-         brief one-sentence explanation of what was wrong. No markdown, no code fences, just raw JSON.\n\n\
+         brief one-sentence explanation of what was wrong. No markdown, no code fences, just raw JSON.{extra_rule}\n\n\
          DATABASE SCHEMA:\n{}",
         request.schema_context
     );
@@ -1838,6 +2794,568 @@ pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
     Ok(name.trim().trim_matches('"').trim_matches('\'').to_string())
 }
 
+// ─── AI Generate SQL (NL → SQL prompt bar) ───
+
+fn build_generate_sql_system_prompt(table_listing: &str, is_sqlite: bool) -> String {
+    let db_name = if is_sqlite { "SQLite" } else { "PostgreSQL" };
+    let query_rules = if is_sqlite {
+        "QUERY RULES:\n\
+         - Write valid SQLite SQL. Use CTEs, window functions, JOINs, subqueries as needed.\n\
+         - Use LIKE for text matching (case-insensitive for ASCII in SQLite). Do NOT use ILIKE.\n\
+         - Handle relative dates with SQLite functions: date('now'), datetime('now'), \
+           date('now', '-7 days'), strftime(...).\n\
+         - Do NOT use PostgreSQL syntax: no ::type casts, no INTERVAL, no ILIKE, no date_trunc, \
+           no generate_series, no DISTINCT ON.\n\
+         - Do NOT use schema-qualified table names like \"main\".\"table\" — just use \"table\".\n\
+         - Alias columns clearly when the output includes computed expressions.\n\
+         - If the user says to modify the current query, refine it — don't start from scratch."
+    } else {
+        "QUERY RULES:\n\
+         - Write valid PostgreSQL. Use CTEs, window functions, JOINs, subqueries as needed.\n\
+         - Prefer ILIKE for text matching unless the user asks for exact match.\n\
+         - Handle relative dates: CURRENT_DATE, CURRENT_TIMESTAMP, date_trunc, intervals.\n\
+         - Alias columns clearly when the output includes computed expressions.\n\
+         - If the user says to modify the current query, refine it — don't start from scratch."
+    };
+    format!(
+        "You are a {db_name} query generator embedded in a SQL editor. The user describes what \
+         they want in natural language and you produce the SQL.\n\n\
+         TOOLS — use them to investigate before writing the final query:\n\
+         - run_readonly_query: sample data, check distinct values, verify column names and types. \
+           Use this when you're unsure about values, formats, or relationships.\n\
+         - describe_table: get column names, types, PKs, indexes, FKs for any table. \
+           ALWAYS call this for tables you plan to query — do not guess column names.\n\
+         - list_tables: see all tables in a schema to find relevant tables.\n\n\
+         WHEN READY, call resolve_query with your final SQL. This is required.\n\n\
+         {query_rules}\n\n\
+         WORKFLOW:\n\
+         1. Look at the table listing below to identify relevant tables.\n\
+         2. Call describe_table on those tables to get exact column names and types.\n\
+         3. If unsure about data values or formats, use run_readonly_query to sample.\n\
+         4. Call resolve_query with the final SQL.\n\n\
+         AVAILABLE TABLES:\n{table_listing}",
+    )
+}
+
+const GENERATE_TOOLS_OPENAI: &str = r#"[
+  {"type":"function","function":{"name":"run_readonly_query","description":"Run a read-only SELECT query to sample data, check values, or verify assumptions. Returns up to 20 rows.","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"The SELECT query to execute"}},"required":["sql"]}}},
+  {"type":"function","function":{"name":"describe_table","description":"Get column names, types, nullability, PKs, indexes, and foreign keys for a table.","parameters":{"type":"object","properties":{"schema":{"type":"string","default":"public"},"table":{"type":"string"}},"required":["table"]}}},
+  {"type":"function","function":{"name":"list_tables","description":"List all tables and views in a schema with estimated row counts.","parameters":{"type":"object","properties":{"schema":{"type":"string","default":"public"}},"required":[]}}},
+  {"type":"function","function":{"name":"resolve_query","description":"Return the final generated SQL query. MUST be called exactly once to deliver the result.","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"The complete SQL query"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}}}
+]"#;
+
+const GENERATE_TOOLS_ANTHROPIC: &str = r#"[
+  {"name":"run_readonly_query","description":"Run a read-only SELECT query to sample data, check values, or verify assumptions. Returns up to 20 rows.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The SELECT query to execute"}},"required":["sql"]}},
+  {"name":"describe_table","description":"Get column names, types, nullability, PKs, indexes, and foreign keys for a table.","input_schema":{"type":"object","properties":{"schema":{"type":"string","default":"public"},"table":{"type":"string"}},"required":["table"]}},
+  {"name":"list_tables","description":"List all tables and views in a schema with estimated row counts.","input_schema":{"type":"object","properties":{"schema":{"type":"string","default":"public"}},"required":[]}},
+  {"name":"resolve_query","description":"Return the final generated SQL query. MUST be called exactly once to deliver the result.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The complete SQL query"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}}
+]"#;
+
+fn parse_generate_fallback(text: &str) -> Result<AiGenerateSqlResponse, String> {
+    let cleaned = text.trim()
+        .trim_start_matches("```json")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .trim();
+    if let Ok(resp) = serde_json::from_str::<AiGenerateSqlResponse>(cleaned) {
+        return Ok(resp);
+    }
+    if let Some(sql) = extract_sql_from_response(text) {
+        return Ok(AiGenerateSqlResponse {
+            sql,
+            explanation: "Generated query".to_string(),
+        });
+    }
+    Err(format!("Failed to parse response: {}", &text[..text.len().min(300)]))
+}
+
+#[tauri::command]
+pub async fn ai_generate_sql(
+    db: State<'_, SharedDbManager>,
+    request: AiGenerateSqlRequest,
+) -> Result<AiGenerateSqlResponse, String> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let conn_id = &request.connection_id;
+
+    let is_sqlite = {
+        let manager = db.lock().await;
+        matches!(manager.get_conn(conn_id)?, DbConn::Sqlite(_))
+    };
+
+    let table_listing = {
+        let manager = db.lock().await;
+        let conn = manager.get_conn(conn_id)?;
+        drop(manager);
+        match conn {
+            DbConn::Sqlite(c) => {
+                let tables = tokio::task::spawn_blocking(move || crate::sqlite::get_tables(&c, "main"))
+                    .await.map_err(|e| e.to_string())??;
+                let mut listing = String::new();
+                for t in &tables {
+                    listing.push_str(&format!("  {} ({}, ~{} rows)\n", t.name,
+                        if t.table_type == "VIEW" { "view" } else { "table" },
+                        t.row_count_estimate.unwrap_or(0)));
+                }
+                if listing.is_empty() { "(no tables found)".to_string() } else { listing }
+            }
+            DbConn::Postgres(client) => {
+                let rows = client
+                    .query(
+                        "SELECT n.nspname, c.relname, \
+                         CASE c.relkind WHEN 'r' THEN 'table' WHEN 'v' THEN 'view' WHEN 'm' THEN 'matview' END, \
+                         c.reltuples::bigint \
+                         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+                         WHERE n.nspname NOT IN ('pg_catalog','information_schema','pg_toast') \
+                           AND c.relkind IN ('r','v','m') \
+                         ORDER BY n.nspname, c.relname",
+                        &[],
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let mut listing = String::new();
+                for row in &rows {
+                    let schema: String = row.get(0);
+                    let table: String = row.get(1);
+                    let kind: String = row.get(2);
+                    let est: i64 = row.get(3);
+                    listing.push_str(&format!("  {}.{} ({}, ~{} rows)\n", schema, table, kind, est));
+                }
+                if listing.is_empty() { "(no tables found)".to_string() } else { listing }
+            }
+        }
+    };
+
+    let system_prompt = build_generate_sql_system_prompt(&table_listing, is_sqlite);
+
+    let user_message = if let Some(ref existing) = request.current_sql {
+        if !existing.trim().is_empty() {
+            format!(
+                "Current query in the editor:\n```sql\n{}\n```\n\nInstruction: {}",
+                existing, request.prompt
+            )
+        } else {
+            request.prompt.clone()
+        }
+    } else {
+        request.prompt.clone()
+    };
+
+    let max_rounds = 6;
+
+    match request.provider.as_str() {
+        "anthropic" => {
+            let model = request.model.as_deref().unwrap_or("claude-haiku-4-5");
+            let tools: serde_json::Value = serde_json::from_str(GENERATE_TOOLS_ANTHROPIC).unwrap();
+            let mut messages = vec![serde_json::json!({"role": "user", "content": user_message})];
+
+            for _round in 0..max_rounds {
+                let body = serde_json::json!({
+                    "model": model,
+                    "max_tokens": 2048,
+                    "system": system_prompt,
+                    "tools": tools,
+                    "messages": messages
+                });
+                let resp = http
+                    .post("https://api.anthropic.com/v1/messages")
+                    .header("x-api-key", &request.api_key)
+                    .header("anthropic-version", "2023-06-01")
+                    .header("content-type", "application/json")
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {}", e))?;
+                if !resp.status().is_success() {
+                    let text = resp.text().await.unwrap_or_default();
+                    return Err(format!("Anthropic API error: {}", text));
+                }
+                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+
+                let content = json["content"].as_array().cloned().unwrap_or_default();
+                let stop_reason = json["stop_reason"].as_str().unwrap_or("");
+
+                let mut tool_results: Vec<serde_json::Value> = Vec::new();
+                let mut resolved: Option<AiGenerateSqlResponse> = None;
+
+                for block in &content {
+                    if block["type"] == "tool_use" {
+                        let name = block["name"].as_str().unwrap_or("");
+                        let input = &block["input"];
+                        let id = block["id"].as_str().unwrap_or("");
+
+                        if name == "resolve_query" {
+                            resolved = Some(AiGenerateSqlResponse {
+                                sql: input["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: input["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                            tool_results.push(serde_json::json!({
+                                "type": "tool_result",
+                                "tool_use_id": id,
+                                "content": "Query resolved."
+                            }));
+                        } else {
+                            let result = execute_filter_tool(&db, conn_id, name, input).await
+                                .unwrap_or_else(|e| format!("Error: {}", e));
+                            tool_results.push(serde_json::json!({
+                                "type": "tool_result",
+                                "tool_use_id": id,
+                                "content": truncate_utf8(&result, 4000)
+                            }));
+                        }
+                    }
+                }
+
+                if let Some(result) = resolved {
+                    return Ok(result);
+                }
+
+                messages.push(serde_json::json!({"role": "assistant", "content": content}));
+
+                if stop_reason == "tool_use" && !tool_results.is_empty() {
+                    messages.push(serde_json::json!({"role": "user", "content": tool_results}));
+                } else {
+                    let text_content: String = content.iter()
+                        .filter_map(|b| b["text"].as_str())
+                        .collect::<Vec<_>>().join("");
+                    return parse_generate_fallback(&text_content);
+                }
+            }
+
+            let body = serde_json::json!({
+                "model": model,
+                "max_tokens": 2048,
+                "system": system_prompt,
+                "tools": tools,
+                "tool_choice": {"type": "tool", "name": "resolve_query"},
+                "messages": messages
+            });
+            if let Ok(resp) = http
+                .post("https://api.anthropic.com/v1/messages")
+                .header("x-api-key", &request.api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .json(&body)
+                .send()
+                .await
+            {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    for block in json["content"].as_array().unwrap_or(&vec![]) {
+                        if block["type"] == "tool_use" && block["name"] == "resolve_query" {
+                            return Ok(AiGenerateSqlResponse {
+                                sql: block["input"]["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: block["input"]["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+            Err("Query generation exceeded maximum rounds".to_string())
+        }
+
+        "gemini" => {
+            let model = request.model.as_deref().unwrap_or("gemini-2.5-flash");
+            let tools = openai_tools_to_gemini(GENERATE_TOOLS_OPENAI);
+            let mut contents = vec![serde_json::json!({"role": "user", "parts": [{"text": user_message}]})];
+
+            for _round in 0..max_rounds {
+                let body = serde_json::json!({
+                    "contents": contents,
+                    "systemInstruction": {"parts": [{"text": system_prompt}]},
+                    "tools": tools,
+                    "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048}
+                });
+                let url = format!(
+                    "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
+                    model, request.api_key
+                );
+                let resp = http
+                    .post(&url)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {}", e))?;
+                if !resp.status().is_success() {
+                    let text = resp.text().await.unwrap_or_default();
+                    return Err(format!("Gemini API error: {}", text));
+                }
+                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+
+                let parts = json["candidates"][0]["content"]["parts"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+
+                let mut function_calls: Vec<(String, serde_json::Value)> = Vec::new();
+                let mut text_content = String::new();
+                let mut resolved: Option<AiGenerateSqlResponse> = None;
+
+                for part in &parts {
+                    if let Some(t) = part["text"].as_str() {
+                        text_content.push_str(t);
+                    }
+                    if let Some(fc) = part.get("functionCall") {
+                        let name = fc["name"].as_str().unwrap_or("");
+                        let args = &fc["args"];
+                        if name == "resolve_query" {
+                            resolved = Some(AiGenerateSqlResponse {
+                                sql: args["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: args["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                        } else {
+                            function_calls.push((name.to_string(), args.clone()));
+                        }
+                    }
+                }
+
+                if let Some(result) = resolved {
+                    return Ok(result);
+                }
+
+                contents.push(serde_json::json!({"role": "model", "parts": parts}));
+
+                if !function_calls.is_empty() {
+                    let mut response_parts: Vec<serde_json::Value> = Vec::new();
+                    for (name, args) in &function_calls {
+                        let result = execute_filter_tool(&db, conn_id, &name, &args)
+                            .await
+                            .unwrap_or_else(|e| format!("Error: {}", e));
+                        response_parts.push(serde_json::json!({
+                            "functionResponse": {
+                                "name": name,
+                                "response": {"content": truncate_utf8(&result, 4000)}
+                            }
+                        }));
+                    }
+                    contents.push(serde_json::json!({"role": "user", "parts": response_parts}));
+                } else {
+                    return parse_generate_fallback(&text_content);
+                }
+            }
+
+            let body = serde_json::json!({
+                "contents": contents,
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "tools": tools,
+                "toolConfig": {
+                    "functionCallingConfig": {
+                        "mode": "ANY",
+                        "allowedFunctionNames": ["resolve_query"]
+                    }
+                },
+                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048}
+            });
+            let url = format!(
+                "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
+                model, request.api_key
+            );
+            if let Ok(resp) = http.post(&url).json(&body).send().await {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    if let Some(parts) = json["candidates"][0]["content"]["parts"].as_array() {
+                        for part in parts {
+                            if let Some(fc) = part.get("functionCall") {
+                                if fc["name"].as_str() == Some("resolve_query") {
+                                    return Ok(AiGenerateSqlResponse {
+                                        sql: fc["args"]["sql"].as_str().unwrap_or("").to_string(),
+                                        explanation: fc["args"]["explanation"].as_str().unwrap_or("").to_string(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Err("Query generation exceeded maximum rounds".to_string())
+        }
+
+        "ollama" => {
+            let base = request.base_url.as_deref().unwrap_or("http://localhost:11434");
+            let model = request.model.as_deref().unwrap_or("llama3");
+            let body = serde_json::json!({
+                "model": model,
+                "stream": false,
+                "messages": [
+                    {"role": "system", "content": format!(
+                        "{}\n\nIMPORTANT: You cannot use tools. Return ONLY a JSON object with \
+                         \"sql\" and \"explanation\" fields. No markdown, no code fences.",
+                        system_prompt
+                    )},
+                    {"role": "user", "content": user_message}
+                ]
+            });
+            let resp = http
+                .post(format!("{}/api/chat", base))
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("Request failed: {}", e))?;
+            let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+            let text = json["message"]["content"].as_str().unwrap_or("");
+            parse_generate_fallback(text)
+        }
+
+        _ => {
+            let base = request.base_url.as_deref().unwrap_or("https://api.openai.com/v1");
+            let model = request.model.as_deref().unwrap_or("gpt-4o-mini");
+            let tools: serde_json::Value = serde_json::from_str(GENERATE_TOOLS_OPENAI).unwrap();
+            let mut messages = vec![
+                serde_json::json!({"role": "system", "content": system_prompt}),
+                serde_json::json!({"role": "user", "content": user_message}),
+            ];
+
+            for _round in 0..max_rounds {
+                let body = serde_json::json!({
+                    "model": model,
+                    "messages": messages,
+                    "tools": tools,
+                    "temperature": 0.2
+                });
+                let resp = http
+                    .post(format!("{}/chat/completions", base))
+                    .header("Authorization", format!("Bearer {}", request.api_key))
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {}", e))?;
+                if !resp.status().is_success() {
+                    let text = resp.text().await.unwrap_or_default();
+                    return Err(format!("OpenAI API error: {}", text));
+                }
+                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+
+                let choice = &json["choices"][0];
+                let message = &choice["message"];
+                let finish_reason = choice["finish_reason"].as_str().unwrap_or("");
+
+                messages.push(message.clone());
+
+                if let Some(tool_calls) = message["tool_calls"].as_array() {
+                    let mut resolved: Option<AiGenerateSqlResponse> = None;
+
+                    for tc in tool_calls {
+                        let name = tc["function"]["name"].as_str().unwrap_or("");
+                        let args_str = tc["function"]["arguments"].as_str().unwrap_or("{}");
+                        let id = tc["id"].as_str().unwrap_or("");
+                        let input: serde_json::Value = serde_json::from_str(args_str)
+                            .unwrap_or_else(|_| serde_json::json!({}));
+
+                        if name == "resolve_query" {
+                            resolved = Some(AiGenerateSqlResponse {
+                                sql: input["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: input["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                            messages.push(serde_json::json!({
+                                "role": "tool",
+                                "tool_call_id": id,
+                                "content": "Query resolved."
+                            }));
+                        } else {
+                            let result = execute_filter_tool(&db, conn_id, name, &input).await
+                                .unwrap_or_else(|e| format!("Error: {}", e));
+                            messages.push(serde_json::json!({
+                                "role": "tool",
+                                "tool_call_id": id,
+                                "content": truncate_utf8(&result, 4000)
+                            }));
+                        }
+                    }
+
+                    if let Some(result) = resolved {
+                        return Ok(result);
+                    }
+                } else if finish_reason != "tool_calls" {
+                    let text = message["content"].as_str().unwrap_or("");
+                    return parse_generate_fallback(text);
+                }
+            }
+
+            let body = serde_json::json!({
+                "model": model,
+                "messages": messages,
+                "tools": tools,
+                "tool_choice": {"type": "function", "function": {"name": "resolve_query"}},
+                "temperature": 0.2
+            });
+            if let Ok(resp) = http
+                .post(format!("{}/chat/completions", base))
+                .header("Authorization", format!("Bearer {}", request.api_key))
+                .json(&body)
+                .send()
+                .await
+            {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    if let Some(tc) = json["choices"][0]["message"]["tool_calls"].as_array().and_then(|a| a.first()) {
+                        if let Ok(input) = serde_json::from_str::<serde_json::Value>(
+                            tc["function"]["arguments"].as_str().unwrap_or("{}")
+                        ) {
+                            return Ok(AiGenerateSqlResponse {
+                                sql: input["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: input["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+            Err("Query generation exceeded maximum rounds".to_string())
+        }
+    }
+}
+
+// ─── AI Inline Edit (for codemirror-ai) ───
+
+#[tauri::command]
+pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, String> {
+    let http = reqwest::Client::new();
+
+    let db_name = if request.db_type == "sqlite" { "SQLite" } else { "PostgreSQL" };
+    let extra_rule = if request.db_type == "sqlite" {
+        " Write valid SQLite SQL only — no ::type casts, no ILIKE, no INTERVAL, no schema-qualified table names."
+    } else { "" };
+    let system_prompt = format!(
+        "You are a {db_name} SQL editor. The user will give you a selected piece of SQL code \
+         with surrounding context and an instruction. Return ONLY the replacement SQL code — \
+         no explanations, no markdown fences, no commentary. The output must be valid SQL that \
+         can be inserted directly in place of the selection.{extra_rule}\n\n\
+         DATABASE SCHEMA:\n{}",
+        request.schema_context
+    );
+
+    let user_message = format!(
+        "INSTRUCTION: {}\n\n\
+         CODE BEFORE SELECTION:\n{}\n\n\
+         SELECTED CODE:\n{}\n\n\
+         CODE AFTER SELECTION:\n{}\n\n\
+         Return ONLY the replacement for the selected code.",
+        request.prompt,
+        request.code_before,
+        request.selection,
+        request.code_after
+    );
+
+    let result = call_ai_simple(
+        &http,
+        &request.provider,
+        &request.api_key,
+        request.model.as_deref(),
+        request.base_url.as_deref(),
+        &system_prompt,
+        &user_message,
+    )
+    .await?;
+
+    let trimmed = result
+        .trim()
+        .trim_start_matches("```sql")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .trim();
+
+    Ok(trimmed.to_string())
+}
+
 /// Simple non-streaming AI call shared by quick-fix and tab-naming.
 async fn call_ai_simple(
     http: &reqwest::Client,
@@ -1871,6 +3389,36 @@ async fn call_ai_simple(
                 return Err(format!("Anthropic API error: {}", error));
             }
             Ok(json["content"][0]["text"].as_str().unwrap_or("").to_string())
+        }
+        "gemini" => {
+            let model = model.unwrap_or("gemini-2.5-flash");
+            let body = serde_json::json!({
+                "contents": [{"role": "user", "parts": [{"text": user_message}]}],
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1024}
+            });
+            let url = format!(
+                "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
+                model, api_key
+            );
+            let resp = http
+                .post(&url)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("Request failed: {}", e))?;
+            if !resp.status().is_success() {
+                let text = resp.text().await.unwrap_or_default();
+                return Err(format!("Gemini API error: {}", text));
+            }
+            let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+            if let Some(error) = json.get("error") {
+                return Err(format!("Gemini API error: {}", error));
+            }
+            Ok(json["candidates"][0]["content"]["parts"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string())
         }
         "ollama" => {
             let base = base_url.unwrap_or("http://localhost:11434");
@@ -1952,71 +3500,190 @@ pub async fn get_completion_schema(
     schema: String,
 ) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let rows = client
-        .query(
-            r#"
-            SELECT c.table_name, c.column_name
-            FROM information_schema.columns c
-            JOIN information_schema.tables t
-                ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-            WHERE c.table_schema = $1
-            ORDER BY c.table_name, c.ordinal_position
-            "#,
-            &[&schema],
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_completion_schema(&c, &schema))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT c.table_name, c.column_name
+                    FROM information_schema.columns c
+                    JOIN information_schema.tables t
+                        ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+                    WHERE c.table_schema = $1
+                    ORDER BY c.table_name, c.ordinal_position
+                    "#,
+                    &[&schema],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
 
-    let mut map: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    for row in &rows {
-        let table: String = row.get(0);
-        let column: String = row.get(1);
-        map.entry(table).or_default().push(column);
+            let mut map: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+            for row in &rows {
+                let table: String = row.get(0);
+                let column: String = row.get(1);
+                map.entry(table).or_default().push(column);
+            }
+            Ok(map)
+        }
     }
-
-    Ok(map)
 }
 
 // ─── Schema Context for AI ───
 
+/// Compact table listing for the main AI chat: table names, column names with
+/// PK/FK annotations, and row estimates. The AI uses describe_table for details.
 #[tauri::command]
 pub async fn get_schema_context(
     db: State<'_, SharedDbManager>,
     connection_id: String,
 ) -> Result<String, String> {
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::get_schema_context(&c))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        n.nspname AS schema,
+                        c.relname AS table_name,
+                        c.relkind AS kind,
+                        c.reltuples::bigint AS row_estimate,
+                        (
+                            SELECT string_agg(
+                                a.attname
+                                || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod)
+                                || CASE WHEN pk.conkey IS NOT NULL AND a.attnum = ANY(pk.conkey) THEN ' PK' ELSE '' END
+                                || COALESCE(
+                                    (SELECT ' FK→' || nf.nspname || '.' || cf.relname || '.' || af.attname
+                                     FROM pg_constraint fk
+                                     JOIN pg_class cf ON cf.oid = fk.confrelid
+                                     JOIN pg_namespace nf ON nf.oid = cf.relnamespace
+                                     JOIN pg_attribute af ON af.attrelid = fk.confrelid AND af.attnum = fk.confkey[1]
+                                     WHERE fk.conrelid = c.oid AND fk.contype = 'f'
+                                       AND a.attnum = fk.conkey[1]
+                                     LIMIT 1),
+                                    ''
+                                ),
+                                ', '
+                                ORDER BY a.attnum
+                            )
+                            FROM pg_attribute a
+                            LEFT JOIN pg_constraint pk ON pk.conrelid = c.oid AND pk.contype = 'p'
+                            WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                        ) AS columns
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                      AND c.relkind IN ('r', 'v', 'm')
+                    ORDER BY n.nspname, c.relname
+                    "#,
+                    &[],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+
+            let mut context = String::from("TABLES (use describe_table for full details):\n\n");
+            for row in &rows {
+                let schema: String = row.get(0);
+                let table: String = row.get(1);
+                let kind: i8 = row.get(2);
+                let est: i64 = row.get(3);
+                let columns: Option<String> = row.get(4);
+
+                let kind_str = match kind as u8 as char {
+                    'v' => " [view]",
+                    'm' => " [matview]",
+                    _ => "",
+                };
+                context.push_str(&format!(
+                    "{}.{}{} (~{} rows)\n  {}\n\n",
+                    schema,
+                    table,
+                    kind_str,
+                    est,
+                    columns.as_deref().unwrap_or("(no columns)"),
+                ));
+            }
+            Ok(context)
+        }
+    }
+}
+
+/// Focused schema context: full DDL for a specific table + its FK-related tables.
+/// Used by the NL filter where we know which table the user is on.
+async fn get_focused_schema_context(
+    client: &tokio_postgres::Client,
+    schema: &str,
+    table: &str,
+) -> Result<String, String> {
+    // Get the target table + all tables it references (outbound FKs) and that reference it (inbound FKs)
     let rows = client
         .query(
             r#"
+            WITH target AS (
+                SELECT c.oid, n.nspname, c.relname
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = $1 AND c.relname = $2
+            ),
+            related AS (
+                -- outbound FKs: tables this table references
+                SELECT DISTINCT cf.oid, nf.nspname, cf.relname
+                FROM target t
+                JOIN pg_constraint fk ON fk.conrelid = t.oid AND fk.contype = 'f'
+                JOIN pg_class cf ON cf.oid = fk.confrelid
+                JOIN pg_namespace nf ON nf.oid = cf.relnamespace
+                UNION
+                -- inbound FKs: tables that reference this table
+                SELECT DISTINCT cr.oid, nr.nspname, cr.relname
+                FROM target t
+                JOIN pg_constraint fk ON fk.confrelid = t.oid AND fk.contype = 'f'
+                JOIN pg_class cr ON cr.oid = fk.conrelid
+                JOIN pg_namespace nr ON nr.oid = cr.relnamespace
+                UNION
+                -- the target table itself
+                SELECT oid, nspname, relname FROM target
+            )
             SELECT
-                c.table_schema,
-                c.table_name,
-                c.column_name,
-                c.data_type,
-                c.is_nullable,
-                c.column_default,
-                CASE WHEN pk.column_name IS NOT NULL THEN 'PK' ELSE '' END as is_pk
-            FROM information_schema.columns c
-            LEFT JOIN (
-                SELECT ku.table_schema, ku.table_name, ku.column_name
-                FROM information_schema.table_constraints tc
-                JOIN information_schema.key_column_usage ku
-                    ON tc.constraint_name = ku.constraint_name
-                    AND tc.table_schema = ku.table_schema
-                WHERE tc.constraint_type = 'PRIMARY KEY'
-            ) pk ON pk.table_schema = c.table_schema
-                AND pk.table_name = c.table_name
-                AND pk.column_name = c.column_name
-            WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
-            ORDER BY c.table_schema, c.table_name, c.ordinal_position
+                r.nspname AS table_schema,
+                r.relname AS table_name,
+                a.attname AS column_name,
+                pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+                NOT a.attnotnull AS nullable,
+                pg_get_expr(ad.adbin, ad.adrelid) AS col_default,
+                CASE WHEN pk.conkey IS NOT NULL AND a.attnum = ANY(pk.conkey) THEN true ELSE false END AS is_pk,
+                (
+                    SELECT nf.nspname || '.' || cf.relname || '.' || af.attname
+                    FROM pg_constraint fk
+                    JOIN pg_class cf ON cf.oid = fk.confrelid
+                    JOIN pg_namespace nf ON nf.oid = cf.relnamespace
+                    JOIN pg_attribute af ON af.attrelid = fk.confrelid AND af.attnum = fk.confkey[1]
+                    WHERE fk.conrelid = r.oid AND fk.contype = 'f' AND a.attnum = fk.conkey[1]
+                    LIMIT 1
+                ) AS fk_ref
+            FROM related r
+            JOIN pg_attribute a ON a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
+            LEFT JOIN pg_constraint pk ON pk.conrelid = r.oid AND pk.contype = 'p'
+            LEFT JOIN pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
+            ORDER BY
+                CASE WHEN r.nspname = $1 AND r.relname = $2 THEN 0 ELSE 1 END,
+                r.nspname, r.relname, a.attnum
             "#,
-            &[],
+            &[&schema, &table],
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -2025,32 +3692,32 @@ pub async fn get_schema_context(
     let mut current_table = String::new();
 
     for row in &rows {
-        let schema: String = row.get(0);
-        let table: String = row.get(1);
-        let column: String = row.get(2);
+        let s: String = row.get(0);
+        let t: String = row.get(1);
+        let col: String = row.get(2);
         let dtype: String = row.get(3);
-        let nullable: String = row.get(4);
+        let nullable: bool = row.get(4);
         let default: Option<String> = row.get(5);
-        let is_pk: String = row.get(6);
+        let is_pk: bool = row.get(6);
+        let fk_ref: Option<String> = row.get(7);
 
-        let full_table = format!("{}.{}", schema, table);
-        if full_table != current_table {
+        let full = format!("{}.{}", s, t);
+        if full != current_table {
             if !current_table.is_empty() {
                 context.push_str(")\n\n");
             }
-            context.push_str(&format!("TABLE {} (\n", full_table));
-            current_table = full_table;
+            let marker = if s == schema && t == table { " ← CURRENT TABLE" } else { "" };
+            context.push_str(&format!("TABLE {}{} (\n", full, marker));
+            current_table = full;
         }
 
-        let null_str = if nullable == "YES" { "NULL" } else { "NOT NULL" };
-        let pk_str = if is_pk == "PK" { " PRIMARY KEY" } else { "" };
-        let default_str = match default {
-            Some(d) => format!(" DEFAULT {}", d),
-            None => String::new(),
-        };
+        let null_str = if nullable { "NULL" } else { "NOT NULL" };
+        let pk_str = if is_pk { " PRIMARY KEY" } else { "" };
+        let fk_str = fk_ref.map(|r| format!(" FK→{}", r)).unwrap_or_default();
+        let def_str = default.map(|d| format!(" DEFAULT {}", d)).unwrap_or_default();
         context.push_str(&format!(
-            "  {} {} {}{}{}\n",
-            column, dtype, null_str, pk_str, default_str
+            "  {} {} {}{}{}{}\n",
+            col, dtype, null_str, pk_str, fk_str, def_str
         ));
     }
 
@@ -2149,6 +3816,783 @@ pub async fn chat_update_message(
         .map_err(|e| e.to_string())
 }
 
+// ─── Server Activity ───
+
+#[tauri::command]
+pub async fn get_server_activity(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+) -> Result<Vec<ServerActivity>, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    if matches!(&conn, DbConn::Sqlite(_)) {
+        return Ok(vec![]);
+    }
+
+    let client = match conn { DbConn::Postgres(c) => c, _ => unreachable!() };
+
+    let rows = client
+        .query(
+            r#"
+            SELECT
+                sa.pid,
+                sa.datname,
+                sa.usename,
+                sa.application_name,
+                sa.client_addr::text,
+                sa.state,
+                sa.wait_event_type,
+                sa.wait_event,
+                sa.query,
+                sa.query_start::text,
+                sa.state_change::text,
+                sa.backend_start::text,
+                CASE
+                    WHEN sa.state = 'active' AND sa.query_start IS NOT NULL
+                    THEN EXTRACT(EPOCH FROM (now() - sa.query_start))::bigint * 1000
+                    ELSE NULL
+                END AS duration_ms,
+                sa.backend_type
+            FROM pg_stat_activity sa
+            WHERE sa.pid != pg_backend_pid()
+            ORDER BY
+                CASE sa.state WHEN 'active' THEN 0 WHEN 'idle in transaction' THEN 1 ELSE 2 END,
+                sa.query_start DESC NULLS LAST
+            "#,
+            &[],
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(rows
+        .iter()
+        .map(|r| ServerActivity {
+            pid: r.get(0),
+            database: r.get(1),
+            user: r.get(2),
+            application_name: r.get(3),
+            client_addr: r.get(4),
+            state: r.get(5),
+            wait_event_type: r.get(6),
+            wait_event: r.get(7),
+            query: r.get(8),
+            query_start: r.get(9),
+            state_change: r.get(10),
+            backend_start: r.get(11),
+            duration_ms: r.get(12),
+            backend_type: r.get(13),
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn cancel_backend(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    pid: i32,
+) -> Result<bool, String> {
+    let manager = db.lock().await;
+    let client = manager.get_client(&connection_id)
+        .map_err(|_| "cancel_backend is only supported for PostgreSQL connections".to_string())?;
+    drop(manager);
+
+    let row = client
+        .query_one("SELECT pg_cancel_backend($1)", &[&pid])
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let result: bool = row.get(0);
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn terminate_backend(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    pid: i32,
+) -> Result<bool, String> {
+    let manager = db.lock().await;
+    let client = manager.get_client(&connection_id)
+        .map_err(|_| "terminate_backend is only supported for PostgreSQL connections".to_string())?;
+    drop(manager);
+
+    let row = client
+        .query_one("SELECT pg_terminate_backend($1)", &[&pid])
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let result: bool = row.get(0);
+    Ok(result)
+}
+
+// ─── AI Natural-Language Filter ───
+
+fn build_filter_system_prompt(schema: &str, table: &str, schema_context: &str, is_sqlite: bool) -> String {
+    let db_name = if is_sqlite { "SQLite" } else { "PostgreSQL" };
+    let table_ref = if is_sqlite {
+        format!("\"{}\"", table)
+    } else {
+        format!("\"{}\".\"{}\"", schema, table)
+    };
+    let select_star = if is_sqlite {
+        format!("\"{}\".*", table)
+    } else {
+        format!("\"{}\".\"{}\".*", schema, table)
+    };
+    let query_rules = if is_sqlite {
+        format!(
+            "QUERY RULES:\n\
+             - Always SELECT {select_star} so the grid columns stay the same.\n\
+             - You may JOIN other tables if the user's intent requires cross-table logic.\n\
+             - Use LIKE for text matching (SQLite LIKE is case-insensitive for ASCII). \
+               Do NOT use ILIKE — it does not exist in SQLite.\n\
+             - Handle relative dates with SQLite date functions: date('now'), datetime('now'), \
+               date('now', '-7 days'), strftime('%Y-%m-%d', ...).\n\
+             - \"this month\" = date >= date('now', 'start of month'). \
+               \"last 7 days\" = date >= date('now', '-7 days').\n\
+             - Do NOT use LIMIT or ORDER BY — the app handles those.\n\
+             - Do NOT use schema-qualified table names like \"main\".\"table\" — just use \"table\".\n\
+             - Do NOT use PostgreSQL syntax: no ::type casts, no INTERVAL, no ILIKE, no date_trunc.",
+        )
+    } else {
+        format!(
+            "QUERY RULES:\n\
+             - Always SELECT {select_star} so the grid columns stay the same.\n\
+             - You may JOIN other tables if the user's intent requires cross-table logic.\n\
+             - Prefer ILIKE for text matching unless the user asks for exact match.\n\
+             - Handle relative dates: CURRENT_DATE, CURRENT_TIMESTAMP, date_trunc, intervals.\n\
+             - \"this month\" = since first day of current month. \"last 7 days\" = >= CURRENT_DATE - INTERVAL '7 days'.\n\
+             - Do NOT use LIMIT or ORDER BY — the app handles those.",
+        )
+    };
+    format!(
+        "You are a {db_name} filter resolver. The user is browsing a data grid for the table \
+         {table_ref} and has typed a natural-language filter.\n\n\
+         YOUR GOAL: produce a SELECT query that returns matching rows from {table_ref}.\n\n\
+         TOOLS — use them to investigate before writing the final query:\n\
+         - run_readonly_query: sample data, check distinct values, verify column contents. \
+           Use this when you're unsure about values, formats, or relationships.\n\
+         - describe_table: get column names, types, PKs, indexes, FKs for any table.\n\
+         - list_tables: see all tables in a schema to find related tables for JOINs.\n\n\
+         WHEN READY, call resolve_filter with your final query. This is required.\n\n\
+         {query_rules}\n\n\
+         WORKFLOW:\n\
+         1. If the schema context below gives you enough info, call resolve_filter immediately.\n\
+         2. If you need to check column values, relationships, or table structure, investigate \
+            with run_readonly_query / describe_table / list_tables first.\n\
+         3. Always call resolve_filter at the end. Never respond with plain text.\n\n\
+         DATABASE SCHEMA:\n{schema_context}",
+    )
+}
+
+const FILTER_TOOLS_OPENAI: &str = r#"[
+  {"type":"function","function":{"name":"run_readonly_query","description":"Run a read-only SELECT query to sample data, check values, or verify assumptions. Returns up to 20 rows. Use to investigate before writing the final filter query.","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"The SELECT query to execute"}},"required":["sql"]}}},
+  {"type":"function","function":{"name":"describe_table","description":"Get column names, types, nullability, PKs, indexes, and foreign keys for a table.","parameters":{"type":"object","properties":{"schema":{"type":"string","default":"public"},"table":{"type":"string"}},"required":["table"]}}},
+  {"type":"function","function":{"name":"list_tables","description":"List all tables and views in a schema with estimated row counts.","parameters":{"type":"object","properties":{"schema":{"type":"string","default":"public"}},"required":[]}}},
+  {"type":"function","function":{"name":"resolve_filter","description":"Return the final filter query. MUST be called exactly once to deliver the result.","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}}}
+]"#;
+
+const FILTER_TOOLS_ANTHROPIC: &str = r#"[
+  {"name":"run_readonly_query","description":"Run a read-only SELECT query to sample data, check values, or verify assumptions. Returns up to 20 rows.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The SELECT query to execute"}},"required":["sql"]}},
+  {"name":"describe_table","description":"Get column names, types, nullability, PKs, indexes, and foreign keys for a table.","input_schema":{"type":"object","properties":{"schema":{"type":"string","default":"public"},"table":{"type":"string"}},"required":["table"]}},
+  {"name":"list_tables","description":"List all tables and views in a schema with estimated row counts.","input_schema":{"type":"object","properties":{"schema":{"type":"string","default":"public"}},"required":[]}},
+  {"name":"resolve_filter","description":"Return the final filter query. MUST be called exactly once to deliver the result.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}}
+]"#;
+
+async fn execute_filter_tool(
+    db: &SharedDbManager,
+    connection_id: &str,
+    tool_name: &str,
+    tool_input: &serde_json::Value,
+) -> Result<String, String> {
+    let is_sqlite = {
+        let manager = db.lock().await;
+        matches!(manager.get_conn(connection_id)?, DbConn::Sqlite(_))
+    };
+
+    match tool_name {
+        "run_readonly_query" => {
+            let sql = tool_input["sql"].as_str().ok_or("Missing sql")?;
+
+            if is_sqlite {
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let sql_owned = sql.to_string();
+                    let result = tokio::task::spawn_blocking(move || crate::sqlite::execute_query(&c, &sql_owned))
+                        .await.map_err(|e| e.to_string())?;
+                    return match result {
+                        Ok(qr) => {
+                            let mut out = String::new();
+                            if !qr.columns.is_empty() {
+                                out.push_str(&qr.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" | "));
+                                out.push('\n');
+                            }
+                            for row in qr.rows.iter().take(20) {
+                                out.push_str(&row.iter().map(|v| v.as_deref().unwrap_or("NULL")).collect::<Vec<_>>().join(" | "));
+                                out.push('\n');
+                            }
+                            Ok(out)
+                        }
+                        Err(e) => Ok(format!("Query error: {}", e)),
+                    };
+                }
+            }
+
+            let manager = db.lock().await;
+            let client = manager.get_client(connection_id)?;
+            drop(manager);
+            client.execute("BEGIN READ ONLY", &[]).await.map_err(|e| e.to_string())?;
+            client.execute("SET LOCAL statement_timeout = '5s'", &[]).await.ok();
+            let result = client.query(sql, &[]).await;
+            client.execute("ROLLBACK", &[]).await.ok();
+            match result {
+                Ok(rows) => format_query_rows(&rows, 20),
+                Err(e) => Ok(format!("Query error: {}", e)),
+            }
+        }
+        "describe_table" => {
+            let table = tool_input["table"].as_str().ok_or("Missing table")?;
+
+            if is_sqlite {
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let t = table.to_string();
+                    return tokio::task::spawn_blocking(move || crate::sqlite::get_focused_schema_context(&c, "main", &t))
+                        .await.map_err(|e| e.to_string())?;
+                }
+            }
+
+            let schema = tool_input["schema"].as_str().unwrap_or("public");
+            let manager = db.lock().await;
+            let client = manager.get_client(connection_id)?;
+            drop(manager);
+
+            let col_sql = format!(
+                "SELECT c.column_name, c.data_type, c.is_nullable, c.column_default \
+                 FROM information_schema.columns c \
+                 WHERE c.table_schema = '{s}' AND c.table_name = '{t}' \
+                 ORDER BY c.ordinal_position",
+                s = schema.replace('\'', "''"), t = table.replace('\'', "''")
+            );
+            let col_rows = client.query(&col_sql, &[]).await.map_err(|e| e.to_string())?;
+            let mut out = format!("Table {}.{}:\n\nColumns:\n", schema, table);
+            for row in &col_rows {
+                let name: String = row.get(0);
+                let dtype: String = row.get(1);
+                let nullable: String = row.get(2);
+                let default: Option<String> = row.get(3);
+                out.push_str(&format!("  {} {} {}{}\n", name, dtype,
+                    if nullable == "YES" { "NULL" } else { "NOT NULL" },
+                    default.map(|d| format!(" DEFAULT {}", d)).unwrap_or_default()
+                ));
+            }
+
+            let fk_sql = format!(
+                "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint \
+                 WHERE conrelid = '{s}.{t}'::regclass AND contype = 'f'",
+                s = schema.replace('\'', "''"), t = table.replace('\'', "''")
+            );
+            if let Ok(fk_rows) = client.query(&fk_sql, &[]).await {
+                if !fk_rows.is_empty() {
+                    out.push_str("\nForeign keys:\n");
+                    for row in &fk_rows {
+                        let name: String = row.get(0);
+                        let def: String = row.get(1);
+                        out.push_str(&format!("  {} — {}\n", name, def));
+                    }
+                }
+            }
+            Ok(out)
+        }
+        "list_tables" => {
+            if is_sqlite {
+                let manager = db.lock().await;
+                let conn = manager.get_conn(connection_id)?;
+                drop(manager);
+                if let DbConn::Sqlite(c) = conn {
+                    let tables = tokio::task::spawn_blocking(move || crate::sqlite::get_tables(&c, "main"))
+                        .await.map_err(|e| e.to_string())??;
+                    let mut out = String::from("Tables:\n");
+                    for t in &tables {
+                        out.push_str(&format!("  {} ({}, ~{} rows)\n", t.name,
+                            if t.table_type == "VIEW" { "view" } else { "table" },
+                            t.row_count_estimate.unwrap_or(0)));
+                    }
+                    return Ok(out);
+                }
+            }
+
+            let schema = tool_input["schema"].as_str().unwrap_or("public");
+            let manager = db.lock().await;
+            let client = manager.get_client(connection_id)?;
+            drop(manager);
+            let sql = format!(
+                "SELECT c.relname, \
+                 CASE c.relkind WHEN 'r' THEN 'table' WHEN 'v' THEN 'view' WHEN 'm' THEN 'matview' ELSE c.relkind::text END, \
+                 c.reltuples::bigint \
+                 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+                 WHERE n.nspname = '{}' AND c.relkind IN ('r','v','m') ORDER BY c.relname",
+                schema.replace('\'', "''")
+            );
+            let rows = client.query(&sql, &[]).await.map_err(|e| e.to_string())?;
+            let mut out = String::from("Tables:\n");
+            for row in &rows {
+                let name: String = row.get(0);
+                let kind: String = row.get(1);
+                let est: i64 = row.get(2);
+                out.push_str(&format!("  {} ({}, ~{} rows)\n", name, kind, est));
+            }
+            Ok(out)
+        }
+        _ => Err(format!("Unknown filter tool: {}", tool_name)),
+    }
+}
+
+/// Try to parse a string as a valid SQL WHERE-clause expression using the
+/// PostgreSQL dialect.  Returns `true` when `sqlparser` can parse
+/// `SELECT 1 WHERE <input>` without errors — meaning it's valid SQL, not
+/// natural language.
+#[tauri::command]
+pub fn is_sql_where_clause(input: String) -> bool {
+    use sqlparser::dialect::{GenericDialect, PostgreSqlDialect};
+    use sqlparser::parser::Parser;
+
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let test = format!("SELECT 1 WHERE {}", trimmed);
+    Parser::parse_sql(&PostgreSqlDialect {}, &test).is_ok()
+        || Parser::parse_sql(&GenericDialect {}, &test).is_ok()
+}
+
+#[tauri::command]
+pub async fn ai_resolve_filter(
+    db: State<'_, SharedDbManager>,
+    request: AiFilterRequest,
+) -> Result<AiFilterResponse, String> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let conn_id = &request.connection_id;
+
+    // Build focused context: just this table + FK neighbors (not the full DB schema)
+    let focused_context = {
+        let manager = db.lock().await;
+        let conn = manager.get_conn(conn_id)?;
+        drop(manager);
+        match conn {
+            DbConn::Sqlite(c) => {
+                let s = request.schema.clone();
+                let t = request.table.clone();
+                tokio::task::spawn_blocking(move || crate::sqlite::get_focused_schema_context(&c, &s, &t))
+                    .await.map_err(|e| e.to_string())??
+            }
+            DbConn::Postgres(client) => get_focused_schema_context(&client, &request.schema, &request.table).await?,
+        }
+    };
+
+    let is_sqlite = {
+        let manager = db.lock().await;
+        matches!(manager.get_conn(conn_id)?, DbConn::Sqlite(_))
+    };
+    let system_prompt = build_filter_system_prompt(&request.schema, &request.table, &focused_context, is_sqlite);
+    let user_message = if is_sqlite {
+        format!("Table: \"{}\".\nFilter: {}", request.table, request.natural_language)
+    } else {
+        format!("Table: \"{}\".\"{}\".\nFilter: {}", request.schema, request.table, request.natural_language)
+    };
+    let max_rounds = 6;
+
+    match request.provider.as_str() {
+        "anthropic" => {
+            let model = request.model.as_deref().unwrap_or("claude-haiku-4-5");
+            let tools: serde_json::Value = serde_json::from_str(FILTER_TOOLS_ANTHROPIC).unwrap();
+            let mut messages = vec![serde_json::json!({"role": "user", "content": user_message})];
+
+            for _round in 0..max_rounds {
+                let body = serde_json::json!({
+                    "model": model,
+                    "max_tokens": 2048,
+                    "system": system_prompt,
+                    "tools": tools,
+                    "messages": messages
+                });
+                let resp = http
+                    .post("https://api.anthropic.com/v1/messages")
+                    .header("x-api-key", &request.api_key)
+                    .header("anthropic-version", "2023-06-01")
+                    .header("content-type", "application/json")
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {}", e))?;
+                if !resp.status().is_success() {
+                    let text = resp.text().await.unwrap_or_default();
+                    return Err(format!("Anthropic API error: {}", text));
+                }
+                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+
+                let content = json["content"].as_array().cloned().unwrap_or_default();
+                let stop_reason = json["stop_reason"].as_str().unwrap_or("");
+
+                // Check for resolve_filter in tool_use blocks
+                let mut tool_results: Vec<serde_json::Value> = Vec::new();
+                let mut resolved: Option<AiFilterResponse> = None;
+
+                for block in &content {
+                    if block["type"] == "tool_use" {
+                        let name = block["name"].as_str().unwrap_or("");
+                        let input = &block["input"];
+                        let id = block["id"].as_str().unwrap_or("");
+
+                        if name == "resolve_filter" {
+                            resolved = Some(AiFilterResponse {
+                                sql: input["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: input["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                            tool_results.push(serde_json::json!({
+                                "type": "tool_result",
+                                "tool_use_id": id,
+                                "content": "Filter resolved."
+                            }));
+                        } else {
+                            let result = execute_filter_tool(&db, conn_id, name, input).await
+                                .unwrap_or_else(|e| format!("Error: {}", e));
+                            tool_results.push(serde_json::json!({
+                                "type": "tool_result",
+                                "tool_use_id": id,
+                                "content": truncate_utf8(&result, 4000)
+                            }));
+                        }
+                    }
+                }
+
+                if let Some(result) = resolved {
+                    return Ok(result);
+                }
+
+                messages.push(serde_json::json!({"role": "assistant", "content": content}));
+
+                if stop_reason == "tool_use" && !tool_results.is_empty() {
+                    messages.push(serde_json::json!({"role": "user", "content": tool_results}));
+                } else {
+                    // Model stopped without calling resolve_filter — try to extract from text
+                    let text_content: String = content.iter()
+                        .filter_map(|b| b["text"].as_str())
+                        .collect::<Vec<_>>().join("");
+                    return parse_filter_fallback(&text_content);
+                }
+            }
+
+            // Final forced attempt: ask model to call resolve_filter with what it has
+            let body = serde_json::json!({
+                "model": model,
+                "max_tokens": 2048,
+                "system": system_prompt,
+                "tools": tools,
+                "tool_choice": {"type": "tool", "name": "resolve_filter"},
+                "messages": messages
+            });
+            if let Ok(resp) = http
+                .post("https://api.anthropic.com/v1/messages")
+                .header("x-api-key", &request.api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .json(&body)
+                .send()
+                .await
+            {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    for block in json["content"].as_array().unwrap_or(&vec![]) {
+                        if block["type"] == "tool_use" && block["name"] == "resolve_filter" {
+                            return Ok(AiFilterResponse {
+                                sql: block["input"]["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: block["input"]["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+            Err("Filter resolution exceeded maximum rounds".to_string())
+        }
+
+        "gemini" => {
+            let model = request.model.as_deref().unwrap_or("gemini-2.5-flash");
+            let tools = openai_tools_to_gemini(FILTER_TOOLS_OPENAI);
+            let mut contents = vec![serde_json::json!({"role": "user", "parts": [{"text": user_message}]})];
+
+            for _round in 0..max_rounds {
+                let body = serde_json::json!({
+                    "contents": contents,
+                    "systemInstruction": {"parts": [{"text": system_prompt}]},
+                    "tools": tools,
+                    "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048}
+                });
+                let url = format!(
+                    "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
+                    model, request.api_key
+                );
+                let resp = http
+                    .post(&url)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {}", e))?;
+                if !resp.status().is_success() {
+                    let text = resp.text().await.unwrap_or_default();
+                    return Err(format!("Gemini API error: {}", text));
+                }
+                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+
+                let parts = json["candidates"][0]["content"]["parts"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+
+                let mut function_calls: Vec<(String, serde_json::Value)> = Vec::new();
+                let mut text_content = String::new();
+                let mut resolved: Option<AiFilterResponse> = None;
+
+                for part in &parts {
+                    if let Some(t) = part["text"].as_str() {
+                        text_content.push_str(t);
+                    }
+                    if let Some(fc) = part.get("functionCall") {
+                        let name = fc["name"].as_str().unwrap_or("");
+                        let args = &fc["args"];
+                        if name == "resolve_filter" {
+                            resolved = Some(AiFilterResponse {
+                                sql: args["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: args["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                        } else {
+                            function_calls.push((name.to_string(), args.clone()));
+                        }
+                    }
+                }
+
+                if let Some(result) = resolved {
+                    return Ok(result);
+                }
+
+                contents.push(serde_json::json!({"role": "model", "parts": parts}));
+
+                if !function_calls.is_empty() {
+                    let mut response_parts: Vec<serde_json::Value> = Vec::new();
+                    for (name, args) in &function_calls {
+                        let result = execute_filter_tool(&db, conn_id, &name, &args)
+                            .await
+                            .unwrap_or_else(|e| format!("Error: {}", e));
+                        response_parts.push(serde_json::json!({
+                            "functionResponse": {
+                                "name": name,
+                                "response": {"content": truncate_utf8(&result, 4000)}
+                            }
+                        }));
+                    }
+                    contents.push(serde_json::json!({"role": "user", "parts": response_parts}));
+                } else {
+                    return parse_filter_fallback(&text_content);
+                }
+            }
+
+            let body = serde_json::json!({
+                "contents": contents,
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "tools": tools,
+                "toolConfig": {
+                    "functionCallingConfig": {
+                        "mode": "ANY",
+                        "allowedFunctionNames": ["resolve_filter"]
+                    }
+                },
+                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048}
+            });
+            let url = format!(
+                "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
+                model, request.api_key
+            );
+            if let Ok(resp) = http.post(&url).json(&body).send().await {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    if let Some(parts) = json["candidates"][0]["content"]["parts"].as_array() {
+                        for part in parts {
+                            if let Some(fc) = part.get("functionCall") {
+                                if fc["name"].as_str() == Some("resolve_filter") {
+                                    return Ok(AiFilterResponse {
+                                        sql: fc["args"]["sql"].as_str().unwrap_or("").to_string(),
+                                        explanation: fc["args"]["explanation"].as_str().unwrap_or("").to_string(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Err("Filter resolution exceeded maximum rounds".to_string())
+        }
+
+        "ollama" => {
+            let base = request.base_url.as_deref().unwrap_or("http://localhost:11434");
+            let model = request.model.as_deref().unwrap_or("llama3");
+            let body = serde_json::json!({
+                "model": model,
+                "stream": false,
+                "messages": [
+                    {"role": "system", "content": format!(
+                        "{}\n\nIMPORTANT: You cannot use tools. Return ONLY a JSON object with \
+                         \"sql\" and \"explanation\" fields. No markdown, no code fences.",
+                        system_prompt
+                    )},
+                    {"role": "user", "content": user_message}
+                ]
+            });
+            let resp = http
+                .post(format!("{}/api/chat", base))
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("Request failed: {}", e))?;
+            let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+            let text = json["message"]["content"].as_str().unwrap_or("");
+            parse_filter_fallback(text)
+        }
+
+        _ => {
+            // OpenAI / OpenAI-compatible
+            let base = request.base_url.as_deref().unwrap_or("https://api.openai.com/v1");
+            let model = request.model.as_deref().unwrap_or("gpt-4o-mini");
+            let tools: serde_json::Value = serde_json::from_str(FILTER_TOOLS_OPENAI).unwrap();
+            let mut messages = vec![
+                serde_json::json!({"role": "system", "content": system_prompt}),
+                serde_json::json!({"role": "user", "content": user_message}),
+            ];
+
+            for _round in 0..max_rounds {
+                let body = serde_json::json!({
+                    "model": model,
+                    "messages": messages,
+                    "tools": tools,
+                    "temperature": 0.2
+                });
+                let resp = http
+                    .post(format!("{}/chat/completions", base))
+                    .header("Authorization", format!("Bearer {}", request.api_key))
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Request failed: {}", e))?;
+                if !resp.status().is_success() {
+                    let text = resp.text().await.unwrap_or_default();
+                    return Err(format!("OpenAI API error: {}", text));
+                }
+                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+
+                let choice = &json["choices"][0];
+                let message = &choice["message"];
+                let finish_reason = choice["finish_reason"].as_str().unwrap_or("");
+
+                messages.push(message.clone());
+
+                if let Some(tool_calls) = message["tool_calls"].as_array() {
+                    let mut resolved: Option<AiFilterResponse> = None;
+
+                    for tc in tool_calls {
+                        let name = tc["function"]["name"].as_str().unwrap_or("");
+                        let args_str = tc["function"]["arguments"].as_str().unwrap_or("{}");
+                        let id = tc["id"].as_str().unwrap_or("");
+                        let input: serde_json::Value = serde_json::from_str(args_str)
+                            .unwrap_or_else(|_| serde_json::json!({}));
+
+                        if name == "resolve_filter" {
+                            resolved = Some(AiFilterResponse {
+                                sql: input["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: input["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                            messages.push(serde_json::json!({
+                                "role": "tool",
+                                "tool_call_id": id,
+                                "content": "Filter resolved."
+                            }));
+                        } else {
+                            let result = execute_filter_tool(&db, conn_id, name, &input).await
+                                .unwrap_or_else(|e| format!("Error: {}", e));
+                            messages.push(serde_json::json!({
+                                "role": "tool",
+                                "tool_call_id": id,
+                                "content": truncate_utf8(&result, 4000)
+                            }));
+                        }
+                    }
+
+                    if let Some(result) = resolved {
+                        return Ok(result);
+                    }
+                } else if finish_reason != "tool_calls" {
+                    let text = message["content"].as_str().unwrap_or("");
+                    return parse_filter_fallback(text);
+                }
+            }
+
+            // Final forced attempt: ask model to call resolve_filter with what it has
+            let body = serde_json::json!({
+                "model": model,
+                "messages": messages,
+                "tools": tools,
+                "tool_choice": {"type": "function", "function": {"name": "resolve_filter"}},
+                "temperature": 0.2
+            });
+            if let Ok(resp) = http
+                .post(format!("{}/chat/completions", base))
+                .header("Authorization", format!("Bearer {}", request.api_key))
+                .json(&body)
+                .send()
+                .await
+            {
+                if let Ok(json) = resp.json::<serde_json::Value>().await {
+                    if let Some(tc) = json["choices"][0]["message"]["tool_calls"].as_array().and_then(|a| a.first()) {
+                        if let Ok(input) = serde_json::from_str::<serde_json::Value>(
+                            tc["function"]["arguments"].as_str().unwrap_or("{}")
+                        ) {
+                            return Ok(AiFilterResponse {
+                                sql: input["sql"].as_str().unwrap_or("").to_string(),
+                                explanation: input["explanation"].as_str().unwrap_or("").to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+            Err("Filter resolution exceeded maximum rounds".to_string())
+        }
+    }
+}
+
+fn parse_filter_fallback(text: &str) -> Result<AiFilterResponse, String> {
+    let cleaned = text.trim()
+        .trim_start_matches("```json")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .trim();
+    if let Ok(resp) = serde_json::from_str::<AiFilterResponse>(cleaned) {
+        return Ok(resp);
+    }
+    if let Some(sql) = extract_sql_from_response(text) {
+        return Ok(AiFilterResponse {
+            sql,
+            explanation: "Resolved from natural language".to_string(),
+        });
+    }
+    Err(format!("Failed to parse filter response: {}", &text[..text.len().min(300)]))
+}
+
 // ─── Data Export ───
 
 #[tauri::command]
@@ -2162,26 +4606,34 @@ pub async fn export_query_results(
     use tauri_plugin_dialog::DialogExt;
 
     let manager = db.lock().await;
-    let client = manager.get_client(&connection_id)?;
+    let conn = manager.get_conn(&connection_id)?;
     drop(manager);
 
-    let rows = client.query(&sql, &[]).await.map_err(|e| e.to_string())?;
-    if rows.is_empty() {
-        return Err("Query returned no rows to export".to_string());
-    }
-
-    let columns: Vec<String> = rows[0].columns().iter().map(|c| c.name().to_string()).collect();
-
-    let all_rows: Vec<Vec<String>> = rows
-        .iter()
-        .map(|row| {
-            row.columns()
+    let (columns, all_rows) = match conn {
+        DbConn::Sqlite(c) => {
+            let sql_clone = sql.clone();
+            tokio::task::spawn_blocking(move || crate::sqlite::export_rows(&c, &sql_clone))
+                .await.map_err(|e| e.to_string())??
+        }
+        DbConn::Postgres(client) => {
+            let rows = client.query(&sql, &[]).await.map_err(|e| e.to_string())?;
+            if rows.is_empty() {
+                return Err("Query returned no rows to export".to_string());
+            }
+            let columns: Vec<String> = rows[0].columns().iter().map(|c| c.name().to_string()).collect();
+            let all_rows: Vec<Vec<String>> = rows
                 .iter()
-                .enumerate()
-                .map(|(i, col)| extract_cell(row, i, col).unwrap_or_default())
-                .collect()
-        })
-        .collect();
+                .map(|row| {
+                    row.columns()
+                        .iter()
+                        .enumerate()
+                        .map(|(i, col)| extract_cell(row, i, col).unwrap_or_default())
+                        .collect()
+                })
+                .collect();
+            (columns, all_rows)
+        }
+    };
 
     let (content, ext, filter_name) = match format.as_str() {
         "json" => {
@@ -2233,4 +4685,108 @@ pub async fn export_query_results(
         }
         None => Ok("Export cancelled by user".to_string()),
     }
+}
+
+// ── Query History ──────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn history_record(
+    app_db: State<'_, AppDb>,
+    connection_id: String,
+    database: String,
+    sql: String,
+    execution_time_ms: i64,
+    row_count: i64,
+    is_error: bool,
+    error_message: Option<String>,
+) -> Result<(), String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    app_db
+        .record_history(
+            &id,
+            &connection_id,
+            &database,
+            &sql,
+            execution_time_ms,
+            row_count,
+            is_error,
+            error_message.as_deref(),
+        )
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn history_list(
+    app_db: State<'_, AppDb>,
+    connection_id: String,
+    search: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+) -> Result<Vec<crate::app_db::QueryHistoryRow>, String> {
+    app_db
+        .list_history(
+            &connection_id,
+            search.as_deref(),
+            limit.unwrap_or(200),
+            offset.unwrap_or(0),
+        )
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn history_clear(
+    app_db: State<'_, AppDb>,
+    connection_id: String,
+) -> Result<i64, String> {
+    app_db.clear_history(&connection_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn history_delete(
+    app_db: State<'_, AppDb>,
+    id: String,
+) -> Result<(), String> {
+    app_db.delete_history_entry(&id).map_err(|e| e.to_string())
+}
+
+// ── Saved Queries ──────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn saved_query_create(
+    app_db: State<'_, AppDb>,
+    connection_id: String,
+    name: String,
+    sql: String,
+    database: Option<String>,
+) -> Result<crate::app_db::SavedQueryRow, String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    app_db
+        .save_query(&id, &connection_id, &name, &sql, database.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn saved_query_list(
+    app_db: State<'_, AppDb>,
+    connection_id: String,
+) -> Result<Vec<crate::app_db::SavedQueryRow>, String> {
+    app_db.list_saved_queries(&connection_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn saved_query_update(
+    app_db: State<'_, AppDb>,
+    id: String,
+    name: String,
+    sql: String,
+) -> Result<(), String> {
+    app_db.update_saved_query(&id, &name, &sql).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn saved_query_delete(
+    app_db: State<'_, AppDb>,
+    id: String,
+) -> Result<(), String> {
+    app_db.delete_saved_query(&id).map_err(|e| e.to_string())
 }

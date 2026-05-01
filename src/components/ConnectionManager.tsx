@@ -21,18 +21,8 @@ import { ConnectionForm } from "./ConnectionForm";
 import type { ConnectionConfig } from "@/lib/types";
 import { toast } from "sonner";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import wordmarkSvg from "@/assets/selekt-wordmark.svg";
-
-const CONNECTION_COLORS = [
-  "#f5b13d",
-  "#9bcc4a",
-  "#6db3c9",
-  "#c779b5",
-  "#e8584d",
-  "#ffa657",
-  "#79c0ff",
-  "#56d4dd",
-];
+import wordmarkSvg from "@/assets/selekt-wordmark-mono.svg";
+import { getTheme } from "@/lib/themes";
 
 export function ConnectionManager() {
   const savedConnections = useStore((s) => s.savedConnections);
@@ -92,20 +82,23 @@ export function ConnectionManager() {
       setShowForm(false);
       setEditingConnection(null);
 
-      getDatabases(config.id).then(setDatabases).catch(() => {});
+      if (config.db_type !== "sqlite") {
+        getDatabases(config.id).then(setDatabases).catch(() => {});
+      }
 
       const schemas = await getSchemas(config.id);
       setSchemas(schemas);
 
       const restoredSchema = useStore.getState().selectedSchema;
-      const schemaValid = schemas.some((s) => s.name === restoredSchema);
-      const defaultSchema = schemaValid
-        ? restoredSchema
-        : schemas.find((s) => s.name === "public")
-          ? "public"
-          : schemas.filter((s) => !s.is_system)[0]?.name ||
-            schemas[0]?.name ||
-            "public";
+      const defaultSchema = config.db_type === "sqlite"
+        ? "main"
+        : (schemas.some((s) => s.name === restoredSchema)
+          ? restoredSchema
+          : schemas.find((s) => s.name === "public")
+            ? "public"
+            : schemas.filter((s) => !s.is_system)[0]?.name ||
+              schemas[0]?.name ||
+              "public");
       setSelectedSchema(defaultSchema);
 
       const [tables, functions, completionSchema] = await Promise.all([
@@ -170,7 +163,7 @@ export function ConnectionManager() {
               />
             </div>
             <h1 className="font-display font-bold text-[28px] leading-[1.15] tracking-tight text-text">
-              A PostgreSQL client{" "}
+              A database client{" "}
               <span className="text-accent accent-glow">with intelligence.</span>
             </h1>
             <p className="text-[13px] text-text-3 mt-4 leading-relaxed">
@@ -198,10 +191,7 @@ export function ConnectionManager() {
                   <ConnectionRow
                     key={conn.id}
                     conn={conn}
-                    color={
-                      conn.color ||
-                      CONNECTION_COLORS[idx % CONNECTION_COLORS.length]
-                    }
+                    color={getTheme(conn.color || "").colors.accent}
                     isLast={idx === savedConnections.length - 1}
                     isConnecting={connectingId === conn.id}
                     disabled={connectingId !== null}
@@ -228,8 +218,8 @@ export function ConnectionManager() {
             <div className="mt-8 px-4 py-5 rounded border border-line bg-panel-2/40">
               <div className="label-eyebrow text-accent/80 mb-2">— GETTING STARTED</div>
               <p className="text-[12px] text-text-2 leading-relaxed">
-                Add a PostgreSQL connection to begin. Your credentials are stored
-                locally only and never leave this machine.
+                Add a PostgreSQL or SQLite connection to begin. Your credentials
+                are stored locally only and never leave this machine.
               </p>
             </div>
           )}
@@ -279,9 +269,18 @@ function ConnectionRow({
             {conn.name}
           </div>
           <div className="font-mono text-[11px] text-text-3 truncate tabular">
-            {conn.user}@{conn.host}:{conn.port}/{conn.database}
-            {conn.ssl_mode !== "disable" && (
-              <span className="ml-2 text-ok">[SSL]</span>
+            {conn.db_type === "sqlite" ? (
+              <>
+                <span className="text-text-4">[SQLite]</span>{" "}
+                {conn.file_path ?? conn.database}
+              </>
+            ) : (
+              <>
+                {conn.user}@{conn.host}:{conn.port}/{conn.database}
+                {conn.ssl_mode !== "disable" && (
+                  <span className="ml-2 text-ok">[SSL]</span>
+                )}
+              </>
             )}
           </div>
         </div>

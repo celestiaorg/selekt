@@ -75,6 +75,14 @@ const PG_TYPES = [
   "jsonb[]",
 ];
 
+const SQLITE_TYPES = [
+  "INTEGER",
+  "REAL",
+  "TEXT",
+  "BLOB",
+  "NUMERIC",
+];
+
 const INDEX_TYPES = ["btree", "hash", "gin", "gist", "spgist", "brin"];
 
 function qi(identifier: string) {
@@ -89,11 +97,14 @@ export function TableStructure({
   table: string;
 }) {
   const connId = useStore((s) => s.activeConnectionId);
+  const isSqlite = useStore((s) => s.activeConnection?.db_type === "sqlite");
   const setTables = useStore((s) => s.setTables);
   const setFunctions = useStore((s) => s.setFunctions);
   const setCompletionSchema = useStore((s) => s.setCompletionSchema);
   const setSchemaContext = useStore((s) => s.setSchemaContext);
   const selectedSchema = useStore((s) => s.selectedSchema);
+
+  const tRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
 
   const [tab, setTab] = useState<StructureTab>("columns");
   const [cols, setCols] = useState<ColumnDetail[]>([]);
@@ -180,37 +191,46 @@ export function TableStructure({
   async function saveEditCol(original: ColumnDetail) {
     if (!connId) return;
     const stmts: string[] = [];
-    const tRef = `${qi(schema)}.${qi(table)}`;
-
-    if (editColName !== original.name) {
-      stmts.push(
-        `ALTER TABLE ${tRef} RENAME COLUMN ${qi(original.name)} TO ${qi(editColName)}`
-      );
-    }
 
     const origType = original.type_name + (original.max_length ? `(${original.max_length})` : "");
-    if (editColType !== origType) {
-      stmts.push(
-        `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} TYPE ${editColType} USING ${qi(editColName || original.name)}::${editColType}`
-      );
-    }
-
-    if (editColNullable !== original.nullable) {
-      stmts.push(
-        `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} ${editColNullable ? "DROP NOT NULL" : "SET NOT NULL"}`
-      );
-    }
-
     const origDefault = original.default_value || "";
-    if (editColDefault !== origDefault) {
-      if (editColDefault) {
+
+    if (isSqlite) {
+      if (editColType !== origType || editColNullable !== original.nullable || editColDefault !== origDefault) {
+        toast.error("SQLite does not support altering column type, nullability, or default. Rename is supported.");
+        return;
+      }
+      if (editColName !== original.name) {
         stmts.push(
-          `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} SET DEFAULT ${editColDefault}`
+          `ALTER TABLE ${tRef} RENAME COLUMN ${qi(original.name)} TO ${qi(editColName)}`
         );
-      } else {
+      }
+    } else {
+      if (editColName !== original.name) {
         stmts.push(
-          `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} DROP DEFAULT`
+          `ALTER TABLE ${tRef} RENAME COLUMN ${qi(original.name)} TO ${qi(editColName)}`
         );
+      }
+      if (editColType !== origType) {
+        stmts.push(
+          `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} TYPE ${editColType} USING ${qi(editColName || original.name)}::${editColType}`
+        );
+      }
+      if (editColNullable !== original.nullable) {
+        stmts.push(
+          `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} ${editColNullable ? "DROP NOT NULL" : "SET NOT NULL"}`
+        );
+      }
+      if (editColDefault !== origDefault) {
+        if (editColDefault) {
+          stmts.push(
+            `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} SET DEFAULT ${editColDefault}`
+          );
+        } else {
+          stmts.push(
+            `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} DROP DEFAULT`
+          );
+        }
       }
     }
 
@@ -227,7 +247,7 @@ export function TableStructure({
     const confirmed = window.confirm(`Drop column "${name}"? This cannot be undone.`);
     if (!confirmed) return;
     await runDDL(
-      `ALTER TABLE ${qi(schema)}.${qi(table)} DROP COLUMN ${qi(name)}`,
+      `ALTER TABLE ${tRef} DROP COLUMN ${qi(name)}`,
       `Column "${name}" dropped`
     );
   }
@@ -237,16 +257,21 @@ export function TableStructure({
   async function dropIndex(name: string) {
     const confirmed = window.confirm(`Drop index "${name}"?`);
     if (!confirmed) return;
-    await runDDL(`DROP INDEX ${qi(schema)}.${qi(name)}`, `Index "${name}" dropped`);
+    const idxRef = isSqlite ? qi(name) : `${qi(schema)}.${qi(name)}`;
+    await runDDL(`DROP INDEX ${idxRef}`, `Index "${name}" dropped`);
   }
 
   // --- Constraint operations ---
 
   async function dropConstraint(name: string) {
+    if (isSqlite) {
+      toast.error("SQLite does not support DROP CONSTRAINT. Recreate the table to modify constraints.");
+      return;
+    }
     const confirmed = window.confirm(`Drop constraint "${name}"?`);
     if (!confirmed) return;
     await runDDL(
-      `ALTER TABLE ${qi(schema)}.${qi(table)} DROP CONSTRAINT ${qi(name)}`,
+      `ALTER TABLE ${tRef} DROP CONSTRAINT ${qi(name)}`,
       `Constraint "${name}" dropped`
     );
   }
@@ -365,6 +390,7 @@ export function TableStructure({
                         <TypeSelect
                           value={editColType}
                           onChange={setEditColType}
+                          isSqlite={isSqlite}
                         />
                       </Td>
                       <Td>
@@ -484,6 +510,7 @@ export function TableStructure({
               <AddColumnForm
                 schema={schema}
                 table={table}
+                isSqlite={isSqlite}
                 onDone={(sql, msg) => {
                   setAddColOpen(false);
                   if (sql) runDDL(sql, msg);
@@ -562,6 +589,7 @@ export function TableStructure({
                 schema={schema}
                 table={table}
                 columns={cols}
+                isSqlite={isSqlite}
                 onDone={(sql, msg) => {
                   setAddIdxOpen(false);
                   if (sql) runDDL(sql, msg);
@@ -631,6 +659,7 @@ export function TableStructure({
                 schema={schema}
                 table={table}
                 columns={cols}
+                isSqlite={isSqlite}
                 onDone={(sql, msg) => {
                   setAddConOpen(false);
                   if (sql) runDDL(sql, msg);
@@ -652,10 +681,12 @@ function AddColumnForm({
   schema,
   table,
   onDone,
+  isSqlite,
 }: {
   schema: string;
   table: string;
   onDone: (sql: string, msg: string) => void;
+  isSqlite?: boolean;
 }) {
   const [name, setName] = useState("");
   const [type, setType] = useState("text");
@@ -672,7 +703,8 @@ function AddColumnForm({
       toast.error("Column name is required");
       return;
     }
-    let sql = `ALTER TABLE ${qi(schema)}.${qi(table)} ADD COLUMN ${qi(name.trim())} ${type}`;
+    const tblRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
+    let sql = `ALTER TABLE ${tblRef} ADD COLUMN ${qi(name.trim())} ${type}`;
     if (!nullable) sql += " NOT NULL";
     if (defaultVal.trim()) sql += ` DEFAULT ${defaultVal.trim()}`;
     onDone(sql, `Column "${name.trim()}" added`);
@@ -698,7 +730,7 @@ function AddColumnForm({
           />
         </FieldGroup>
         <FieldGroup label="Type">
-          <TypeSelect value={type} onChange={setType} />
+          <TypeSelect value={type} onChange={setType} isSqlite={isSqlite} />
         </FieldGroup>
         <FieldGroup label="Nullable">
           <button
@@ -745,11 +777,13 @@ function AddIndexForm({
   table,
   columns,
   onDone,
+  isSqlite,
 }: {
   schema: string;
   table: string;
   columns: ColumnDetail[];
   onDone: (sql: string, msg: string) => void;
+  isSqlite?: boolean;
 }) {
   const [name, setName] = useState(`idx_${table}_`);
   const [selectedCols, setSelectedCols] = useState<string[]>([]);
@@ -777,7 +811,9 @@ function AddIndexForm({
       return;
     }
     const colList = selectedCols.map(qi).join(", ");
-    const sql = `CREATE ${unique ? "UNIQUE " : ""}INDEX ${qi(name.trim())} ON ${qi(schema)}.${qi(table)} USING ${method} (${colList})`;
+    const tblRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
+    const using = isSqlite ? "" : ` USING ${method}`;
+    const sql = `CREATE ${unique ? "UNIQUE " : ""}INDEX ${qi(name.trim())} ON ${tblRef}${using} (${colList})`;
     onDone(sql, `Index "${name.trim()}" created`);
   }
 
@@ -816,19 +852,21 @@ function AddIndexForm({
             ))}
           </div>
         </FieldGroup>
-        <FieldGroup label="Method">
-          <select
-            value={method}
-            onChange={(e) => setMethod(e.target.value)}
-            className="form-input bg-inset"
-          >
-            {INDEX_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </FieldGroup>
+        {!isSqlite && (
+          <FieldGroup label="Method">
+            <select
+              value={method}
+              onChange={(e) => setMethod(e.target.value)}
+              className="form-input bg-inset"
+            >
+              {INDEX_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </FieldGroup>
+        )}
         <FieldGroup label="Unique">
           <button
             onClick={() => setUnique(!unique)}
@@ -865,11 +903,13 @@ function AddConstraintForm({
   table,
   columns,
   onDone,
+  isSqlite,
 }: {
   schema: string;
   table: string;
   columns: ColumnDetail[];
   onDone: (sql: string, msg: string) => void;
+  isSqlite?: boolean;
 }) {
   const [conType, setConType] = useState<"UNIQUE" | "CHECK" | "FOREIGN KEY">(
     "UNIQUE"
@@ -898,7 +938,7 @@ function AddConstraintForm({
       toast.error("Constraint name is required");
       return;
     }
-    const tRef = `${qi(schema)}.${qi(table)}`;
+    const tableRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
     let sql = "";
 
     if (conType === "UNIQUE") {
@@ -906,19 +946,19 @@ function AddConstraintForm({
         toast.error("Select at least one column");
         return;
       }
-      sql = `ALTER TABLE ${tRef} ADD CONSTRAINT ${qi(name.trim())} UNIQUE (${selectedCols.map(qi).join(", ")})`;
+      sql = `ALTER TABLE ${tableRef} ADD CONSTRAINT ${qi(name.trim())} UNIQUE (${selectedCols.map(qi).join(", ")})`;
     } else if (conType === "CHECK") {
       if (!checkExpr.trim()) {
         toast.error("Check expression is required");
         return;
       }
-      sql = `ALTER TABLE ${tRef} ADD CONSTRAINT ${qi(name.trim())} CHECK (${checkExpr.trim()})`;
+      sql = `ALTER TABLE ${tableRef} ADD CONSTRAINT ${qi(name.trim())} CHECK (${checkExpr.trim()})`;
     } else {
       if (selectedCols.length === 0 || !fkTable.trim() || !fkColumns.trim()) {
         toast.error("Columns, referenced table, and referenced columns are required");
         return;
       }
-      sql = `ALTER TABLE ${tRef} ADD CONSTRAINT ${qi(name.trim())} FOREIGN KEY (${selectedCols.map(qi).join(", ")}) REFERENCES ${fkTable.trim()} (${fkColumns.trim()}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`;
+      sql = `ALTER TABLE ${tableRef} ADD CONSTRAINT ${qi(name.trim())} FOREIGN KEY (${selectedCols.map(qi).join(", ")}) REFERENCES ${fkTable.trim()} (${fkColumns.trim()}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`;
     }
 
     onDone(sql, `Constraint "${name.trim()}" added`);
@@ -1072,9 +1112,11 @@ function AddConstraintForm({
 function TypeSelect({
   value,
   onChange,
+  isSqlite,
 }: {
   value: string;
   onChange: (v: string) => void;
+  isSqlite?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
@@ -1088,9 +1130,10 @@ function TypeSelect({
     return () => document.removeEventListener("mousedown", handleClick);
   }, [open]);
 
+  const typeList = isSqlite ? SQLITE_TYPES : PG_TYPES;
   const filtered = filter
-    ? PG_TYPES.filter((t) => t.includes(filter.toLowerCase()))
-    : PG_TYPES;
+    ? typeList.filter((t) => t.toLowerCase().includes(filter.toLowerCase()))
+    : typeList;
 
   return (
     <div ref={ref} className="relative">
