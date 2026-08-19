@@ -139,6 +139,9 @@
   }
   ::-webkit-scrollbar-corner { background: transparent; }
 
+  .scrollbar-none { scrollbar-width: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+
   input, textarea, select, button {
     font-family: inherit;
     font-size: inherit;
@@ -172,6 +175,92 @@
   background: var(--color-accent-selection) !important;
 }
 .cm-editor .cm-line { padding: 0 18px !important; }
+
+/* --- CodeMirror Find/Replace Panel --------------------------------- */
+.cm-editor .cm-panels {
+  background: var(--color-panel) !important;
+  border-bottom: 1px solid var(--color-line-soft) !important;
+}
+.cm-editor .cm-panels-top {
+  border-bottom: 1px solid var(--color-line-soft) !important;
+}
+.cm-editor .cm-search {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 6px 12px !important;
+  font-family: var(--font-mono) !important;
+  font-size: 12px !important;
+  background: var(--color-panel) !important;
+  color: var(--color-text) !important;
+}
+.cm-editor .cm-search label {
+  display: flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  font-size: 10px !important;
+  color: var(--color-text-3) !important;
+  letter-spacing: 0.04em !important;
+}
+.cm-editor .cm-search label input[type="checkbox"] {
+  accent-color: var(--color-accent) !important;
+}
+.cm-editor .cm-search input[type="text"],
+.cm-editor .cm-search input.cm-textfield {
+  background: var(--color-inset) !important;
+  border: 1px solid var(--color-line-soft) !important;
+  border-radius: 4px !important;
+  padding: 3px 8px !important;
+  font-family: var(--font-mono) !important;
+  font-size: 12px !important;
+  color: var(--color-text) !important;
+  outline: none !important;
+  min-width: 160px !important;
+}
+.cm-editor .cm-search input[type="text"]:focus,
+.cm-editor .cm-search input.cm-textfield:focus {
+  border-color: var(--color-accent) !important;
+}
+.cm-editor .cm-search input[type="text"]::placeholder,
+.cm-editor .cm-search input.cm-textfield::placeholder {
+  color: var(--color-text-4) !important;
+}
+.cm-editor .cm-search button {
+  background: var(--color-panel-2) !important;
+  border: 1px solid var(--color-line-soft) !important;
+  border-radius: 4px !important;
+  padding: 3px 10px !important;
+  font-family: var(--font-mono) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  color: var(--color-text-3) !important;
+  cursor: pointer !important;
+  transition: all 120ms ease !important;
+  text-transform: lowercase !important;
+}
+.cm-editor .cm-search button:hover {
+  background: var(--color-hover) !important;
+  border-color: var(--color-line-strong) !important;
+  color: var(--color-text) !important;
+}
+.cm-editor .cm-search button[name="close"] {
+  background: transparent !important;
+  border: none !important;
+  padding: 2px 6px !important;
+  font-size: 14px !important;
+  color: var(--color-text-4) !important;
+  line-height: 1 !important;
+}
+.cm-editor .cm-search button[name="close"]:hover {
+  color: var(--color-text) !important;
+  background: var(--color-hover) !important;
+  border-radius: 4px !important;
+}
+.cm-editor .cm-search br {
+  display: none !important;
+}
+
 .cm-editor .cm-tooltip,
 .cm-editor .cm-tooltip-autocomplete {
   background: var(--color-panel-2) !important;

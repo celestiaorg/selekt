@@ -24,7 +24,7 @@ import {
 import type { ColumnDetail, IndexInfo, ConstraintInfo } from "@/lib/types";
 import { toast } from "sonner";
 
-type StructureTab = "columns" | "indexes" | "constraints";
+type StructureTab = "columns" | "indexes" | "constraints" | "stats";
 
 const PG_TYPES = [
   "integer",
@@ -103,6 +103,7 @@ export function TableStructure({
   const setCompletionSchema = useStore((s) => s.setCompletionSchema);
   const setSchemaContext = useStore((s) => s.setSchemaContext);
   const selectedSchema = useStore((s) => s.selectedSchema);
+  const setStructureViewContext = useStore((s) => s.setStructureViewContext);
 
   const tRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
 
@@ -143,6 +144,24 @@ export function TableStructure({
   useEffect(() => {
     reload();
   }, [reload]);
+
+  useEffect(() => {
+    let ctx = `Viewing ${tab} tab for table ${schema}.${table}.\n`;
+    if (tab === "columns") {
+      ctx += `Columns (${cols.length}):\n`;
+      ctx += cols.map((c) => `  ${c.name} ${c.type_name}${c.nullable ? "" : " NOT NULL"}${c.is_primary_key ? " PK" : ""}${c.default_value ? ` DEFAULT ${c.default_value}` : ""}`).join("\n");
+    } else if (tab === "indexes") {
+      ctx += `Indexes (${idxs.length}):\n`;
+      ctx += idxs.map((i) => `  ${i.name} (${i.columns})${i.is_unique ? " UNIQUE" : ""} [${i.index_type}]`).join("\n");
+    } else if (tab === "constraints") {
+      ctx += `Constraints (${cons.length}):\n`;
+      ctx += cons.map((c) => `  ${c.name} ${c.constraint_type} (${c.columns})${c.foreign_table ? ` -> ${c.foreign_table}(${c.foreign_columns})` : ""}`).join("\n");
+    } else if (tab === "stats") {
+      ctx += "Viewing table statistics (size, row counts, vacuum status, index usage).";
+    }
+    setStructureViewContext(ctx);
+    return () => setStructureViewContext(null);
+  }, [tab, cols, idxs, cons, schema, table, setStructureViewContext]);
 
   const refreshSidebar = useCallback(async () => {
     if (!connId) return;
@@ -311,6 +330,13 @@ export function TableStructure({
           active={tab === "constraints"}
           onClick={() => setTab("constraints")}
         />
+        {!isSqlite && (
+          <TabBtn
+            label="Stats"
+            active={tab === "stats"}
+            onClick={() => setTab("stats")}
+          />
+        )}
 
         <div className="ml-auto flex items-center gap-2">
           <button
@@ -668,6 +694,157 @@ export function TableStructure({
             )}
           </>
         )}
+
+        {/* ----- STATS TAB ----- */}
+        {tab === "stats" && !isSqlite && (
+          <TableStats schema={schema} table={table} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================
+   TABLE STATS
+   ============================================================ */
+
+function TableStats({ schema, table }: { schema: string; table: string }) {
+  const connId = useStore((s) => s.activeConnectionId);
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState<Record<string, string | null>>({});
+  const [indexStats, setIndexStats] = useState<{ name: string; size: string; scans: string; reads: string; fetches: string }[]>([]);
+
+  useEffect(() => {
+    if (!connId) return;
+    setLoading(true);
+
+    Promise.all([
+      executeQuery(connId,
+        `SELECT
+          pg_size_pretty(pg_total_relation_size(c.oid)) AS total_size,
+          pg_size_pretty(pg_table_size(c.oid)) AS table_size,
+          pg_size_pretty(pg_indexes_size(c.oid)) AS indexes_size,
+          s.n_live_tup::text AS live_rows,
+          s.n_dead_tup::text AS dead_rows,
+          CASE WHEN s.n_live_tup + s.n_dead_tup > 0
+            THEN round(100.0 * s.n_dead_tup / (s.n_live_tup + s.n_dead_tup), 1)::text || '%'
+            ELSE '0%'
+          END AS dead_ratio,
+          s.seq_scan::text AS seq_scans,
+          s.idx_scan::text AS index_scans,
+          s.n_tup_ins::text AS inserts,
+          s.n_tup_upd::text AS updates,
+          s.n_tup_del::text AS deletes,
+          COALESCE(to_char(s.last_vacuum, 'YYYY-MM-DD HH24:MI'), 'never') AS last_vacuum,
+          COALESCE(to_char(s.last_autovacuum, 'YYYY-MM-DD HH24:MI'), 'never') AS last_autovacuum,
+          COALESCE(to_char(s.last_analyze, 'YYYY-MM-DD HH24:MI'), 'never') AS last_analyze,
+          COALESCE(to_char(s.last_autoanalyze, 'YYYY-MM-DD HH24:MI'), 'never') AS last_autoanalyze
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_stat_user_tables s ON s.schemaname = n.nspname AND s.relname = c.relname
+        WHERE n.nspname = '${schema}' AND c.relname = '${table}'`
+      ),
+      executeQuery(connId,
+        `SELECT
+          i.indexrelname AS name,
+          pg_size_pretty(pg_relation_size(i.indexrelid)) AS size,
+          i.idx_scan::text AS scans,
+          i.idx_tup_read::text AS reads,
+          i.idx_tup_fetch::text AS fetches
+        FROM pg_stat_user_indexes i
+        WHERE i.schemaname = '${schema}' AND i.relname = '${table}'
+        ORDER BY i.idx_scan DESC`
+      ),
+    ]).then(([statsRes, idxRes]) => {
+      if (statsRes.rows.length > 0) {
+        const r = statsRes.rows[0];
+        setStats({
+          totalSize: r[0], tableSize: r[1], indexesSize: r[2],
+          liveRows: r[3], deadRows: r[4], deadRatio: r[5],
+          seqScans: r[6], indexScans: r[7],
+          inserts: r[8], updates: r[9], deletes: r[10],
+          lastVacuum: r[11], lastAutovacuum: r[12],
+          lastAnalyze: r[13], lastAutoanalyze: r[14],
+        });
+      }
+      setIndexStats(
+        idxRes.rows.map((r) => ({
+          name: r[0] ?? "", size: r[1] ?? "0", scans: r[2] ?? "0",
+          reads: r[3] ?? "0", fetches: r[4] ?? "0",
+        }))
+      );
+    }).catch(() => {}).finally(() => setLoading(false));
+  }, [connId, schema, table]);
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-12">
+        <CircleNotch size={16} className="animate-spin text-accent" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="selectable">
+      <div className="grid grid-cols-3 gap-px bg-line-soft">
+        <StatCard label="Total Size" value={stats.totalSize} />
+        <StatCard label="Table Size" value={stats.tableSize} />
+        <StatCard label="Indexes Size" value={stats.indexesSize} />
+        <StatCard label="Live Rows" value={Number(stats.liveRows ?? 0).toLocaleString()} />
+        <StatCard label="Dead Rows" value={Number(stats.deadRows ?? 0).toLocaleString()} accent={stats.deadRatio !== "0%" ? "bad" : undefined} />
+        <StatCard label="Dead Ratio" value={stats.deadRatio} accent={stats.deadRatio !== "0%" && stats.deadRatio !== "0.0%" ? "bad" : undefined} />
+        <StatCard label="Seq Scans" value={Number(stats.seqScans ?? 0).toLocaleString()} />
+        <StatCard label="Index Scans" value={Number(stats.indexScans ?? 0).toLocaleString()} />
+        <StatCard label="Inserts" value={Number(stats.inserts ?? 0).toLocaleString()} />
+        <StatCard label="Updates" value={Number(stats.updates ?? 0).toLocaleString()} />
+        <StatCard label="Deletes" value={Number(stats.deletes ?? 0).toLocaleString()} />
+        <StatCard label="Last Vacuum" value={stats.lastVacuum} small />
+        <StatCard label="Last Autovacuum" value={stats.lastAutovacuum} small />
+        <StatCard label="Last Analyze" value={stats.lastAnalyze} small />
+        <StatCard label="Last Autoanalyze" value={stats.lastAutoanalyze} small />
+      </div>
+
+      {indexStats.length > 0 && (
+        <>
+          <div className="px-4 py-2 border-t border-line-soft">
+            <span className="label-eyebrow text-accent/80">Index Usage</span>
+          </div>
+          <table className="w-full border-collapse">
+            <thead className="sticky top-0 z-10">
+              <tr>
+                <Th>Name</Th>
+                <Th>Size</Th>
+                <Th>Scans</Th>
+                <Th>Rows Read</Th>
+                <Th last>Rows Fetched</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {indexStats.map((idx) => (
+                <tr key={idx.name} className="border-b border-line-soft hover:bg-hover transition-colors">
+                  <Td mono>{idx.name}</Td>
+                  <Td>{idx.size}</Td>
+                  <Td mono>{Number(idx.scans).toLocaleString()}</Td>
+                  <Td mono>{Number(idx.reads).toLocaleString()}</Td>
+                  <Td last mono>{Number(idx.fetches).toLocaleString()}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
+  );
+}
+
+function StatCard({ label, value, accent, small }: { label: string; value: string | null | undefined; accent?: "bad" | "warn"; small?: boolean }) {
+  return (
+    <div className="bg-panel px-4 py-3">
+      <div className="text-[9px] tracking-wider uppercase text-text-4 font-semibold mb-1">{label}</div>
+      <div className={`font-mono tabular ${small ? "text-[11px]" : "text-[14px] font-semibold"} ${
+        accent === "bad" ? "text-bad" : accent === "warn" ? "text-warning" : "text-text"
+      }`}>
+        {value ?? "-"}
       </div>
     </div>
   );
@@ -1223,7 +1400,7 @@ function TabBtn({
   onClick,
 }: {
   label: string;
-  count: number;
+  count?: number;
   active: boolean;
   onClick: () => void;
 }) {
@@ -1238,6 +1415,7 @@ function TabBtn({
         <span className="absolute bottom-0 left-3 right-3 h-[2px] bg-accent" />
       )}
       <span>{label}</span>
+      {count !== undefined && (
       <span
         className={`tabular text-[10px] ${
           active ? "text-accent" : "text-text-4"
@@ -1245,6 +1423,7 @@ function TabBtn({
       >
         {count}
       </span>
+      )}
     </button>
   );
 }
@@ -1294,17 +1473,19 @@ function Td({
   className,
   align,
   last,
+  mono,
 }: {
   children: React.ReactNode;
   className?: string;
   align?: "right" | "left";
   last?: boolean;
+  mono?: boolean;
 }) {
   return (
     <td
       className={`px-6 h-8 ${last ? "" : "border-r border-line-soft"} ${
         align === "right" ? "text-right" : "text-left"
-      } ${className || ""}`}
+      } ${mono ? "font-mono" : ""} ${className || ""}`}
     >
       {children}
     </td>

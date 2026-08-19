@@ -489,6 +489,31 @@ pub fn get_completion_schema(conn: &SqliteConn, _schema: &str) -> Result<std::co
     })
 }
 
+pub fn get_table_listing(conn: &SqliteConn, _schema: &str) -> Result<String, String> {
+    with_conn(conn, |c| {
+        let mut stmt = c.prepare(
+            "SELECT name, type FROM sqlite_master \
+             WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' \
+             ORDER BY name"
+        )?;
+        let entries: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        let mut listing = String::new();
+        for (name, kind) in &entries {
+            let kind_str = if kind == "view" { " [view]" } else { "" };
+            let row_count: i64 = if kind != "view" {
+                c.query_row(&format!("SELECT COUNT(*) FROM {}", qi(name)), [], |r| r.get(0))
+                    .unwrap_or(0)
+            } else { 0 };
+            listing.push_str(&format!("{}{} (~{} rows)\n", name, kind_str, row_count));
+        }
+        Ok(listing)
+    })
+}
+
 pub fn get_schema_context(conn: &SqliteConn) -> Result<String, String> {
     with_conn(conn, |c| {
         let mut stmt = c.prepare(

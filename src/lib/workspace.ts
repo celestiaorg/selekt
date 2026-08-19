@@ -1,6 +1,5 @@
 import type { Tab } from "./types";
-
-const STORAGE_KEY = "selekt_workspace";
+import { saveWorkspaceState, getWorkspaceState } from "./commands";
 
 export interface WorkspaceState {
   tabs: Tab[];
@@ -8,23 +7,16 @@ export interface WorkspaceState {
   queryText: string;
   selectedSchema: string;
   aiPanelOpen: boolean;
-}
-
-function storageKey(connectionId: string) {
-  return `${STORAGE_KEY}_${connectionId}`;
+  sidebarsSwapped?: boolean;
 }
 
 export function saveWorkspace(connectionId: string, state: WorkspaceState) {
-  try {
-    localStorage.setItem(storageKey(connectionId), JSON.stringify(state));
-  } catch {
-    /* quota exceeded or unavailable */
-  }
+  saveWorkspaceState(connectionId, JSON.stringify(state)).catch(() => {});
 }
 
-export function loadWorkspace(connectionId: string): WorkspaceState | null {
+export async function loadWorkspace(connectionId: string): Promise<WorkspaceState | null> {
   try {
-    const raw = localStorage.getItem(storageKey(connectionId));
+    const raw = await getWorkspaceState(connectionId);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed.tabs)) return null;

@@ -10,9 +10,10 @@ import {
   Eye,
   EyeSlash,
   FolderOpen,
+  ShieldCheck,
 } from "@phosphor-icons/react";
 import { testConnection } from "@/lib/commands";
-import type { ConnectionConfig } from "@/lib/types";
+import type { ConnectionConfig, SshConfig } from "@/lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { themes, getTheme, DEFAULT_THEME } from "@/lib/themes";
@@ -48,6 +49,15 @@ export function ConnectionForm({
     pickInitialColor(initial?.color)
   );
   const [showPassword, setShowPassword] = useState(false);
+
+  // SSH tunnel state
+  const [sshEnabled, setSshEnabled] = useState(initial?.ssh_config?.enabled ?? false);
+  const [sshHost, setSshHost] = useState(initial?.ssh_config?.host ?? "");
+  const [sshPort, setSshPort] = useState(initial?.ssh_config?.port?.toString() ?? "22");
+  const [sshUser, setSshUser] = useState(initial?.ssh_config?.user ?? "");
+  const [sshAuthMethod, setSshAuthMethod] = useState(initial?.ssh_config?.auth_method ?? "key");
+  const [sshPassword, setSshPassword] = useState(initial?.ssh_config?.password ?? "");
+  const [sshKeyPath, setSshKeyPath] = useState(initial?.ssh_config?.key_path ?? "");
 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
@@ -150,6 +160,15 @@ export function ConnectionForm({
       const p = parseInt(port) || 5432;
       const db = database.trim() || "postgres";
       const u = user.trim() || "postgres";
+      const sshConfig: SshConfig | undefined = sshEnabled ? {
+        enabled: true,
+        host: sshHost.trim(),
+        port: parseInt(sshPort) || 22,
+        user: sshUser.trim(),
+        auth_method: sshAuthMethod,
+        password: sshAuthMethod === "password" ? sshPassword : undefined,
+        key_path: sshAuthMethod === "key" ? sshKeyPath : undefined,
+      } : undefined;
       return {
         id: configIdRef.current,
         name: name.trim() || `${db}@${h}`,
@@ -161,9 +180,10 @@ export function ConnectionForm({
         ssl_mode: sslMode,
         color,
         db_type: "postgres",
+        ssh_config: sshConfig,
       };
     },
-    [name, host, port, database, user, password, sslMode, color, dbType, filePath]
+    [name, host, port, database, user, password, sslMode, color, dbType, filePath, sshEnabled, sshHost, sshPort, sshUser, sshAuthMethod, sshPassword, sshKeyPath]
   );
 
   async function handleTest() {
@@ -461,6 +481,104 @@ export function ConnectionForm({
                     ))}
                   </div>
                 </FormField>
+
+                {/* SSH Tunnel */}
+                <div className="border border-line-soft rounded-md overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setSshEnabled(!sshEnabled)}
+                    className={`w-full flex items-center gap-3 px-4 h-10 text-left transition-colors ${
+                      sshEnabled ? "bg-accent-soft" : "bg-panel hover:bg-hover"
+                    }`}
+                  >
+                    <ShieldCheck size={14} weight="duotone" className={sshEnabled ? "text-accent" : "text-text-3"} />
+                    <span className={`text-[11px] tracking-wider uppercase font-semibold ${sshEnabled ? "text-accent" : "text-text-3"}`}>
+                      SSH Tunnel
+                    </span>
+                    <span className={`ml-auto text-[9px] tracking-wider uppercase font-semibold px-2 py-0.5 rounded ${
+                      sshEnabled ? "bg-accent/20 text-accent" : "bg-panel-2 text-text-4"
+                    }`}>
+                      {sshEnabled ? "ON" : "OFF"}
+                    </span>
+                  </button>
+                  {sshEnabled && (
+                    <div className="px-4 py-3 space-y-3 border-t border-line-soft">
+                      <div className="grid grid-cols-4 gap-3">
+                        <div className="col-span-3">
+                          <FormField label="SSH Host" required>
+                            <input
+                              value={sshHost}
+                              onChange={(e) => setSshHost(e.target.value)}
+                              placeholder="bastion.example.com"
+                              className={inputCls(null)}
+                            />
+                          </FormField>
+                        </div>
+                        <div>
+                          <FormField label="Port">
+                            <input
+                              value={sshPort}
+                              onChange={(e) => setSshPort(e.target.value.replace(/\D/g, ""))}
+                              placeholder="22"
+                              className={inputCls(null)}
+                              inputMode="numeric"
+                            />
+                          </FormField>
+                        </div>
+                      </div>
+                      <FormField label="SSH User" required>
+                        <input
+                          value={sshUser}
+                          onChange={(e) => setSshUser(e.target.value)}
+                          placeholder="ubuntu"
+                          className={inputCls(null)}
+                        />
+                      </FormField>
+                      <FormField label="Authentication">
+                        <div className="grid grid-cols-2 gap-1.5 mb-2">
+                          <button
+                            type="button"
+                            onClick={() => setSshAuthMethod("key")}
+                            className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                              sshAuthMethod === "key"
+                                ? "bg-accent-soft text-accent border-accent/30"
+                                : "bg-inset text-text-3 border-line-soft hover:border-line-strong"
+                            }`}
+                          >
+                            Private Key
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSshAuthMethod("password")}
+                            className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                              sshAuthMethod === "password"
+                                ? "bg-accent-soft text-accent border-accent/30"
+                                : "bg-inset text-text-3 border-line-soft hover:border-line-strong"
+                            }`}
+                          >
+                            Password
+                          </button>
+                        </div>
+                        {sshAuthMethod === "key" ? (
+                          <input
+                            value={sshKeyPath}
+                            onChange={(e) => setSshKeyPath(e.target.value)}
+                            placeholder="~/.ssh/id_rsa (leave empty for SSH agent)"
+                            className={inputCls(null)}
+                          />
+                        ) : (
+                          <input
+                            type="password"
+                            value={sshPassword}
+                            onChange={(e) => setSshPassword(e.target.value)}
+                            placeholder="SSH password"
+                            className={inputCls(null)}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+                  )}
+                </div>
               </>
             )}
 

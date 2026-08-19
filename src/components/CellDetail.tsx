@@ -1,5 +1,5 @@
-import { useEffect, useMemo, type ReactNode } from "react";
-import { X, Copy, ArrowsOutSimple } from "@phosphor-icons/react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { X, Copy, ArrowsOutSimple, TreeView, Code, CaretDown } from "@phosphor-icons/react";
 import { toast } from "sonner";
 
 interface CellDetailProps {
@@ -94,12 +94,145 @@ function highlightJson(text: string): ReactNode[] {
   return nodes;
 }
 
+function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: string; value: unknown; defaultExpanded?: boolean }) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  if (val === null) {
+    return (
+      <div className="flex items-center gap-1 h-6 pl-1 selectable">
+        {label && <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+        <span className="text-[11px] font-mono italic" style={{ color: "var(--color-syntax-null)" }}>null</span>
+      </div>
+    );
+  }
+
+  if (typeof val === "boolean") {
+    return (
+      <div className="flex items-center gap-1 h-6 pl-1 selectable">
+        {label && <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+        <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-bool)" }}>{String(val)}</span>
+      </div>
+    );
+  }
+
+  if (typeof val === "number") {
+    return (
+      <div className="flex items-center gap-1 h-6 pl-1 selectable">
+        {label && <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+        <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-number)" }}>{val}</span>
+      </div>
+    );
+  }
+
+  if (typeof val === "string") {
+    return (
+      <div className="flex items-start gap-1 min-h-6 py-1 pl-1 selectable">
+        {label && <span className="text-[11px] font-mono shrink-0" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+        <span className="text-[11px] font-mono break-all whitespace-pre-wrap" style={{ color: "var(--color-syntax-string)" }}>
+          &quot;{val}&quot;
+        </span>
+      </div>
+    );
+  }
+
+  if (Array.isArray(val)) {
+    const isEmpty = val.length === 0;
+    return (
+      <div className="selectable">
+        <div
+          className="flex items-center gap-1 h-6 pl-1 cursor-pointer hover:bg-hover rounded"
+          onClick={() => !isEmpty && setExpanded(!expanded)}
+        >
+          {!isEmpty && (
+            <CaretDown size={9} weight="bold" className={`text-text-3 transition-transform shrink-0 ${expanded ? "" : "-rotate-90"}`} />
+          )}
+          {label && <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+          <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-bracket)" }}>
+            [{isEmpty ? "]" : ""}
+          </span>
+          {!isEmpty && !expanded && (
+            <span className="text-[10px] text-text-4">{val.length} items</span>
+          )}
+          {!isEmpty && !expanded && (
+            <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-bracket)" }}>]</span>
+          )}
+        </div>
+        {expanded && !isEmpty && (
+          <>
+            <div className="pl-4 border-l border-line-soft ml-2">
+              {val.map((item, i) => (
+                <JsonTreeNode key={i} label={String(i)} value={item} defaultExpanded={val.length < 10} />
+              ))}
+            </div>
+            <div className="h-6 flex items-center pl-1">
+              <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-bracket)" }}>]</span>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (typeof val === "object") {
+    const entries = Object.entries(val as Record<string, unknown>);
+    const isEmpty = entries.length === 0;
+    return (
+      <div className="selectable">
+        <div
+          className="flex items-center gap-1 h-6 pl-1 cursor-pointer hover:bg-hover rounded"
+          onClick={() => !isEmpty && setExpanded(!expanded)}
+        >
+          {!isEmpty && (
+            <CaretDown size={9} weight="bold" className={`text-text-3 transition-transform shrink-0 ${expanded ? "" : "-rotate-90"}`} />
+          )}
+          {label && <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+          <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-bracket)" }}>
+            {"{"}{isEmpty ? "}" : ""}
+          </span>
+          {!isEmpty && !expanded && (
+            <span className="text-[10px] text-text-4">{entries.length} keys</span>
+          )}
+          {!isEmpty && !expanded && (
+            <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-bracket)" }}>{"}"}</span>
+          )}
+        </div>
+        {expanded && !isEmpty && (
+          <>
+            <div className="pl-4 border-l border-line-soft ml-2">
+              {entries.map(([k, v]) => (
+                <JsonTreeNode key={k} label={k} value={v} defaultExpanded={entries.length < 8} />
+              ))}
+            </div>
+            <div className="h-6 flex items-center pl-1">
+              <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-bracket)" }}>{"}"}</span>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-1 h-6 pl-1 selectable">
+      {label && <span className="text-[11px] font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+      <span className="text-[11px] font-mono text-text">{String(val)}</span>
+    </div>
+  );
+}
+
 export function CellDetail({ value, column, typeName, onClose }: CellDetailProps) {
   const isNull = value === null;
   const display = useMemo(() => {
     if (isNull) return { formatted: "NULL", isJson: false };
     return tryFormatJson(value);
   }, [value, isNull]);
+
+  const [viewMode, setViewMode] = useState<"raw" | "tree">(display.isJson ? "tree" : "raw");
+
+  const parsedJson = useMemo(() => {
+    if (!display.isJson || isNull) return null;
+    try { return JSON.parse(value); } catch { return null; }
+  }, [value, display.isJson, isNull]);
 
   const lines = display.formatted.split("\n");
 
@@ -147,6 +280,28 @@ export function CellDetail({ value, column, typeName, onClose }: CellDetailProps
         )}
 
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
+          {display.isJson && (
+            <div className="flex items-center border border-line-soft rounded overflow-hidden mr-2">
+              <button
+                onClick={() => setViewMode("tree")}
+                className={`flex items-center gap-1 h-5 px-2 text-[9px] tracking-wider uppercase font-semibold transition-colors ${
+                  viewMode === "tree" ? "bg-accent-soft text-accent" : "text-text-4 hover:text-text"
+                }`}
+                title="Tree view"
+              >
+                <TreeView size={10} /> Tree
+              </button>
+              <button
+                onClick={() => setViewMode("raw")}
+                className={`flex items-center gap-1 h-5 px-2 text-[9px] tracking-wider uppercase font-semibold transition-colors ${
+                  viewMode === "raw" ? "bg-accent-soft text-accent" : "text-text-4 hover:text-text"
+                }`}
+                title="Raw view"
+              >
+                <Code size={10} /> Raw
+              </button>
+            </div>
+          )}
           <span className="text-[10px] text-text-4 tabular tracking-wider mr-2">
             {lines.length === 1 ? `${value?.length ?? 4} chars` : `${lines.length} lines`}
           </span>
@@ -168,31 +323,37 @@ export function CellDetail({ value, column, typeName, onClose }: CellDetailProps
 
       {/* Content */}
       <div className="flex-1 overflow-auto min-h-0">
-        <div
-          className="grid min-h-full"
-          style={{
-            gridTemplateColumns: "auto 1fr",
-            gridTemplateRows: `repeat(${lines.length}, auto) 1fr`,
-          }}
-        >
-          {lines.map((line, i) => (
-            <div key={i} className="contents">
-              <div className="sticky left-0 bg-inset border-r border-line-soft select-none z-[1] px-3 text-right font-mono text-[11px] text-text-4 tabular leading-[1.7] whitespace-nowrap">
-                {i + 1}
+        {viewMode === "tree" && parsedJson !== null ? (
+          <div className="p-3">
+            <JsonTreeNode value={parsedJson} defaultExpanded={true} />
+          </div>
+        ) : (
+          <div
+            className="grid min-h-full"
+            style={{
+              gridTemplateColumns: "auto 1fr",
+              gridTemplateRows: `repeat(${lines.length}, auto) 1fr`,
+            }}
+          >
+            {lines.map((line, i) => (
+              <div key={i} className="contents">
+                <div className="sticky left-0 bg-inset border-r border-line-soft select-none z-[1] px-3 text-right font-mono text-[11px] text-text-4 tabular leading-[1.7] whitespace-nowrap">
+                  {i + 1}
+                </div>
+                <div
+                  className={`selectable px-4 font-mono text-[12px] leading-[1.7] whitespace-pre-wrap break-all ${
+                    isNull ? "text-text-4 italic" : "text-text"
+                  }`}
+                >
+                  {highlightedLines ? highlightedLines[i] : line}
+                  {line === "" && "\u00a0"}
+                </div>
               </div>
-              <div
-                className={`selectable px-4 font-mono text-[12px] leading-[1.7] whitespace-pre-wrap break-all ${
-                  isNull ? "text-text-4 italic" : "text-text"
-                }`}
-              >
-                {highlightedLines ? highlightedLines[i] : line}
-                {line === "" && "\u00a0"}
-              </div>
-            </div>
-          ))}
-          <div className="sticky left-0 bg-inset border-r border-line-soft" />
-          <div />
-        </div>
+            ))}
+            <div className="sticky left-0 bg-inset border-r border-line-soft" />
+            <div />
+          </div>
+        )}
       </div>
     </div>
   );

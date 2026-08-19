@@ -2,7 +2,6 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  ArrowLineDown,
   Copy,
   Sparkle,
   CircleNotch,
@@ -13,28 +12,69 @@ import {
   CaretDown,
   CaretRight,
   Play,
-  Warning,
   ArrowsOut,
   ChartBar,
+  Paperclip,
+  FileText,
 } from "@phosphor-icons/react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { open } from "@tauri-apps/plugin-dialog";
 import { AiChart } from "./AiChart";
 import { useStore } from "@/lib/store";
 import {
   aiAssistStream,
   executeQuery,
   aiTabName,
+  readAttachment,
   type AiStreamEvent,
+  type AttachmentFile,
   chatGetActiveSession,
   chatCreateSession,
   chatGetMessages,
-  chatSaveMessage,
-  chatUpdateMessage,
   chatArchiveSession,
 } from "@/lib/commands";
-import type { AiMessage, ChatMessageRow } from "@/lib/types";
+import type { AiMessage, LlmContentBlock, LlmMessageWithContents } from "@/lib/types";
 import { AiIcon } from "@/lib/icons";
 import { highlightSql } from "@/lib/sql-highlight";
 import { toast } from "sonner";
+
+const MODEL_LABELS: Record<string, string> = {
+  "claude-fable-5": "FABLE 5",
+  "claude-opus-5": "OPUS 5",
+  "claude-sonnet-5": "SONNET 5",
+  "claude-haiku-4-5": "HAIKU 4.5",
+  "claude-opus-4-8": "OPUS 4.8",
+  "claude-opus-4-7": "OPUS 4.7",
+  "claude-opus-4-7[1m]": "OPUS 4.7 (1M)",
+  "claude-opus-4-6": "OPUS 4.6",
+  "claude-opus-4-6[1m]": "OPUS 4.6 (1M)",
+  "claude-sonnet-4-6": "SONNET 4.6",
+  "claude-sonnet-4-6[1m]": "SONNET 4.6 (1M)",
+};
+
+function formatModelName(model: string): string {
+  return MODEL_LABELS[model] ?? model.toUpperCase();
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * Build the model-facing context block for attached files. The full file
+ * contents are sent to the model even though the chat bubble only shows chips.
+ */
+function buildAttachmentContext(attachments: AttachmentFile[]): string {
+  if (attachments.length === 0) return "";
+  return attachments
+    .map((a) => {
+      const note = a.truncated ? " (truncated)" : "";
+      return `\n\n[Attached file: ${a.name} (${formatBytes(a.bytes)})${note}]\n\`\`\`\n${a.content}\n\`\`\``;
+    })
+    .join("");
+}
 
 let _typewriteRaf = 0;
 
@@ -146,11 +186,11 @@ function handleUiAction(action: string, params: Record<string, unknown>) {
             st.setQueryLoading(false);
             const tabId = st.activeTabId;
             const aiSettings = st.aiSettings;
-            if (tabId && sql.trim().length >= 15 && (aiSettings.apiKey || aiSettings.provider === "ollama")) {
+            if (tabId && sql.trim().length >= 15 && (aiSettings.apiKey || aiSettings.provider === "ollama" || aiSettings.provider === "claude-cli")) {
               aiTabName({
                 sql: sql.trim(),
                 provider: aiSettings.provider,
-                api_key: aiSettings.apiKey,
+                api_key: aiSettings.apiKey || "",
                 base_url: aiSettings.baseUrl || undefined,
               })
                 .then((name) => {
@@ -257,31 +297,28 @@ function handleUiAction(action: string, params: Record<string, unknown>) {
   }
 }
 
-function rowToAiMsg(row: ChatMessageRow): AiMessage {
+function dbMsgToAiMsg(row: LlmMessageWithContents): AiMessage {
+  const blocks: LlmContentBlock[] = row.contents.map((c) => {
+    const parsed = JSON.parse(c.content || "{}");
+    switch (c.content_type) {
+      case "text": return { type: "text" as const, text: parsed.text ?? "" };
+      case "thinking": return { type: "thinking" as const, thinking: parsed.thinking ?? "", signature: parsed.signature };
+      case "tool_use": return { type: "tool_use" as const, id: parsed.id ?? "", name: parsed.name ?? "", input: typeof parsed.input === "string" ? parsed.input : JSON.stringify(parsed.input ?? {}) };
+      case "tool_result": return { type: "tool_result" as const, toolUseId: parsed.toolUseId ?? "", content: parsed.content ?? "", isError: parsed.isError };
+      default: return { type: "text" as const, text: "" };
+    }
+  }).filter((b) => {
+    if (b.type === "text") return b.text.length > 0;
+    return true;
+  });
   return {
-    id: row.id,
+    id: row.uid,
     role: row.role as "user" | "assistant",
-    content: row.content,
-    sql: row.sql,
-    toolCalls: row.tool_calls ? JSON.parse(row.tool_calls) : undefined,
-    toolResults: row.tool_results ? JSON.parse(row.tool_results) : undefined,
-    charts: row.chart_data ? (() => { const p = JSON.parse(row.chart_data); return Array.isArray(p) ? p : [p]; })() : undefined,
+    blocks,
+    modelId: row.model_id || undefined,
+    inputTokens: row.input_tokens || undefined,
+    outputTokens: row.output_tokens || undefined,
     timestamp: new Date(row.created_at).getTime(),
-  };
-}
-
-function aiMsgToRow(msg: AiMessage, sessionId: string, sortOrder: number): ChatMessageRow {
-  return {
-    id: msg.id,
-    session_id: sessionId,
-    role: msg.role,
-    content: msg.content,
-    sql: msg.sql ?? null,
-    tool_calls: msg.toolCalls?.length ? JSON.stringify(msg.toolCalls) : null,
-    tool_results: msg.toolResults?.length ? JSON.stringify(msg.toolResults) : null,
-    chart_data: msg.charts?.length ? JSON.stringify(msg.charts) : null,
-    created_at: new Date(msg.timestamp).toISOString(),
-    sort_order: sortOrder,
   };
 }
 
@@ -315,8 +352,84 @@ export function AiPanel() {
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [activeUserIdx, setActiveUserIdx] = useState(-1);
+  const pinnedRef = useRef(true);
+  const [showJumpBtn, setShowJumpBtn] = useState(false);
+  const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
+  const attachmentsRef = useRef<AttachmentFile[]>([]);
+  attachmentsRef.current = attachments;
+  const [dragActive, setDragActive] = useState(false);
   const userMessages = messages.filter((m) => m.role === "user");
+
+  const addAttachments = useCallback(async (paths: string[]) => {
+    for (const path of paths) {
+      if (attachmentsRef.current.some((a) => a.path === path)) continue;
+      try {
+        const file = await readAttachment(path);
+        setAttachments((prev) =>
+          prev.some((a) => a.path === file.path) ? prev : [...prev, file],
+        );
+        if (file.truncated) {
+          toast(`${file.name} was truncated to fit the context window`);
+        }
+      } catch (e) {
+        const name = path.split(/[\\/]/).pop() || path;
+        toast.error(`${name}: ${e}`);
+      }
+    }
+  }, []);
+
+  const removeAttachment = useCallback((path: string) => {
+    setAttachments((prev) => prev.filter((a) => a.path !== path));
+  }, []);
+
+  const handleBrowseFiles = useCallback(async () => {
+    const selected = await open({ multiple: true, title: "Attach files" });
+    if (!selected) return;
+    const paths = Array.isArray(selected) ? selected : [selected];
+    addAttachments(paths.filter((p): p is string => typeof p === "string"));
+  }, [addAttachments]);
+
+  // Native (Tauri) file drag-and-drop. The OS drop is captured by the webview,
+  // so we listen to Tauri's drag-drop events and only react when the cursor is
+  // over this panel's bounds.
+  useEffect(() => {
+    const isInsidePanel = (pos?: { x: number; y: number }) => {
+      const el = rootRef.current;
+      if (!el || !pos) return false;
+      const r = el.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const x = pos.x / dpr;
+      const y = pos.y / dpr;
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    };
+
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    (async () => {
+      const un = await getCurrentWebview().onDragDropEvent((event) => {
+        const payload = event.payload;
+        if (payload.type === "enter" || payload.type === "over") {
+          setDragActive(isInsidePanel(payload.position));
+        } else if (payload.type === "leave") {
+          setDragActive(false);
+        } else if (payload.type === "drop") {
+          const inside = isInsidePanel(payload.position);
+          setDragActive(false);
+          if (inside && payload.paths.length > 0) {
+            addAttachments(payload.paths);
+          }
+        }
+      });
+      if (cancelled) un();
+      else unlisten = un;
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [addAttachments]);
 
   // Load or create chat session on mount
   useEffect(() => {
@@ -333,7 +446,7 @@ export function AiPanel() {
         if (session.message_count > 0) {
           const rows = await chatGetMessages(session.id);
           if (cancelled) return;
-          setMessages(rows.map(rowToAiMsg));
+          setMessages(mergeToolResultMessages(rows.map(dbMsgToAiMsg)));
         }
       } catch (e) {
         console.warn("[PostGraph] Failed to load chat session:", e);
@@ -347,6 +460,21 @@ export function AiPanel() {
     scrollRef.current?.scrollTo({ top: 9e9 });
   }, []);
 
+  // Track whether user has scrolled away from bottom
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    function handleScroll() {
+      if (!el) return;
+      const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+      pinnedRef.current = atBottom;
+      setShowJumpBtn(!atBottom && el.scrollHeight > el.clientHeight);
+    }
+    el.addEventListener("scroll", handleScroll, { passive: true });
+    return () => el.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  // Minimap: track which user message is in view
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -354,14 +482,13 @@ export function AiPanel() {
       if (!el) return;
       const userDivs = el.querySelectorAll("[data-user-msg]");
       if (userDivs.length === 0) return;
-      const scrollTop = el.scrollTop;
       const containerRect = el.getBoundingClientRect();
       let bestIdx = 0;
       for (let i = 0; i < userDivs.length; i++) {
         const rect = userDivs[i].getBoundingClientRect();
         if (rect.top <= containerRect.top + 40) bestIdx = i;
       }
-      if (scrollTop + el.clientHeight >= el.scrollHeight - 10) {
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 10) {
         bestIdx = userDivs.length - 1;
       }
       setActiveUserIdx(bestIdx);
@@ -373,7 +500,9 @@ export function AiPanel() {
   }, [userMessages.length]);
 
   const scrollToBottom = useCallback(() => {
-    scrollRef.current?.scrollTo({ top: 9e9 });
+    pinnedRef.current = true;
+    setShowJumpBtn(false);
+    scrollRef.current?.scrollTo({ top: 9e9, behavior: "smooth" });
   }, []);
 
   const scrollToLatestUserMsg = useCallback(() => {
@@ -387,38 +516,57 @@ export function AiPanel() {
 
   const askAI = useCallback(
     async (prompt: string) => {
-      if (!prompt.trim() || busy) return;
-      if (!settings.apiKey && settings.provider !== "ollama") {
+      const attached = attachmentsRef.current;
+      if ((!prompt.trim() && attached.length === 0) || busy) return;
+      if (!prompt.trim()) {
+        prompt = attached.length === 1
+          ? `Take a look at ${attached[0].name}.`
+          : "Take a look at the attached files.";
+      }
+      if (!settings.apiKey && settings.provider !== "ollama" && settings.provider !== "claude-cli") {
         toast.error("Set your AI provider in Settings first");
         setSettingsOpen(true);
         return;
       }
 
       const sessionId = chatSessionId;
-      const msgCount = messages.length;
 
-      const userMsg: AiMessage = { id: crypto.randomUUID(), role: "user", content: prompt, timestamp: Date.now() };
+      const userMsg: AiMessage = {
+        id: crypto.randomUUID(),
+        role: "user",
+        blocks: [{ type: "text", text: prompt }],
+        attachments: attached.length > 0
+          ? attached.map((a) => ({ name: a.name, bytes: a.bytes, truncated: a.truncated }))
+          : undefined,
+        timestamp: Date.now(),
+      };
       addMsg(userMsg);
       setInput("");
+      setAttachments([]);
       setBusy(true);
       setTimeout(scrollToLatestUserMsg, 0);
 
       const assistantId = crypto.randomUUID();
-      const assistantMsg: AiMessage = { id: assistantId, role: "assistant", content: "", timestamp: Date.now() };
+      const assistantMsg: AiMessage = { id: assistantId, role: "assistant", blocks: [], timestamp: Date.now() };
       addMsg(assistantMsg);
 
       const resultPreview = buildResultPreview();
       const selectionContext = buildSelectionContext();
+      const structureCtx = useStore.getState().structureViewContext;
 
-      let accumulated = "";
-      let finalSql: string | null = null;
-      let finalToolCalls: { name: string; input: string }[] = [];
-      let finalToolResults: { name: string; summary: string }[] = [];
+      let blocks: import("@/lib/types").LlmContentBlock[] = [];
+      let toolCalls: { name: string; input: string }[] = [];
+      let toolResults: { name: string; summary: string }[] = [];
 
       try {
-        const enrichedPrompt = selectionContext
-          ? `${prompt}\n\n[Currently selected cell: column "${selectionContext.column}", value: ${selectionContext.value === null ? "NULL" : `"${selectionContext.value}"`}. Full row: ${JSON.stringify(selectionContext.row)}]`
-          : prompt;
+        let enrichedPrompt = prompt;
+        if (selectionContext) {
+          enrichedPrompt += `\n\n[Currently selected cell: column "${selectionContext.column}", value: ${selectionContext.value === null ? "NULL" : `"${selectionContext.value}"`}. Full row: ${JSON.stringify(selectionContext.row)}]`;
+        }
+        if (structureCtx) {
+          enrichedPrompt += `\n\n[Current view:\n${structureCtx}]`;
+        }
+        enrichedPrompt += buildAttachmentContext(attached);
         await aiAssistStream(
           {
             prompt: enrichedPrompt,
@@ -426,88 +574,79 @@ export function AiPanel() {
             current_query: queryText || undefined,
             error_message: queryErr || undefined,
             query_result_preview: resultPreview || undefined,
-            active_view: activeTab?.type ?? undefined,
-            active_table: activeTab?.table
-              ? `${activeTab.schema ?? ""}.${activeTab.table}`
-              : undefined,
+            active_view: activeTab?.type === "object_detail"
+              ? `${activeTab.objectKind}_detail`
+              : activeTab?.type ?? undefined,
+            active_table: activeTab?.type === "object_detail"
+              ? `${activeTab.objectKind}: ${activeTab.schema ?? ""}.${activeTab.objectName ?? ""}`
+              : activeTab?.table
+                ? `${activeTab.schema ?? ""}.${activeTab.table}`
+                : undefined,
             active_schema: selectedSchema || undefined,
-            conversation_history: messages
-              .filter((m) => m.content)
-              .map((m) => ({ role: m.role, content: m.content })),
+            session_id: sessionId || undefined,
             connection_id: connId || undefined,
             provider: settings.provider,
-            api_key: settings.apiKey,
+            api_key: settings.apiKey || "",
             model: settings.model || undefined,
             base_url: settings.baseUrl || undefined,
             db_type: conn?.db_type || "postgres",
           },
           (event: AiStreamEvent) => {
-            const scroll = () => scrollRef.current?.scrollTo({ top: 9e9 });
+            const scroll = () => { if (pinnedRef.current) scrollRef.current?.scrollTo({ top: 9e9 }); };
             if (event.event === "Delta") {
-              accumulated += event.data.content;
-              updateMsg(assistantId, { content: accumulated, thinking: false });
+              const last = blocks[blocks.length - 1];
+              if (last && last.type === "text") {
+                last.text += event.data.content;
+              } else {
+                blocks.push({ type: "text", text: event.data.content });
+              }
+              updateMsg(assistantId, { blocks: [...blocks], thinking: false });
               scroll();
             } else if (event.event === "Done") {
-              finalSql = event.data.sql;
-              accumulated = event.data.content;
-              updateMsg(assistantId, { content: event.data.content, sql: event.data.sql, thinking: false });
+              updateMsg(assistantId, { blocks: [...blocks], thinking: false });
             } else if (event.event === "Error") {
-              accumulated = `Error: ${event.data.message}`;
-              updateMsg(assistantId, { content: accumulated, thinking: false });
+              blocks = [{ type: "text", text: `Error: ${event.data.message}` }];
+              updateMsg(assistantId, { blocks: [...blocks], thinking: false });
             } else if (event.event === "ToolCall") {
-              const current = useStore.getState().aiMessages.find((m) => m.id === assistantId);
-              finalToolCalls = [...(current?.toolCalls ?? []), { name: event.data.name, input: event.data.input }];
-              updateMsg(assistantId, { content: accumulated, toolCalls: finalToolCalls });
+              toolCalls.push({ name: event.data.name, input: event.data.input });
+              blocks.push({ type: "tool_use", id: `tc-${toolCalls.length}`, name: event.data.name, input: event.data.input });
+              updateMsg(assistantId, { blocks: [...blocks] });
               scroll();
             } else if (event.event === "ToolResult") {
-              const current = useStore.getState().aiMessages.find((m) => m.id === assistantId);
-              finalToolResults = [...(current?.toolResults ?? []), { name: event.data.name, summary: event.data.summary }];
-              updateMsg(assistantId, { content: accumulated, toolResults: finalToolResults });
+              const lastTc = toolCalls[toolCalls.length - 1];
+              toolResults.push({ name: event.data.name, summary: event.data.summary });
+              blocks.push({ type: "tool_result", toolUseId: `tc-${toolCalls.length}`, content: event.data.summary, isError: false });
+              updateMsg(assistantId, { blocks: [...blocks] });
               scroll();
             } else if (event.event === "UiAction") {
               const actionParams = JSON.parse(event.data.params);
               if (event.data.action === "show_chart") {
                 const current = useStore.getState().aiMessages.find((m) => m.id === assistantId);
                 const charts = [...(current?.charts ?? []), actionParams as import("@/lib/types").ChartSpec];
-                updateMsg(assistantId, { content: accumulated, charts });
+                updateMsg(assistantId, { charts });
                 scroll();
               } else {
                 handleUiAction(event.data.action, actionParams);
               }
             } else if (event.event === "Thinking") {
-              updateMsg(assistantId, { content: accumulated, thinking: true });
+              updateMsg(assistantId, { thinking: true });
               scroll();
             } else if (event.event === "ToolLimitReached") {
-              const notice = accumulated
-                ? accumulated + "\n\n---\n\nReached the tool-use limit after " + event.data.rounds + " rounds. Click **Continue** to keep going."
-                : "Reached the tool-use limit after " + event.data.rounds + " rounds. Click **Continue** to keep going.";
-              accumulated = notice;
-              updateMsg(assistantId, { content: notice, thinking: false, toolLimitHit: true });
+              blocks.push({ type: "text", text: "\n\n---\n\nReached the tool-use limit after " + event.data.rounds + " rounds. Click **Continue** to keep going." });
+              updateMsg(assistantId, { blocks: [...blocks], thinking: false, toolLimitHit: true });
               scroll();
             }
           },
         );
       } catch (e) {
         console.error("[Selekt AI] Stream error:", e);
-        accumulated = accumulated || `Error: ${e}`;
-        updateMsg(assistantId, { content: accumulated, thinking: false });
+        if (blocks.length === 0) {
+          blocks = [{ type: "text", text: `Error: ${e}` }];
+        }
+        updateMsg(assistantId, { blocks: [...blocks], thinking: false });
       } finally {
         setBusy(false);
-        setTimeout(scrollToBottom, 50);
-
-        if (sessionId) {
-          const finalMsg = useStore.getState().aiMessages.find((m) => m.id === assistantId);
-          chatSaveMessage(aiMsgToRow(userMsg, sessionId, msgCount))
-            .then(() => chatSaveMessage({
-              ...aiMsgToRow(assistantMsg, sessionId, msgCount + 1),
-              content: accumulated,
-              sql: finalSql,
-              tool_calls: finalToolCalls.length ? JSON.stringify(finalToolCalls) : null,
-              tool_results: finalToolResults.length ? JSON.stringify(finalToolResults) : null,
-              chart_data: finalMsg?.charts?.length ? JSON.stringify(finalMsg.charts) : null,
-            }))
-            .catch(() => {});
-        }
+        if (pinnedRef.current) setTimeout(scrollToBottom, 50);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -551,7 +690,16 @@ export function AiPanel() {
   const contextActions = getContextActions(activeTab?.type ?? null, !!queryErr, !!queryResult);
 
   return (
-    <div className="h-full flex flex-col bg-panel border-l border-line">
+    <div ref={rootRef} className="relative h-full flex flex-col bg-panel border-l border-line">
+      {/* Drag-and-drop overlay */}
+      {dragActive && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-accent-soft/80 backdrop-blur-[2px] pointer-events-none">
+          <div className="flex flex-col items-center gap-2 px-6 py-5 rounded-lg border-2 border-dashed border-accent">
+            <Paperclip size={22} weight="bold" className="text-accent" />
+            <p className="text-[12px] font-semibold text-accent tracking-wide">Drop files to attach</p>
+          </div>
+        </div>
+      )}
       {/* Header */}
       <div className="shrink-0 flex items-center justify-between px-4 h-9 border-b border-line-soft bg-inset">
         <div className="flex items-center gap-2 label-eyebrow text-accent/80">
@@ -629,7 +777,7 @@ export function AiPanel() {
                   />
                 );
               })}
-              {busy && messages[messages.length - 1]?.content === "" && (
+              {busy && messages[messages.length - 1]?.blocks.length === 0 && !messages[messages.length - 1]?.thinking && (
                 <div className="flex items-center gap-2 text-text-3 text-[12px] pl-4">
                   <CircleNotch size={12} className="animate-spin text-accent" />
                   <span>thinking</span>
@@ -646,17 +794,56 @@ export function AiPanel() {
             scrollRef={scrollRef}
           />
         )}
+
+        {showJumpBtn && messages.length > 0 && (
+          <button
+            onClick={scrollToBottom}
+            className="absolute bottom-3 left-4 z-30 flex items-center gap-1.5 h-7 px-3.5 rounded bg-accent text-bg text-[10px] font-bold tracking-wider shadow-[0_4px_16px_rgba(0,0,0,0.4)] hover:bg-accent-bright transition-colors"
+          >
+            <CaretDown size={10} weight="bold" />
+            LATEST
+          </button>
+        )}
       </div>
 
       {/* Input */}
       <div className="shrink-0 border-t border-line-soft bg-inset">
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
+            {attachments.map((a) => (
+              <div
+                key={a.path}
+                className="group/att flex items-center gap-1.5 h-6 pl-2 pr-1 rounded border border-line-soft bg-panel text-[11px] text-text-2 max-w-[200px]"
+                title={`${a.name} · ${formatBytes(a.bytes)}${a.truncated ? " (truncated)" : ""}`}
+              >
+                <FileText size={11} weight="duotone" className="text-accent shrink-0" />
+                <span className="truncate">{a.name}</span>
+                <span className="text-text-4 shrink-0">{formatBytes(a.bytes)}</span>
+                <button
+                  onClick={() => removeAttachment(a.path)}
+                  className="shrink-0 p-0.5 rounded text-text-4 hover:text-text hover:bg-hover transition-colors"
+                  title="Remove"
+                >
+                  <X size={10} weight="bold" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="flex items-end gap-2 px-3 py-2.5">
+          <button
+            onClick={handleBrowseFiles}
+            className="shrink-0 p-1.5 rounded text-text-4 hover:text-accent hover:bg-accent-soft transition-colors"
+            title="Attach files"
+          >
+            <Paperclip size={14} />
+          </button>
           <textarea
             ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Ask anything..."
+            placeholder="Ask anything, or drop files..."
             rows={1}
             className="flex-1 min-h-[28px] max-h-[120px] resize-none bg-transparent border-0 outline-none text-[13px] text-text placeholder:text-text-4 caret-accent leading-relaxed"
             style={{ fieldSizing: "content" } as React.CSSProperties}
@@ -664,7 +851,7 @@ export function AiPanel() {
           />
           <button
             onClick={() => askAI(input.trim())}
-            disabled={busy || !input.trim()}
+            disabled={busy || (!input.trim() && attachments.length === 0)}
             className="shrink-0 p-1.5 rounded text-accent hover:bg-accent-soft disabled:opacity-25 disabled:hover:bg-transparent transition-colors"
           >
             {busy ? (
@@ -680,8 +867,12 @@ export function AiPanel() {
               ? "OPENAI"
               : settings.provider === "anthropic"
                 ? "ANTHROPIC"
-                : "OLLAMA"}
-            {settings.model ? ` · ${settings.model.toUpperCase()}` : ""}
+                : settings.provider === "gemini"
+                  ? "GEMINI"
+                  : settings.provider === "claude-cli"
+                    ? "CLAUDE CODE"
+                    : "OLLAMA"}
+            {settings.model ? ` · ${formatModelName(settings.model)}` : ""}
           </span>
           <span>Enter to send</span>
         </div>
@@ -740,10 +931,10 @@ function ConversationEntry({
   onRun: (sql: string) => void;
   onContinue?: () => void;
 }) {
-  const { role, content, sql, toolCalls, toolResults, thinking, charts } = message;
-  const isDestructive = sql ? DESTRUCTIVE_RE.test(sql) : false;
+  const { role, blocks, thinking, charts } = message;
 
   if (role === "user") {
+    const userText = blocks.filter((b): b is import("@/lib/types").LlmContentBlock & { type: "text" } => b.type === "text").map((b) => b.text).join("\n");
     return (
       <>
         {isFirstInTurn && (
@@ -756,84 +947,64 @@ function ConversationEntry({
         <div data-user-msg className="sticky top-0 z-10 -mx-4 px-4 py-2.5 bg-panel">
           <div className="text-[12px] text-accent flex gap-2.5 leading-relaxed selectable">
             <span className="text-accent/60 shrink-0 mt-px">›</span>
-            <span className="break-words">{content}</span>
+            <span className="break-words">{userText}</span>
           </div>
+          {message.attachments && message.attachments.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mt-1.5 pl-[18px]">
+              {message.attachments.map((a, ai) => (
+                <div
+                  key={ai}
+                  className="flex items-center gap-1.5 h-5.5 px-2 rounded border border-line-soft bg-inset text-[10px] text-text-3 max-w-[180px]"
+                  title={`${a.name}${a.truncated ? " (truncated)" : ""}`}
+                >
+                  <FileText size={10} weight="duotone" className="text-accent/70 shrink-0" />
+                  <span className="truncate">{a.name}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </>
     );
   }
 
+  // Build a lookup of tool_result blocks by their toolUseId for association with tool_use blocks
+  const toolResultMap = new Map<string, { content: string; isError?: boolean }>();
+  for (const b of blocks) {
+    if (b.type === "tool_result") {
+      toolResultMap.set(b.toolUseId, { content: b.content, isError: b.isError });
+    }
+  }
+
   return (
     <div className="space-y-2.5">
-      {/* Tool calls */}
-      {toolCalls && toolCalls.length > 0 && (
-        <div className="space-y-1">
-          {toolCalls.map((tc, i) => (
+      {blocks.map((block, bi) => {
+        if (block.type === "text") {
+          const isLastText = streaming && bi === blocks.length - 1;
+          return (
+            <div key={bi} className="font-sans text-[12px] text-text-2 leading-[1.65] break-words">
+              {isLastText ? <StreamingText text={block.text} /> : <Fmt content={block.text} />}
+            </div>
+          );
+        }
+        if (block.type === "tool_use") {
+          const result = toolResultMap.get(block.id);
+          return (
             <ToolCallBlock
-              key={i}
-              name={tc.name}
-              input={tc.input}
-              result={toolResults?.[i]}
+              key={bi}
+              name={block.name}
+              input={block.input}
+              result={result ? { name: block.name, summary: result.content } : undefined}
             />
-          ))}
-        </div>
-      )}
+          );
+        }
+        // tool_result and thinking blocks: tool_result is displayed via tool_use, thinking is hidden
+        return null;
+      })}
       {thinking && (
         <div className="flex items-center gap-2 text-[11px] text-text-4 py-1">
           <CircleNotch size={11} className="animate-spin text-accent/60" />
           <span>Analyzing results&#x2026;</span>
-        </div>
-      )}
-      {content && (
-        <div className="font-sans text-[12px] text-text-2 leading-[1.65] break-words">
-          {streaming ? <StreamingText text={content} /> : <Fmt content={content} />}
-        </div>
-      )}
-      {sql && !isDestructive && (
-        <div className="rounded border border-line bg-inset overflow-hidden">
-          <div className="flex items-center justify-between px-3 h-8 bg-panel-2 border-b border-line-soft gap-2">
-            <span className="label-eyebrow text-accent/80 flex items-center gap-2">
-              <Sparkle size={9} weight="fill" /> SQL
-            </span>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                onClick={() => onCopy(sql)}
-                className="flex items-center gap-1 px-2 h-5.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-[10px] tracking-wider uppercase"
-              >
-                <Copy size={10} /> Copy
-              </button>
-              <button
-                onClick={() => onInsert(sql)}
-                className="flex items-center gap-1 px-2.5 h-5.5 rounded bg-accent text-bg font-semibold transition-colors hover:bg-accent-bright text-[10px] tracking-wider uppercase"
-              >
-                <ArrowLineDown size={10} weight="bold" /> Insert
-              </button>
-            </div>
-          </div>
-          <pre className="selectable p-3 font-mono text-[11px] leading-relaxed overflow-x-auto text-text">
-            {sql}
-          </pre>
-        </div>
-      )}
-      {sql && isDestructive && (
-        <div className="rounded border border-warn/30 overflow-hidden">
-          <pre className="selectable px-3 py-2.5 font-mono text-[11px] leading-relaxed overflow-x-auto text-text bg-warn/[0.04]">
-            {sql}
-          </pre>
-          <div className="flex items-center gap-2 px-3 py-2 border-t border-warn/20 bg-panel-2">
-            <button
-              onClick={() => onRun(sql)}
-              className="flex items-center gap-1.5 px-3 h-7 rounded bg-warn text-bg font-semibold transition-colors hover:brightness-110 text-[11px] tracking-wider uppercase"
-            >
-              <Play size={10} weight="fill" /> Confirm &amp; Run
-            </button>
-            <button
-              onClick={() => onCopy(sql)}
-              className="flex items-center gap-1.5 px-3 h-7 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-[11px] tracking-wider uppercase border border-line"
-            >
-              <Copy size={10} /> Copy
-            </button>
-          </div>
         </div>
       )}
       {charts?.map((ch, ci) => (
@@ -1052,12 +1223,33 @@ function StreamingText({ text }: { text: string }) {
 
   const display = targetRef.current.slice(0, revealed);
 
-  return (
-    <>
-      <Fmt content={display} />
-      <span className="inline-block w-[2px] h-[0.9em] bg-accent/70 align-text-bottom ml-0.5 animate-pulse" />
-    </>
-  );
+  return <Fmt content={display} />;
+}
+
+/**
+ * Merge tool_result "user" messages back into the preceding assistant message.
+ * The DB stores tool results as separate user messages (matching the Anthropic API),
+ * but for display we want them associated with the assistant's tool_use blocks.
+ */
+function mergeToolResultMessages(messages: AiMessage[]): AiMessage[] {
+  const result: AiMessage[] = [];
+  for (const msg of messages) {
+    const isToolResultOnly = msg.role === "user" && msg.blocks.length > 0 &&
+      msg.blocks.every((b) => b.type === "tool_result");
+    if (isToolResultOnly && result.length > 0) {
+      const prev = result[result.length - 1];
+      if (prev.role === "assistant") {
+        prev.blocks = [...prev.blocks, ...msg.blocks];
+        continue;
+      }
+    }
+    result.push({ ...msg });
+  }
+  return result;
+}
+
+function getBlockText(msg: AiMessage): string {
+  return msg.blocks.filter((b): b is { type: "text"; text: string } => b.type === "text").map((b) => b.text).join("\n");
 }
 
 function truncate(s: string, max: number): string {
@@ -1129,7 +1321,7 @@ function ChatMinimap({
                 ? "w-2 h-2 bg-accent shadow-[0_0_6px_var(--color-accent-glow)]"
                 : "w-1.5 h-1.5 bg-text-4 hover:bg-text-3"
             }`}
-            title={m.content.slice(0, 80)}
+            title={getBlockText(m).slice(0, 80)}
           />
         ))}
       </div>
@@ -1152,7 +1344,7 @@ function ChatMinimap({
                 }`}
               >
                 <span className="shrink-0 text-[10px] text-text-4 tabular w-4 text-right mt-px">{i + 1}</span>
-                <span className="line-clamp-2 break-words">{m.content}</span>
+                <span className="line-clamp-2 break-words">{getBlockText(m)}</span>
               </button>
             ))}
           </div>

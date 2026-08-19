@@ -1,7 +1,22 @@
 import { useRef, useState, useEffect } from "react";
-import { X, Table, TreeStructure, Terminal, Plus, ChartBar, Pulse } from "@phosphor-icons/react";
+import {
+  X,
+  Table,
+  TreeStructure,
+  Terminal,
+  Plus,
+  ChartBar,
+  Pulse,
+  Function as FnIcon,
+  Lightning,
+  Hash,
+  ListBullets,
+  PuzzlePiece,
+  UserCircle,
+} from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
+import type { ObjectKind } from "@/lib/types";
 
 const ICONS: Record<string, Icon> = {
   content: Table,
@@ -9,6 +24,15 @@ const ICONS: Record<string, Icon> = {
   query: Terminal,
   chart: ChartBar,
   activity: Pulse,
+};
+
+const OBJECT_ICONS: Record<ObjectKind, Icon> = {
+  function: FnIcon,
+  trigger: Lightning,
+  sequence: Hash,
+  enum: ListBullets,
+  extension: PuzzlePiece,
+  role: UserCircle,
 };
 
 const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%&*";
@@ -62,9 +86,11 @@ export function TabBar() {
   if (tabs.length === 0) return null;
 
   return (
-    <div className="h-9 shrink-0 flex items-stretch bg-panel border-b border-line-soft overflow-x-auto pl-2">
+    <div className="h-9 shrink-0 flex items-stretch bg-panel border-b border-line-soft overflow-x-auto scrollbar-none pl-2">
       {tabs.map((tab) => {
-        const IconCmp = ICONS[tab.type] || Terminal;
+        const IconCmp = tab.type === "object_detail" && tab.objectKind
+          ? OBJECT_ICONS[tab.objectKind] || Terminal
+          : ICONS[tab.type] || Terminal;
         const active = tab.id === activeTabId;
         return (
           <div

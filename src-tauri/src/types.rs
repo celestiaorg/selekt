@@ -14,6 +14,8 @@ pub struct ConnectionConfig {
     #[serde(default = "default_db_type")]
     pub db_type: String,
     pub file_path: Option<String>,
+    #[serde(default)]
+    pub ssh_config: Option<SshConfig>,
 }
 
 fn default_db_type() -> String {
@@ -91,12 +93,6 @@ pub struct SchemaInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConversationMessage {
-    pub role: String,
-    pub content: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiRequest {
     pub prompt: String,
     pub schema_context: String,
@@ -106,7 +102,7 @@ pub struct AiRequest {
     pub active_view: Option<String>,
     pub active_table: Option<String>,
     pub active_schema: Option<String>,
-    pub conversation_history: Option<Vec<ConversationMessage>>,
+    pub session_id: Option<String>,
     pub connection_id: Option<String>,
     pub provider: String,
     pub api_key: String,
@@ -146,6 +142,32 @@ pub struct AiQuickFixRequest {
 pub struct AiQuickFixResponse {
     pub fixed_sql: String,
     pub explanation: String,
+}
+
+// ─── AI Explain Plan ───
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AiExplainPlanRequest {
+    pub sql: String,
+    pub plan_json: String,
+    pub schema_context: String,
+    pub provider: String,
+    pub api_key: String,
+    pub model: Option<String>,
+    pub base_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiExplainPlanResponse {
+    pub summary: String,
+    pub bottlenecks: Vec<String>,
+    pub suggestions: Vec<AiPlanSuggestion>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiPlanSuggestion {
+    pub description: String,
+    pub sql: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -295,6 +317,101 @@ pub struct AiInlineEditRequest {
     pub base_url: Option<String>,
     #[serde(default = "default_db_type")]
     pub db_type: String,
+}
+
+// ─── Schema Objects (Sidebar) ───
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TriggerInfo {
+    pub name: String,
+    pub table_name: String,
+    pub event: String,
+    pub timing: String,
+    pub definition: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SequenceInfo {
+    pub name: String,
+    pub data_type: String,
+    pub start_value: Option<String>,
+    pub current_value: Option<String>,
+    pub increment: Option<String>,
+    pub min_value: Option<String>,
+    pub max_value: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EnumInfo {
+    pub name: String,
+    pub values: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExtensionInfo {
+    pub name: String,
+    pub version: String,
+    pub description: String,
+}
+
+// ─── Query Plan ───
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExplainResult {
+    pub plan_json: String,
+    pub execution_time_ms: f64,
+    pub planning_time_ms: f64,
+    pub total_cost: f64,
+    pub node_type: String,
+}
+
+// ─── Data Import ───
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImportRequest {
+    pub schema: String,
+    pub table: String,
+    pub file_path: String,
+    pub format: String,
+    pub has_header: bool,
+    pub delimiter: Option<String>,
+    pub on_conflict: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportResult {
+    pub rows_imported: u64,
+    pub rows_skipped: u64,
+    pub errors: Vec<String>,
+}
+
+// ─── SSH Tunnel ───
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SshConfig {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub auth_method: String,
+    pub password: Option<String>,
+    pub key_path: Option<String>,
+}
+
+// ─── Roles ───
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RoleInfo {
+    pub name: String,
+    pub is_superuser: bool,
+    pub can_login: bool,
+    pub can_create_db: bool,
+    pub can_create_role: bool,
+    pub is_replication: bool,
+    pub connection_limit: i32,
+    pub valid_until: Option<String>,
+    pub member_of: Vec<String>,
+    pub config: Option<String>,
 }
 
 // ─── Server Activity ───

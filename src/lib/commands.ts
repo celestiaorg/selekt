@@ -21,7 +21,7 @@ import type {
   QueryHistoryRow,
   SavedQueryRow,
   ChatSession,
-  ChatMessageRow,
+  LlmMessageWithContents,
 } from "./types";
 
 export function createNewWindow() {
@@ -106,9 +106,11 @@ export async function executeQuery(
 export async function exportQueryResults(
   connectionId: string,
   sql: string,
-  format: string
+  format: string,
+  delimiter?: string,
+  includeHeader?: boolean,
 ): Promise<string> {
-  return invoke("export_query_results", { connectionId, sql, format });
+  return invoke("export_query_results", { connectionId, sql, format, delimiter: delimiter ?? null, includeHeader: includeHeader ?? null });
 }
 
 export async function getTableData(
@@ -239,6 +241,18 @@ export async function aiResolveFilter(request: AiFilterRequest): Promise<AiFilte
 
 export async function aiQuickFix(request: AiQuickFixRequest): Promise<AiQuickFixResponse> {
   return invoke("ai_quick_fix", { request });
+}
+
+export interface AttachmentFile {
+  name: string;
+  path: string;
+  content: string;
+  bytes: number;
+  truncated: boolean;
+}
+
+export async function readAttachment(path: string): Promise<AttachmentFile> {
+  return invoke("read_attachment", { path });
 }
 
 export interface AiTabNameRequest {
@@ -402,20 +416,172 @@ export async function chatUpdateSessionTitle(sessionId: string, title: string): 
   return invoke("chat_update_session_title", { sessionId, title });
 }
 
-export async function chatGetMessages(sessionId: string): Promise<ChatMessageRow[]> {
+export async function chatGetMessages(sessionId: string): Promise<LlmMessageWithContents[]> {
   return invoke("chat_get_messages", { sessionId });
 }
 
-export async function chatSaveMessage(message: ChatMessageRow): Promise<void> {
-  return invoke("chat_save_message", { message });
+// ── Persistent storage ──────────────────────────────────────────────────
+
+export interface StoredConnection {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  database: string;
+  username: string;
+  ssl_mode: string;
+  color: string | null;
+  db_type: string;
+  file_path: string | null;
 }
 
-export async function chatUpdateMessage(
-  messageId: string,
-  content: string,
-  sql?: string | null,
-  toolCalls?: string | null,
-  toolResults?: string | null,
+export async function listSavedConnections(): Promise<StoredConnection[]> {
+  return invoke("list_saved_connections");
+}
+
+export async function saveStoredConnection(
+  connection: StoredConnection,
+  password?: string | null,
 ): Promise<void> {
-  return invoke("chat_update_message", { messageId, content, sql, toolCalls, toolResults });
+  return invoke("save_stored_connection", { connection, password: password ?? null });
+}
+
+export async function deleteStoredConnection(id: string): Promise<void> {
+  return invoke("delete_stored_connection", { id });
+}
+
+export async function getConnectionPassword(id: string): Promise<string> {
+  return invoke("get_connection_password", { id });
+}
+
+export async function getAppSetting(key: string): Promise<string | null> {
+  return invoke("get_app_setting", { key });
+}
+
+export async function setAppSetting(key: string, value: string): Promise<void> {
+  return invoke("set_app_setting", { key, value });
+}
+
+export async function getWorkspaceState(connectionId: string): Promise<string | null> {
+  return invoke("get_workspace_state", { connectionId });
+}
+
+export async function saveWorkspaceState(connectionId: string, state: string): Promise<void> {
+  return invoke("save_workspace_state", { connectionId, state });
+}
+
+export async function setSecret(key: string, value: string): Promise<void> {
+  return invoke("set_secret", { key, value });
+}
+
+export async function getSecret(key: string): Promise<string | null> {
+  return invoke("get_secret", { key });
+}
+
+export async function deleteSecret(key: string): Promise<void> {
+  return invoke("delete_secret", { key });
+}
+
+// ── Schema Objects ────────────────────────────────────────────────────
+
+import type {
+  TriggerInfo,
+  SequenceInfo,
+  EnumInfo,
+  ExtensionInfo,
+  ExplainResult,
+  ImportRequest,
+  ImportResult,
+  SshConfig,
+  AiExplainPlanRequest,
+  AiExplainPlanResponse,
+  RoleInfo,
+} from "./types";
+
+export async function getTriggers(
+  connectionId: string,
+  schema: string,
+): Promise<TriggerInfo[]> {
+  return invoke("get_triggers", { connectionId, schema });
+}
+
+export async function getSequences(
+  connectionId: string,
+  schema: string,
+): Promise<SequenceInfo[]> {
+  return invoke("get_sequences", { connectionId, schema });
+}
+
+export async function getEnums(
+  connectionId: string,
+  schema: string,
+): Promise<EnumInfo[]> {
+  return invoke("get_enums", { connectionId, schema });
+}
+
+export async function getExtensions(
+  connectionId: string,
+): Promise<ExtensionInfo[]> {
+  return invoke("get_extensions", { connectionId });
+}
+
+// ── Query Plan ────────────────────────────────────────────────────────
+
+export async function explainQuery(
+  connectionId: string,
+  sql: string,
+  analyze: boolean,
+): Promise<ExplainResult> {
+  return invoke("explain_query", { connectionId, sql, analyze });
+}
+
+export async function aiExplainPlan(
+  request: AiExplainPlanRequest,
+): Promise<AiExplainPlanResponse> {
+  return invoke("ai_explain_plan", { request });
+}
+
+// ── Data Import ───────────────────────────────────────────────────────
+
+export async function importData(
+  connectionId: string,
+  request: ImportRequest,
+): Promise<ImportResult> {
+  return invoke("import_data", { connectionId, request });
+}
+
+// ── SSH Tunnel ────────────────────────────────────────────────────────
+
+export async function startSshTunnel(
+  sshConfig: SshConfig,
+  targetHost: string,
+  targetPort: number,
+): Promise<number> {
+  return invoke("start_ssh_tunnel", { sshConfig, targetHost, targetPort });
+}
+
+export async function getRoles(connectionId: string): Promise<RoleInfo[]> {
+  return invoke("get_roles", { connectionId });
+}
+
+export async function pgDumpBackup(
+  host: string,
+  port: number,
+  database: string,
+  user: string,
+  password: string,
+  format: string,
+  schemaOnly: boolean,
+): Promise<string> {
+  return invoke("pg_dump_backup", { host, port, database, user, password, format, schemaOnly });
+}
+
+export async function pgRestoreBackup(
+  host: string,
+  port: number,
+  database: string,
+  user: string,
+  password: string,
+): Promise<string> {
+  return invoke("pg_restore_backup", { host, port, database, user, password });
 }

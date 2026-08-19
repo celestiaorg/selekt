@@ -75,7 +75,7 @@ export function CommandPalette() {
         useStore.getState().addAiMessage({
           id: crypto.randomUUID(),
           role: "user",
-          content: prompt,
+          blocks: [{ type: "text", text: prompt }],
           timestamp: Date.now(),
         });
       }

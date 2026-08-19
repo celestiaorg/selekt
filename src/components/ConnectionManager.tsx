@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Plus,
   Trash,
@@ -6,6 +6,8 @@ import {
   CircleNotch,
   PlugsConnected,
   CaretRight,
+  CaretDown,
+  FolderSimple,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import {
@@ -16,12 +18,18 @@ import {
   getFunctions,
   getSchemaContext,
   getCompletionSchema,
+  saveStoredConnection,
+  deleteStoredConnection,
+  getConnectionPassword,
+  startSshTunnel,
+  getAppSetting,
+  setAppSetting,
 } from "@/lib/commands";
 import { ConnectionForm } from "./ConnectionForm";
 import type { ConnectionConfig } from "@/lib/types";
 import { toast } from "sonner";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import wordmarkSvg from "@/assets/selekt-wordmark-mono.svg";
+import wordmarkSvg from "@/assets/selekt-wordmark.svg";
 import { getTheme } from "@/lib/themes";
 
 export function ConnectionManager() {
@@ -40,44 +48,98 @@ export function ConnectionManager() {
   const [editingConnection, setEditingConnection] =
     useState<ConnectionConfig | null>(null);
   const [connectingId, setConnectingId] = useState<string | null>(null);
+  const [groups, setGroups] = useState<Record<string, string>>({});
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
-  function persistConnections(connections: ConnectionConfig[]) {
-    setSavedConnections(connections);
-    localStorage.setItem("selekt_connections", JSON.stringify(connections));
+  useEffect(() => {
+    getAppSetting("connection_groups").then((raw) => {
+      if (raw) try { setGroups(JSON.parse(raw)); } catch {}
+    });
+  }, []);
+
+  function updateGroup(connId: string, group: string) {
+    const next = { ...groups };
+    if (group) next[connId] = group;
+    else delete next[connId];
+    setGroups(next);
+    setAppSetting("connection_groups", JSON.stringify(next)).catch(() => {});
   }
 
-  function upsertConnection(config: ConnectionConfig) {
+  function toggleGroupCollapse(name: string) {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  }
+
+  async function persistConnection(config: ConnectionConfig) {
+    await saveStoredConnection(
+      {
+        id: config.id,
+        name: config.name,
+        host: config.host,
+        port: config.port,
+        database: config.database,
+        username: config.user,
+        ssl_mode: config.ssl_mode,
+        color: config.color ?? null,
+        db_type: config.db_type,
+        file_path: config.file_path ?? null,
+      },
+      config.password || null,
+    );
     const existing = savedConnections.findIndex((c) => c.id === config.id);
-    let updated: ConnectionConfig[];
     if (existing >= 0) {
-      updated = [...savedConnections];
+      const updated = [...savedConnections];
       updated[existing] = config;
+      setSavedConnections(updated);
     } else {
-      updated = [...savedConnections, config];
+      setSavedConnections([...savedConnections, config]);
     }
-    persistConnections(updated);
   }
 
-  function handleSaveOnly(config: ConnectionConfig) {
-    upsertConnection(config);
+  async function handleSaveOnly(config: ConnectionConfig) {
+    await persistConnection(config);
     setShowForm(false);
     setEditingConnection(null);
     toast.success("Connection saved");
   }
 
   async function handleSaveAndConnect(config: ConnectionConfig) {
-    upsertConnection(config);
+    await persistConnection(config);
     await handleConnect(config);
   }
 
-  function handleDelete(id: string) {
-    persistConnections(savedConnections.filter((c) => c.id !== id));
+  async function handleDelete(id: string) {
+    await deleteStoredConnection(id);
+    setSavedConnections(savedConnections.filter((c) => c.id !== id));
   }
 
   async function handleConnect(config: ConnectionConfig) {
     setConnectingId(config.id);
     try {
-      await connectDb(config);
+      const connConfig = { ...config };
+      if (!connConfig.password && connConfig.db_type !== "sqlite") {
+        try {
+          connConfig.password = await getConnectionPassword(connConfig.id);
+        } catch {
+          // no stored password
+        }
+      }
+
+      if (connConfig.ssh_config?.enabled && connConfig.db_type !== "sqlite") {
+        const localPort = await startSshTunnel(
+          connConfig.ssh_config,
+          connConfig.host,
+          connConfig.port,
+        );
+        connConfig.host = "127.0.0.1";
+        connConfig.port = localPort;
+      }
+
+      await connectDb(connConfig);
       setActiveConnection(config);
       setShowForm(false);
       setEditingConnection(null);
@@ -142,90 +204,174 @@ export function ConnectionManager() {
         onMouseDown={() => getCurrentWindow().startDragging()}
       />
 
-      <div className="flex-1 flex flex-col items-center overflow-auto px-8 py-6">
-        <div className="max-w-[640px] w-full animate-fade-in">
-          {/* Brand block */}
-          <div className="mb-12">
-            <div className="relative h-[72px] mb-5 w-fit">
+      <div className="flex-1 flex items-center justify-center overflow-auto px-8 py-6">
+        <div className="flex gap-14 animate-fade-in max-w-[960px] w-full">
+          {/* Left column — brand + action */}
+          <div className="w-[260px] shrink-0 flex flex-col">
+            <div className="relative h-[48px] mb-4 w-fit">
               <img
                 src={wordmarkSvg}
                 alt=""
-                className="h-full opacity-[0.04]"
+                className="h-full"
                 draggable={false}
-                style={{ filter: "brightness(0)" }}
-              />
-              <img
-                src={wordmarkSvg}
-                alt="Selekt"
-                className="absolute inset-0 h-full opacity-[0.1]"
-                draggable={false}
-                style={{ transform: "translate(0px, 1px)", filter: "brightness(2)" }}
               />
             </div>
-            <h1 className="font-display font-bold text-[28px] leading-[1.15] tracking-tight text-text">
-              A database client{" "}
-              <span className="text-accent accent-glow">with intelligence.</span>
+            <h1 className="font-display font-bold text-[22px] leading-[1.3] tracking-tight text-text whitespace-nowrap">
+              A database client
             </h1>
-            <p className="text-[13px] text-text-3 mt-4 leading-relaxed">
-              Pick a connection below to begin, or add a new one.
+            <h1 className="font-display font-bold text-[22px] leading-[1.3] tracking-tight text-accent accent-glow">
+              with intelligence.
+            </h1>
+
+            <div className="mt-6 flex flex-col gap-2">
+              <ShortcutHint keys="⌘L" label="Ask anything" />
+              <ShortcutHint keys="⌘I" label="Generate SQL" />
+              <ShortcutHint keys="⌘K" label="Edit selection with AI" />
+              <ShortcutHint keys="⌘F" label="Filter in natural language" />
+            </div>
+
+            <div className="flex-1" />
+
+            <p className="text-[12px] text-text-4 leading-relaxed">
+              Pick a connection to begin,
+              <br />
+              or add a new one.
             </p>
-            <p className="text-[13px] text-text-3 mt-2 leading-relaxed">
-              <kbd className="text-[12px] text-accent bg-accent-soft border border-accent/30 rounded px-1.5 py-px">
-                ⌘L
-              </kbd>{" "}
-              to ask anything.
-            </p>
+
+            <button
+              onClick={() => setShowForm(true)}
+              type="button"
+              className="group mt-5 flex items-center justify-center gap-2.5 h-10 rounded border border-dashed border-line hover:border-accent bg-panel/40 hover:bg-accent-soft transition-all text-[11px] text-text-3 hover:text-accent"
+            >
+              <Plus size={13} weight="bold" />
+              <span className="tracking-wider uppercase">New Connection</span>
+            </button>
+
+            {savedConnections.length === 0 && (
+              <div className="mt-6 px-4 py-4 rounded border border-line bg-panel-2/40">
+                <div className="label-eyebrow text-accent/80 mb-2">— Getting Started</div>
+                <p className="text-[11px] text-text-2 leading-relaxed">
+                  Add a PostgreSQL or SQLite connection to begin. Credentials
+                  are stored locally and never leave this machine.
+                </p>
+              </div>
+            )}
           </div>
 
-          {/* Connection list */}
-          {savedConnections.length > 0 && (
-            <div className="mb-4">
-              <div className="flex items-baseline justify-between mb-2 px-1">
-                <div className="label-eyebrow text-text-3">Saved Connections</div>
-                <div className="font-mono text-[10px] text-text-4 tabular tracking-wider">
-                  {String(savedConnections.length).padStart(2, "0")}
+          {/* Right column — connections list */}
+          <div className="flex-1 min-w-0 max-w-[640px]">
+            {savedConnections.length > 0 && (
+              <div>
+                <div className="flex items-baseline justify-between mb-2 px-1">
+                  <div className="label-eyebrow text-text-3">Saved Connections</div>
+                  <div className="font-mono text-[10px] text-text-4 tabular tracking-wider">
+                    {String(savedConnections.length).padStart(2, "0")}
+                  </div>
                 </div>
+                {(() => {
+                  const grouped = new Map<string, ConnectionConfig[]>();
+                  const ungrouped: ConnectionConfig[] = [];
+                  for (const conn of savedConnections) {
+                    const g = groups[conn.id];
+                    if (g) {
+                      if (!grouped.has(g)) grouped.set(g, []);
+                      grouped.get(g)!.push(conn);
+                    } else {
+                      ungrouped.push(conn);
+                    }
+                  }
+                  const groupNames = Array.from(grouped.keys()).sort();
+                  return (
+                    <div className="space-y-3">
+                      {groupNames.map((gName) => {
+                        const conns = grouped.get(gName)!;
+                        const collapsed = collapsedGroups.has(gName);
+                        return (
+                          <div key={gName}>
+                            <button
+                              onClick={() => toggleGroupCollapse(gName)}
+                              className="flex items-center gap-2 w-full px-1 mb-1 text-left"
+                            >
+                              <CaretDown
+                                size={9}
+                                weight="bold"
+                                className={`text-text-3 transition-transform ${collapsed ? "-rotate-90" : ""}`}
+                              />
+                              <FolderSimple size={11} weight="duotone" className="text-text-3" />
+                              <span className="text-[10px] tracking-wider uppercase text-text-3 font-semibold">{gName}</span>
+                              <span className="text-[10px] text-text-4 tabular ml-auto">{conns.length}</span>
+                            </button>
+                            {!collapsed && (
+                              <div className="rounded border border-line bg-panel overflow-hidden">
+                                {conns.map((conn, idx) => (
+                                  <ConnectionRow
+                                    key={conn.id}
+                                    conn={conn}
+                                    color={getTheme(conn.color || "").colors.accent}
+                                    isLast={idx === conns.length - 1}
+                                    isConnecting={connectingId === conn.id}
+                                    disabled={connectingId !== null}
+                                    onConnect={() => handleConnect(conn)}
+                                    onEdit={() => setEditingConnection(conn)}
+                                    onDelete={() => handleDelete(conn.id)}
+                                    group={gName}
+                                    onGroupChange={(g) => updateGroup(conn.id, g)}
+                                    allGroups={groupNames}
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {ungrouped.length > 0 && (
+                        <div>
+                          {groupNames.length > 0 && (
+                            <div className="flex items-center gap-2 px-1 mb-1">
+                              <span className="text-[10px] tracking-wider uppercase text-text-4 font-semibold">Ungrouped</span>
+                              <span className="text-[10px] text-text-4 tabular ml-auto">{ungrouped.length}</span>
+                            </div>
+                          )}
+                          <div className="rounded border border-line bg-panel overflow-hidden">
+                            {ungrouped.map((conn, idx) => (
+                              <ConnectionRow
+                                key={conn.id}
+                                conn={conn}
+                                color={getTheme(conn.color || "").colors.accent}
+                                isLast={idx === ungrouped.length - 1}
+                                isConnecting={connectingId === conn.id}
+                                disabled={connectingId !== null}
+                                onConnect={() => handleConnect(conn)}
+                                onEdit={() => setEditingConnection(conn)}
+                                onDelete={() => handleDelete(conn.id)}
+                                group=""
+                                onGroupChange={(g) => updateGroup(conn.id, g)}
+                                allGroups={groupNames}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
-              <div className="rounded border border-line bg-panel overflow-hidden">
-                {savedConnections.map((conn, idx) => (
-                  <ConnectionRow
-                    key={conn.id}
-                    conn={conn}
-                    color={getTheme(conn.color || "").colors.accent}
-                    isLast={idx === savedConnections.length - 1}
-                    isConnecting={connectingId === conn.id}
-                    disabled={connectingId !== null}
-                    onConnect={() => handleConnect(conn)}
-                    onEdit={() => setEditingConnection(conn)}
-                    onDelete={() => handleDelete(conn.id)}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Add new */}
-          <button
-            onClick={() => setShowForm(true)}
-            type="button"
-            className="group w-full flex items-center justify-center gap-2.5 h-12 rounded border border-dashed border-line hover:border-accent bg-panel/40 hover:bg-accent-soft transition-all text-[12px] text-text-3 hover:text-accent"
-          >
-            <Plus size={14} weight="bold" />
-            <span className="tracking-wider uppercase">New Connection</span>
-          </button>
-
-          {savedConnections.length === 0 && (
-            <div className="mt-8 px-4 py-5 rounded border border-line bg-panel-2/40">
-              <div className="label-eyebrow text-accent/80 mb-2">— GETTING STARTED</div>
-              <p className="text-[12px] text-text-2 leading-relaxed">
-                Add a PostgreSQL or SQLite connection to begin. Your credentials
-                are stored locally only and never leave this machine.
-              </p>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
+    </div>
+  );
+}
+
+function ShortcutHint({ keys, label }: { keys: string; label: string }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <kbd className="text-[11px] text-accent bg-accent-soft border border-accent/30 rounded px-1.5 py-px min-w-[32px] text-center">
+        {keys}
+      </kbd>
+      <span className="text-[12px] text-text-4">{label}</span>
     </div>
   );
 }
@@ -239,6 +385,9 @@ function ConnectionRow({
   onConnect,
   onEdit,
   onDelete,
+  group,
+  onGroupChange,
+  allGroups,
 }: {
   conn: ConnectionConfig;
   color: string;
@@ -248,7 +397,13 @@ function ConnectionRow({
   onConnect: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  group: string;
+  onGroupChange: (group: string) => void;
+  allGroups: string[];
 }) {
+  const [showGroupInput, setShowGroupInput] = useState(false);
+  const [groupInput, setGroupInput] = useState("");
+
   return (
     <div
       className={`group relative flex items-center hover:bg-accent-soft/30 transition-colors ${
@@ -302,6 +457,74 @@ function ConnectionRow({
 
       {!isConnecting && (
         <div className="flex items-center gap-0 px-2 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="relative">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowGroupInput(!showGroupInput);
+                setGroupInput(group);
+              }}
+              className={`p-1.5 rounded transition-colors ${group ? "text-accent hover:text-accent-bright" : "text-text-3 hover:text-text"} hover:bg-active`}
+              title={group ? `Group: ${group}` : "Assign to group"}
+              type="button"
+            >
+              <FolderSimple size={12} weight={group ? "fill" : "regular"} />
+            </button>
+            {showGroupInput && (
+              <div
+                className="absolute right-0 top-full mt-1 z-30 w-48 rounded border border-line bg-panel-2 shadow-[0_12px_32px_rgba(0,0,0,0.5)] overflow-hidden animate-scale-in"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="p-2">
+                  <input
+                    autoFocus
+                    value={groupInput}
+                    onChange={(e) => setGroupInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        onGroupChange(groupInput.trim());
+                        setShowGroupInput(false);
+                      }
+                      if (e.key === "Escape") setShowGroupInput(false);
+                    }}
+                    placeholder="Group name..."
+                    className="w-full h-7 px-2 rounded bg-inset border border-line-soft font-mono text-[11px] text-text placeholder:text-text-4 focus:border-accent transition-colors"
+                  />
+                </div>
+                {allGroups.length > 0 && (
+                  <div className="border-t border-line-soft max-h-32 overflow-auto">
+                    {allGroups.map((g) => (
+                      <button
+                        key={g}
+                        onClick={() => {
+                          onGroupChange(g);
+                          setShowGroupInput(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 text-[11px] hover:bg-hover transition-colors ${
+                          g === group ? "text-accent" : "text-text-2"
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {group && (
+                  <div className="border-t border-line-soft">
+                    <button
+                      onClick={() => {
+                        onGroupChange("");
+                        setShowGroupInput(false);
+                      }}
+                      className="w-full text-left px-3 py-1.5 text-[11px] text-text-3 hover:text-bad hover:bg-bad-soft transition-colors"
+                    >
+                      Remove from group
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <button
             onClick={(e) => {
               e.stopPropagation();

@@ -1,12 +1,32 @@
 use std::time::Instant;
 use rust_decimal::Decimal;
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{Manager, State};
 use tauri::AppHandle;
 
-use crate::app_db::{AppDb, ChatMessage};
+use crate::app_db::{AppDb, LlmMessage, LlmMessageContent, LlmMessageWithContents};
 use crate::db::{DbConn, SharedDbManager};
+use crate::mcp_server::{McpConversationContext, register_conversation, unregister_conversation};
+use crate::McpServerState;
 use crate::types::*;
+
+fn pg_err_str(e: tokio_postgres::Error) -> String {
+    if let Some(db) = e.as_db_error() {
+        let mut msg = format!("{}: {}", db.severity(), db.message());
+        if let Some(detail) = db.detail() {
+            msg.push_str(&format!("\nDetail: {}", detail));
+        }
+        if let Some(hint) = db.hint() {
+            msg.push_str(&format!("\nHint: {}", hint));
+        }
+        if let Some(pos) = db.position() {
+            msg.push_str(&format!("\nPosition: {:?}", pos));
+        }
+        msg
+    } else {
+        e.to_string()
+    }
+}
 
 fn escape_conn_value(s: &str) -> String {
     if s.is_empty() {
@@ -124,7 +144,7 @@ pub async fn test_connection(config: ConnectionConfig) -> Result<String, String>
             .await
             .map_err(|e| format!("Connection failed: {}", e))?;
         tokio::spawn(async move { conn.await.ok(); });
-        let row = client.query_one("SELECT version()", &[]).await.map_err(|e| e.to_string())?;
+        let row = client.query_one("SELECT version()", &[]).await.map_err(pg_err_str)?;
         let version: String = row.get(0);
         let elapsed = start.elapsed().as_millis();
         Ok(format!("{} ({}ms)", version, elapsed))
@@ -139,7 +159,7 @@ pub async fn test_connection(config: ConnectionConfig) -> Result<String, String>
             .await
             .map_err(|e| format!("Connection failed: {}", e))?;
         tokio::spawn(async move { conn.await.ok(); });
-        let row = client.query_one("SELECT version()", &[]).await.map_err(|e| e.to_string())?;
+        let row = client.query_one("SELECT version()", &[]).await.map_err(pg_err_str)?;
         let version: String = row.get(0);
         let elapsed = start.elapsed().as_millis();
         Ok(format!("{} ({}ms)", version, elapsed))
@@ -189,7 +209,7 @@ pub async fn get_databases(
                     &[],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             Ok(rows.iter().map(|r| r.get::<_, String>(0)).collect())
         }
     }
@@ -232,7 +252,7 @@ pub async fn get_schemas(
                     &[],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             Ok(rows
                 .iter()
                 .map(|r| {
@@ -281,7 +301,7 @@ pub async fn get_tables(
                     &[&schema],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             Ok(rows
                 .iter()
                 .map(|r| TableInfo {
@@ -341,7 +361,7 @@ pub async fn get_columns(
                     &[&schema, &table],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             Ok(rows
                 .iter()
                 .map(|r| ColumnDetail {
@@ -401,7 +421,7 @@ pub async fn get_indexes(
                     &[&schema, &table],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             Ok(rows
                 .iter()
                 .map(|r| IndexInfo {
@@ -460,7 +480,7 @@ pub async fn get_constraints(
                     &[&schema, &table],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             Ok(rows
                 .iter()
                 .map(|r| ConstraintInfo {
@@ -515,7 +535,7 @@ pub async fn get_functions(
                     &[&schema],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             Ok(rows
                 .iter()
                 .map(|r| FunctionInfo {
@@ -563,7 +583,7 @@ pub async fn execute_query(
                 let affected = client
                     .execute(&sql as &str, &[])
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(pg_err_str)?;
                 let elapsed = start.elapsed().as_millis();
                 return Ok(QueryResult {
                     columns: vec![],
@@ -578,7 +598,7 @@ pub async fn execute_query(
             let rows = client
                 .query(&sql as &str, &[])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
 
             let elapsed = start.elapsed().as_millis();
 
@@ -667,7 +687,7 @@ pub async fn get_table_data(
             let rows = client
                 .query(&sql as &str, &[])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
 
             let elapsed = start.elapsed().as_millis();
 
@@ -755,7 +775,7 @@ pub async fn get_row_count(
             let row = client
                 .query_one(&sql as &str, &[])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
 
             let count: i64 = row.get(0);
             Ok(count)
@@ -824,7 +844,7 @@ pub async fn update_cell(
                 where_clause,
             );
 
-            let affected = client.execute(&sql as &str, &[]).await.map_err(|e| e.to_string())?;
+            let affected = client.execute(&sql as &str, &[]).await.map_err(pg_err_str)?;
             if affected == 0 {
                 return Err("No rows matched — the row may have been modified or deleted".to_string());
             }
@@ -855,7 +875,7 @@ pub async fn insert_row(
                     qi_ident(&request.schema),
                     qi_ident(&request.table),
                 );
-                client.execute(&sql as &str, &[]).await.map_err(|e| e.to_string())?;
+                client.execute(&sql as &str, &[]).await.map_err(pg_err_str)?;
                 return Ok(());
             }
 
@@ -877,7 +897,7 @@ pub async fn insert_row(
                 vals.join(", "),
             );
 
-            client.execute(&sql as &str, &[]).await.map_err(|e| e.to_string())?;
+            client.execute(&sql as &str, &[]).await.map_err(pg_err_str)?;
             Ok(())
         }
     }
@@ -911,7 +931,7 @@ pub async fn delete_row(
                 where_clause,
             );
 
-            let affected = client.execute(&sql as &str, &[]).await.map_err(|e| e.to_string())?;
+            let affected = client.execute(&sql as &str, &[]).await.map_err(pg_err_str)?;
             Ok(affected)
         }
     }
@@ -961,7 +981,7 @@ pub async fn get_foreign_keys(
                     &[&schema, &table],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             Ok(rows
                 .iter()
                 .map(|r| ForeignKeyDetail {
@@ -1004,7 +1024,7 @@ pub async fn apply_changes(
     client
         .execute("BEGIN", &[])
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(pg_err_str)?;
 
     let rollback = |msg: String| async {
         let manager2 = db.lock().await;
@@ -1024,7 +1044,7 @@ pub async fn apply_changes(
         let sql = format!("DELETE FROM {} WHERE {}", tbl, where_clause);
         match client.execute(&sql as &str, &[]).await {
             Ok(n) => total_deleted += n,
-            Err(e) => return rollback(format!("Delete failed: {}", e)).await,
+            Err(e) => return rollback(format!("Delete failed: {}", pg_err_str(e))).await,
         }
     }
 
@@ -1054,7 +1074,7 @@ pub async fn apply_changes(
         );
         match client.execute(&sql as &str, &[]).await {
             Ok(n) => total_updated += n,
-            Err(e) => return rollback(format!("Update failed: {}", e)).await,
+            Err(e) => return rollback(format!("Update failed: {}", pg_err_str(e))).await,
         }
     }
 
@@ -1065,7 +1085,7 @@ pub async fn apply_changes(
             let sql = format!("INSERT INTO {} DEFAULT VALUES", tbl);
             match client.execute(&sql as &str, &[]).await {
                 Ok(n) => total_inserted += n,
-                Err(e) => return rollback(format!("Insert failed: {}", e)).await,
+                Err(e) => return rollback(format!("Insert failed: {}", pg_err_str(e))).await,
             }
         } else {
             let cols: Vec<String> = ins.columns.iter().map(|c| qi_ident(c)).collect();
@@ -1085,7 +1105,7 @@ pub async fn apply_changes(
             );
             match client.execute(&sql as &str, &[]).await {
                 Ok(n) => total_inserted += n,
-                Err(e) => return rollback(format!("Insert failed: {}", e)).await,
+                Err(e) => return rollback(format!("Insert failed: {}", pg_err_str(e))).await,
             }
         }
     }
@@ -1093,7 +1113,7 @@ pub async fn apply_changes(
     client
         .execute("COMMIT", &[])
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(pg_err_str)?;
 
     Ok(ApplyChangesResult {
         deleted: total_deleted,
@@ -1104,7 +1124,7 @@ pub async fn apply_changes(
 
 // ─── AI Assistance (streaming) ───
 
-fn build_ai_prompts(request: &AiRequest) -> (String, String, Vec<serde_json::Value>) {
+fn build_ai_prompts(request: &AiRequest) -> (String, String) {
     let is_sqlite = request.db_type == "sqlite";
     let db_intro = if is_sqlite {
         "You are Selekt — an expert SQLite engineer, relational database designer, and \
@@ -1276,16 +1296,213 @@ fn build_ai_prompts(request: &AiRequest) -> (String, String, Vec<serde_json::Val
         }
     }
 
-    let mut history: Vec<serde_json::Value> = Vec::new();
-    if let Some(ref conv) = request.conversation_history {
-        for msg in conv {
-            if !msg.content.is_empty() {
-                history.push(serde_json::json!({"role": msg.role, "content": msg.content}));
+    (system_parts, user_message)
+}
+
+/// Convert loaded LLM thread messages into Anthropic-native message format.
+fn history_to_anthropic(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Value> {
+    messages.iter().map(|msg| {
+        let blocks: Vec<serde_json::Value> = msg.contents.iter().filter_map(|c| {
+            let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
+            match c.content_type.as_str() {
+                "text" => {
+                    let text = parsed["text"].as_str().unwrap_or_default();
+                    if text.is_empty() { return None; }
+                    Some(serde_json::json!({"type": "text", "text": text}))
+                }
+                "thinking" => {
+                    let thinking = parsed["thinking"].as_str().unwrap_or_default();
+                    let sig = parsed["signature"].as_str().unwrap_or_default();
+                    if thinking.is_empty() { return None; }
+                    Some(serde_json::json!({"type": "thinking", "thinking": thinking, "signature": sig}))
+                }
+                "tool_use" => {
+                    let id = parsed["id"].as_str().unwrap_or_default();
+                    let name = parsed["name"].as_str().unwrap_or_default();
+                    let input = &parsed["input"];
+                    Some(serde_json::json!({"type": "tool_use", "id": id, "name": name, "input": input}))
+                }
+                "tool_result" => {
+                    let tool_use_id = parsed["toolUseId"].as_str().unwrap_or_default();
+                    let content = parsed["content"].as_str().unwrap_or_default();
+                    let is_error = parsed["isError"].as_bool().unwrap_or(false);
+                    Some(serde_json::json!({"type": "tool_result", "tool_use_id": tool_use_id, "content": content, "is_error": is_error}))
+                }
+                _ => None,
             }
+        }).collect();
+        serde_json::json!({"role": msg.role, "content": blocks})
+    }).collect()
+}
+
+/// Convert loaded LLM thread messages into OpenAI-compatible message format.
+fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Value> {
+    let mut result = Vec::new();
+    for msg in messages {
+        match msg.role.as_str() {
+            "user" => {
+                let first_type = msg.contents.first().map(|c| c.content_type.as_str()).unwrap_or("");
+                if first_type == "tool_result" {
+                    for c in &msg.contents {
+                        if c.content_type == "tool_result" {
+                            let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
+                            let tool_call_id = parsed["toolUseId"].as_str().unwrap_or_default();
+                            let content = parsed["content"].as_str().unwrap_or_default();
+                            result.push(serde_json::json!({"role": "tool", "tool_call_id": tool_call_id, "content": content}));
+                        }
+                    }
+                } else {
+                    let text: String = msg.contents.iter().filter_map(|c| {
+                        if c.content_type == "text" {
+                            let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
+                            parsed["text"].as_str().map(|s| s.to_string())
+                        } else { None }
+                    }).collect::<Vec<_>>().join("\n");
+                    if !text.is_empty() {
+                        result.push(serde_json::json!({"role": "user", "content": text}));
+                    }
+                }
+            }
+            "assistant" => {
+                let mut text_parts = Vec::new();
+                let mut tool_calls = Vec::new();
+                for c in &msg.contents {
+                    let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
+                    match c.content_type.as_str() {
+                        "text" => {
+                            if let Some(t) = parsed["text"].as_str() {
+                                if !t.is_empty() { text_parts.push(t.to_string()); }
+                            }
+                        }
+                        "tool_use" => {
+                            let id = parsed["id"].as_str().unwrap_or_default();
+                            let name = parsed["name"].as_str().unwrap_or_default();
+                            let input = &parsed["input"];
+                            tool_calls.push(serde_json::json!({
+                                "id": id, "type": "function",
+                                "function": {"name": name, "arguments": input.to_string()}
+                            }));
+                        }
+                        _ => {}
+                    }
+                }
+                let mut entry = serde_json::json!({"role": "assistant"});
+                if !text_parts.is_empty() {
+                    entry["content"] = serde_json::Value::String(text_parts.join("\n"));
+                }
+                if !tool_calls.is_empty() {
+                    entry["tool_calls"] = serde_json::Value::Array(tool_calls);
+                }
+                result.push(entry);
+            }
+            _ => {}
         }
     }
+    result
+}
 
-    (system_parts, user_message, history)
+/// Convert loaded LLM thread messages into Gemini-compatible message format.
+fn history_to_gemini(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Value> {
+    let mut result = Vec::new();
+    for msg in messages {
+        let role = if msg.role == "assistant" { "model" } else { &msg.role };
+        let mut parts = Vec::new();
+        for c in &msg.contents {
+            let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
+            match c.content_type.as_str() {
+                "text" => {
+                    if let Some(t) = parsed["text"].as_str() {
+                        if !t.is_empty() { parts.push(serde_json::json!({"text": t})); }
+                    }
+                }
+                "tool_use" => {
+                    let name = parsed["name"].as_str().unwrap_or_default();
+                    let args = &parsed["input"];
+                    parts.push(serde_json::json!({"functionCall": {"name": name, "args": args}}));
+                }
+                "tool_result" => {
+                    let name = parsed["name"].as_str().unwrap_or(
+                        parsed["toolUseId"].as_str().unwrap_or_default()
+                    );
+                    let content = parsed["content"].as_str().unwrap_or_default();
+                    let resp: serde_json::Value = serde_json::from_str(content).unwrap_or_else(|_| serde_json::json!({"result": content}));
+                    parts.push(serde_json::json!({"functionResponse": {"name": name, "response": resp}}));
+                }
+                _ => {}
+            }
+        }
+        if !parts.is_empty() {
+            result.push(serde_json::json!({"role": role, "parts": parts}));
+        }
+    }
+    result
+}
+
+/// Convert loaded LLM thread messages into XML format for Claude CLI.
+fn history_to_claude_cli_xml(messages: &[LlmMessageWithContents]) -> String {
+    if messages.is_empty() { return String::new(); }
+    let mut parts = vec!["<conversation_history>".to_string()];
+    for msg in messages {
+        parts.push(format!("<message role=\"{}\">", msg.role));
+        for c in &msg.contents {
+            let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
+            match c.content_type.as_str() {
+                "text" => {
+                    if let Some(t) = parsed["text"].as_str() { parts.push(t.to_string()); }
+                }
+                "tool_use" => {
+                    let name = parsed["name"].as_str().unwrap_or("?");
+                    let input = &parsed["input"];
+                    parts.push(format!("[Tool call: {} — {}]", name, input));
+                }
+                "tool_result" => {
+                    let content = parsed["content"].as_str().unwrap_or("");
+                    parts.push(format!("[Tool result: {}]", truncate_utf8(content, 500)));
+                }
+                _ => {}
+            }
+        }
+        parts.push("</message>".to_string());
+    }
+    parts.push("</conversation_history>".to_string());
+    parts.join("\n")
+}
+
+/// Helper to persist a message with content blocks to the app DB.
+fn persist_llm_message(
+    app_db: &AppDb,
+    session_id: &str,
+    idx: i64,
+    role: &str,
+    model_id: &str,
+    contents: &[(String, serde_json::Value)], // (type, content_json)
+) -> String {
+    let uid = uuid::Uuid::new_v4().to_string();
+    let msg = LlmMessage {
+        uid: uid.clone(),
+        session_id: session_id.to_string(),
+        idx,
+        role: role.to_string(),
+        model_id: model_id.to_string(),
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+        created_at: String::new(),
+    };
+    let content_rows: Vec<LlmMessageContent> = contents.iter().enumerate().map(|(i, (ctype, cjson))| {
+        LlmMessageContent {
+            uid: uuid::Uuid::new_v4().to_string(),
+            message_uid: uid.clone(),
+            idx: i as i64,
+            content_type: ctype.clone(),
+            content: cjson.to_string(),
+        }
+    }).collect();
+    if let Err(e) = app_db.save_llm_message(&msg, &content_rows) {
+        log::error!("[AI] Failed to persist message: {}", e);
+    }
+    uid
 }
 
 /// Parse SSE-formatted byte stream, extracting text deltas and sending them via channel.
@@ -1346,7 +1563,7 @@ const AI_TOOLS_OPENAI: &str = r#"[
   {"type":"function","function":{"name":"query_chart","description":"Run a SQL query and render the results as a chart inline in the chat. The query is executed server-side and data never passes through you — this is token-efficient for large result sets. Write SQL that returns columns suitable for the chart type (e.g. a label column and one or more numeric columns).","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"SQL query that returns the chart data (label column + numeric columns)"},"chart_type":{"type":"string","enum":["bar","line","area","pie","scatter"],"description":"The type of chart to render"},"title":{"type":"string","description":"Chart title"},"x_key":{"type":"string","description":"Column name from query results for the X axis / labels"},"y_key":{"type":"string","description":"Column name from query results for the primary Y axis values"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"}}},"description":"Optional: multiple Y columns for multi-series charts"}},"required":["sql","chart_type","title","x_key","y_key"]}}}
 ]"#;
 
-const AI_TOOLS_ANTHROPIC: &str = r#"[
+pub const AI_TOOLS_ANTHROPIC: &str = r#"[
   {"name":"run_readonly_query","description":"Execute a read-only SQL query against the connected database. Returns up to 50 rows. Use for sampling data, checking counts, verifying query correctness.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The SELECT query to execute"}},"required":["sql"]}},
   {"name":"explain_query","description":"Run EXPLAIN ANALYZE on a query to get its execution plan. Use for performance analysis and optimization.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The SQL query to explain"}},"required":["sql"]}},
   {"name":"list_databases","description":"List all databases on the server. Use to find which database to connect to.","input_schema":{"type":"object","properties":{},"required":[]}},
@@ -1390,6 +1607,18 @@ fn history_to_gemini_contents(history: &[serde_json::Value]) -> Vec<serde_json::
             }))
         })
         .collect()
+}
+
+/// Public wrapper for MCP server to call into the tool executor.
+pub async fn execute_tool_public(
+    app: &AppHandle,
+    db: &SharedDbManager,
+    connection_id: &str,
+    tool_name: &str,
+    tool_input: &serde_json::Value,
+    on_event: &Channel<AiStreamEvent>,
+) -> Result<String, String> {
+    execute_tool(app, db, connection_id, tool_name, tool_input, on_event).await
 }
 
 async fn execute_tool(
@@ -1511,7 +1740,7 @@ async fn execute_tool(
             let client = manager.get_client(connection_id)?;
             drop(manager);
 
-            let rows = client.query(sql, &[]).await.map_err(|e| e.to_string())?;
+            let rows = client.query(sql, &[]).await.map_err(pg_err_str)?;
             if rows.is_empty() {
                 return Ok("Query returned 0 rows — nothing to chart.".to_string());
             }
@@ -1572,7 +1801,7 @@ async fn execute_tool(
                 let manager = db.lock().await;
                 let client = manager.get_client(connection_id)?;
                 drop(manager);
-                let rows = client.query(sql, &[]).await.map_err(|e| e.to_string())?;
+                let rows = client.query(sql, &[]).await.map_err(pg_err_str)?;
                 if rows.is_empty() {
                     return Ok("Query returned 0 rows — nothing to export.".to_string());
                 }
@@ -1635,7 +1864,7 @@ async fn execute_tool(
                     &[],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             let mut out = String::from("Databases:\n");
             for row in &rows {
                 let name: String = row.get(0);
@@ -1657,7 +1886,7 @@ async fn execute_tool(
                     &[],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
             let mut out = String::from("Schemas:\n");
             for row in &rows {
                 let name: String = row.get(0);
@@ -1700,7 +1929,7 @@ async fn execute_tool(
                  ORDER BY c.relname",
                 schema.replace('\'', "''")
             );
-            let rows = client.query(&sql, &[]).await.map_err(|e| e.to_string())?;
+            let rows = client.query(&sql, &[]).await.map_err(pg_err_str)?;
             let mut out = String::from("Tables in schema:\n");
             for row in &rows {
                 let name: String = row.get(0);
@@ -1750,7 +1979,7 @@ async fn execute_tool(
                 schema = schema.replace('\'', "''"),
                 table = table.replace('\'', "''")
             );
-            let col_rows = client.query(&col_sql, &[]).await.map_err(|e| e.to_string())?;
+            let col_rows = client.query(&col_sql, &[]).await.map_err(pg_err_str)?;
 
             let mut out = format!("Table {}.{}:\n\nColumns:\n", schema, table);
             for row in &col_rows {
@@ -1850,7 +2079,7 @@ async fn execute_tool(
                 .await;
             match result {
                 Err(_) => {
-                    client.execute("BEGIN READ ONLY", &[]).await.map_err(|e| e.to_string())?;
+                    client.execute("BEGIN READ ONLY", &[]).await.map_err(pg_err_str)?;
                     client.execute("SET LOCAL statement_timeout = '5s'", &[]).await.ok();
                     let rows_result = client.query(sql, &[]).await;
                     client.execute("ROLLBACK", &[]).await.ok();
@@ -1892,7 +2121,7 @@ async fn execute_tool(
             let manager = db.lock().await;
             let client = manager.get_client(connection_id)?;
             drop(manager);
-            client.execute("BEGIN READ ONLY", &[]).await.map_err(|e| e.to_string())?;
+            client.execute("BEGIN READ ONLY", &[]).await.map_err(pg_err_str)?;
             client.execute("SET LOCAL statement_timeout = '10s'", &[]).await.ok();
             let explain_sql = format!("EXPLAIN (ANALYZE, COSTS, BUFFERS, FORMAT TEXT) {}", sql);
             let result = client.query(&explain_sql, &[]).await;
@@ -1911,6 +2140,10 @@ async fn execute_tool(
 
         _ => Err(format!("Unknown tool: {}", tool_name)),
     }
+}
+
+pub fn truncate_utf8_public(s: &str, max_bytes: usize) -> String {
+    truncate_utf8(s, max_bytes)
 }
 
 fn truncate_utf8(s: &str, max_bytes: usize) -> String {
@@ -1961,35 +2194,71 @@ pub async fn ai_assist_stream(
         .timeout(std::time::Duration::from_secs(120))
         .build()
         .map_err(|e| e.to_string())?;
-    // Replace the full schema dump with focused context for the active table.
-    // The AI has list_tables / describe_table tools to discover anything else.
+    // Build a lightweight schema context: just table names for orientation.
+    // The AI uses list_tables / describe_table tools to discover column details.
+    // If the user is viewing a specific table, include focused detail for that table + FK neighbors.
     let mut request = request;
-    if let (Some(ref conn_id), Some(ref active_table)) =
-        (request.connection_id.clone(), request.active_table.clone())
-    {
+    if let Some(ref conn_id) = request.connection_id.clone() {
         let active_schema = request.active_schema.clone().unwrap_or_else(|| "public".to_string());
-        if let Ok(focused) = async {
+        let active_table = request.active_table.clone();
+        if let Ok(ctx) = async {
             let manager = db.lock().await;
-            let conn = manager.get_conn(&conn_id)?;
+            let conn = manager.get_conn(conn_id)?;
             drop(manager);
             match conn {
                 DbConn::Sqlite(c) => {
                     let s = active_schema.clone();
                     let t = active_table.clone();
-                    tokio::task::spawn_blocking(move || crate::sqlite::get_focused_schema_context(&c, &s, &t))
-                        .await.map_err(|e| e.to_string())?
+                    tokio::task::spawn_blocking(move || {
+                        let listing = crate::sqlite::get_table_listing(&c, &s)?;
+                        let focused = if let Some(ref tbl) = t {
+                            crate::sqlite::get_focused_schema_context(&c, &s, tbl).ok()
+                        } else { None };
+                        Ok::<_, String>(build_lightweight_context(&listing, focused.as_deref()))
+                    }).await.map_err(|e| e.to_string())?
                 }
-                DbConn::Postgres(client) => get_focused_schema_context(&client, &active_schema, &active_table).await,
+                DbConn::Postgres(client) => {
+                    let listing = get_table_listing(&client, &active_schema).await?;
+                    let focused = if let Some(ref tbl) = active_table {
+                        get_focused_schema_context(&client, &active_schema, tbl).await.ok()
+                    } else { None };
+                    Ok(build_lightweight_context(&listing, focused.as_deref()))
+                }
             }
         }.await {
-            request.schema_context = focused;
+            request.schema_context = ctx;
         }
     }
 
-    let (system_prompt, user_message, history) = build_ai_prompts(&request);
+    let (system_prompt, user_message) = build_ai_prompts(&request);
     let mut full_content = String::new();
     let has_db = request.connection_id.is_some();
     let conn_id = request.connection_id.clone().unwrap_or_default();
+    let session_id = request.session_id.clone().unwrap_or_default();
+    let model_id = request.model.clone().unwrap_or_default();
+
+    // Load thread history from DB and persist the new user message
+    let app_db: State<'_, AppDb> = app.state();
+    let db_messages = if !session_id.is_empty() {
+        app_db.load_thread_messages(&session_id).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let msg_idx = db_messages.last().map_or(0, |m| m.idx + 1);
+
+    if !session_id.is_empty() {
+        persist_llm_message(
+            &app_db, &session_id, msg_idx, "user", &model_id,
+            &[("text".to_string(), serde_json::json!({"text": &request.prompt}))],
+        );
+    }
+
+    // Convert history to provider-native format
+    let history: Vec<serde_json::Value> = match request.provider.as_str() {
+        "anthropic" => history_to_anthropic(&db_messages),
+        "gemini" => history_to_gemini(&db_messages),
+        _ => history_to_openai(&db_messages),
+    };
 
     log::info!("[AI] Starting stream: provider={}, has_db={}, history_len={}", request.provider, has_db, history.len());
 
@@ -1997,7 +2266,7 @@ pub async fn ai_assist_stream(
         "anthropic" => {
             let model = request
                 .model
-                .unwrap_or_else(|| "claude-sonnet-4-20250514".to_string());
+                .unwrap_or_else(|| "claude-sonnet-5".to_string());
             let mut messages = history.clone();
             messages.push(serde_json::json!({"role": "user", "content": user_message}));
 
@@ -2044,6 +2313,8 @@ pub async fn ai_assist_stream(
                     let mut current_tool_name = String::new();
                     let mut current_tool_id = String::new();
                     let mut current_tool_input = String::new();
+                    let mut current_thinking = String::new();
+                    let mut current_signature = String::new();
 
                     let mut buf = String::new();
                     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
@@ -2062,30 +2333,60 @@ pub async fn ai_assist_stream(
                                 "content_block_start" => {
                                     let block = &json["content_block"];
                                     current_block_type = block["type"].as_str().unwrap_or("").to_string();
-                                    if current_block_type == "text" {
-                                        current_text.clear();
-                                    } else if current_block_type == "tool_use" {
-                                        current_tool_name = block["name"].as_str().unwrap_or("").to_string();
-                                        current_tool_id = block["id"].as_str().unwrap_or("").to_string();
-                                        current_tool_input.clear();
+                                    match current_block_type.as_str() {
+                                        "text" => { current_text.clear(); }
+                                        "tool_use" => {
+                                            current_tool_name = block["name"].as_str().unwrap_or("").to_string();
+                                            current_tool_id = block["id"].as_str().unwrap_or("").to_string();
+                                            current_tool_input.clear();
+                                        }
+                                        "thinking" => {
+                                            current_thinking.clear();
+                                            current_signature.clear();
+                                            let _ = on_event.send(AiStreamEvent::Thinking);
+                                        }
+                                        _ => {}
                                     }
                                 }
                                 "content_block_delta" => {
                                     let delta = &json["delta"];
-                                    if delta["type"] == "text_delta" {
-                                        if let Some(t) = delta["text"].as_str() {
-                                            current_text.push_str(t);
-                                            full_content.push_str(t);
-                                            let _ = on_event.send(AiStreamEvent::Delta { content: t.to_string() });
+                                    let delta_type = delta["type"].as_str().unwrap_or("");
+                                    match delta_type {
+                                        "text_delta" => {
+                                            if let Some(t) = delta["text"].as_str() {
+                                                current_text.push_str(t);
+                                                full_content.push_str(t);
+                                                let _ = on_event.send(AiStreamEvent::Delta { content: t.to_string() });
+                                            }
                                         }
-                                    } else if delta["type"] == "input_json_delta" {
-                                        if let Some(p) = delta["partial_json"].as_str() {
-                                            current_tool_input.push_str(p);
+                                        "input_json_delta" => {
+                                            if let Some(p) = delta["partial_json"].as_str() {
+                                                current_tool_input.push_str(p);
+                                            }
                                         }
+                                        "thinking_delta" => {
+                                            if let Some(t) = delta["thinking"].as_str() {
+                                                current_thinking.push_str(t);
+                                            }
+                                        }
+                                        "signature_delta" => {
+                                            if let Some(s) = delta["signature"].as_str() {
+                                                current_signature.push_str(s);
+                                            }
+                                        }
+                                        _ => {}
                                     }
                                 }
                                 "content_block_stop" => {
-                                    if current_block_type == "text" {
+                                    if current_block_type == "thinking" {
+                                        if !current_thinking.is_empty() {
+                                            assistant_content.push(serde_json::json!({
+                                                "type": "thinking",
+                                                "thinking": current_thinking,
+                                                "signature": current_signature
+                                            }));
+                                        }
+                                    } else if current_block_type == "text" {
                                         assistant_content.push(serde_json::json!({
                                             "type": "text",
                                             "text": current_text
@@ -2147,6 +2448,38 @@ pub async fn ai_assist_stream(
                     }
 
                     messages.push(serde_json::json!({"role": "assistant", "content": assistant_content}));
+
+                    // Persist assistant message content blocks (every round, including the final one)
+                    let persisted_assistant = if !session_id.is_empty() {
+                        let assist_idx = msg_idx + 1 + (round as i64 * 2);
+                        let mut blocks: Vec<(String, serde_json::Value)> = Vec::new();
+                        for ac in &assistant_content {
+                            let ctype = ac["type"].as_str().unwrap_or("text");
+                            match ctype {
+                                "text" => blocks.push(("text".to_string(), serde_json::json!({"text": ac["text"]}))),
+                                "thinking" => blocks.push(("thinking".to_string(), serde_json::json!({"thinking": ac["thinking"], "signature": ac["signature"]}))),
+                                "tool_use" => blocks.push(("tool_use".to_string(), serde_json::json!({"id": ac["id"], "name": ac["name"], "input": ac["input"]}))),
+                                _ => {}
+                            }
+                        }
+                        if !blocks.is_empty() {
+                            persist_llm_message(&app_db, &session_id, assist_idx, "assistant", &model_id, &blocks);
+                            true
+                        } else { false }
+                    } else { false };
+
+                    // Persist tool results whenever tools were used
+                    if !tool_results.is_empty() && !session_id.is_empty() {
+                        let tr_idx = msg_idx + 2 + (round as i64 * 2);
+                        let blocks: Vec<(String, serde_json::Value)> = tool_results.iter().map(|tr| {
+                            ("tool_result".to_string(), serde_json::json!({
+                                "toolUseId": tr["tool_use_id"],
+                                "content": tr["content"],
+                                "isError": false
+                            }))
+                        }).collect();
+                        persist_llm_message(&app_db, &session_id, tr_idx, "user", "", &blocks);
+                    }
 
                     if has_tool_use && stop_reason == "tool_use" {
                         if round + 1 >= max_tool_rounds {
@@ -2512,6 +2845,23 @@ pub async fn ai_assist_stream(
                 Ok(())
             }
         }
+        "claude-cli" => {
+            run_claude_cli(
+                &app,
+                &db,
+                &on_event,
+                &conn_id,
+                &system_prompt,
+                &user_message,
+                &db_messages,
+                &mut full_content,
+                has_db,
+                request.model.as_deref(),
+                &session_id,
+                &model_id,
+            )
+            .await
+        }
         _ => {
             let base = request
                 .base_url
@@ -2696,6 +3046,22 @@ pub async fn ai_assist_stream(
         Ok(()) => {
             let sql = extract_sql_from_response(&full_content);
             log::info!("[AI] Stream finished successfully ({} chars, sql={})", full_content.len(), sql.is_some());
+
+            // Persist final assistant message if not already persisted by the tool loop
+            if !session_id.is_empty() && !full_content.is_empty() {
+                let current_count = app_db.get_message_count(&session_id).unwrap_or(0);
+                let last_db_msg = app_db.load_thread_messages(&session_id).ok()
+                    .and_then(|msgs| msgs.last().cloned());
+                let already_persisted = last_db_msg.as_ref()
+                    .map_or(false, |m| m.role == "assistant");
+                if !already_persisted {
+                    persist_llm_message(
+                        &app_db, &session_id, current_count, "assistant", &model_id,
+                        &[("text".to_string(), serde_json::json!({"text": &full_content}))],
+                    );
+                }
+            }
+
             let _ = on_event.send(AiStreamEvent::Done {
                 content: full_content,
                 sql,
@@ -2764,6 +3130,66 @@ pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixRespon
             } else {
                 Err(format!("Failed to parse fix response: {}", &response_text[..response_text.len().min(200)]))
             }
+        }
+    }
+}
+
+// ─── AI Explain Plan ───
+
+#[tauri::command]
+pub async fn ai_explain_plan(
+    request: crate::types::AiExplainPlanRequest,
+) -> Result<crate::types::AiExplainPlanResponse, String> {
+    let http = reqwest::Client::new();
+
+    let system_prompt = format!(
+        "You are a PostgreSQL query performance expert. Analyze the EXPLAIN plan and return ONLY \
+         a JSON object with these fields:\n\
+         - \"summary\": A 2-3 sentence plain-English explanation of what the query does and how the \
+           database executes it. Mention total execution time if available.\n\
+         - \"bottlenecks\": An array of strings, each describing a specific performance issue found \
+           in the plan (e.g. sequential scans on large tables, high row removal from filters, \
+           nested loops with many iterations, sort operations on large sets). Empty array if the \
+           plan looks efficient.\n\
+         - \"suggestions\": An array of objects, each with \"description\" (what to do and why) and \
+           optionally \"sql\" (the DDL/DML to implement it, e.g. CREATE INDEX). Empty array if no \
+           improvements are needed.\n\n\
+         No markdown, no code fences, just raw JSON.\n\n\
+         DATABASE SCHEMA:\n{}",
+        request.schema_context
+    );
+
+    let user_message = format!(
+        "Analyze this query plan:\n\nSQL:\n```sql\n{}\n```\n\nEXPLAIN output:\n```json\n{}\n```",
+        request.sql, request.plan_json
+    );
+
+    let response_text = call_ai_simple(
+        &http,
+        &request.provider,
+        &request.api_key,
+        request.model.as_deref(),
+        request.base_url.as_deref(),
+        &system_prompt,
+        &user_message,
+    )
+    .await?;
+
+    let cleaned = response_text
+        .trim()
+        .trim_start_matches("```json")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .trim();
+
+    match serde_json::from_str::<crate::types::AiExplainPlanResponse>(cleaned) {
+        Ok(result) => Ok(result),
+        Err(_) => {
+            Ok(crate::types::AiExplainPlanResponse {
+                summary: response_text.trim().to_string(),
+                bottlenecks: vec![],
+                suggestions: vec![],
+            })
         }
     }
 }
@@ -2871,6 +3297,7 @@ fn parse_generate_fallback(text: &str) -> Result<AiGenerateSqlResponse, String> 
 
 #[tauri::command]
 pub async fn ai_generate_sql(
+    app: AppHandle,
     db: State<'_, SharedDbManager>,
     request: AiGenerateSqlRequest,
 ) -> Result<AiGenerateSqlResponse, String> {
@@ -2915,7 +3342,7 @@ pub async fn ai_generate_sql(
                         &[],
                     )
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(pg_err_str)?;
                 let mut listing = String::new();
                 for row in &rows {
                     let schema: String = row.get(0);
@@ -3197,6 +3624,18 @@ pub async fn ai_generate_sql(
             parse_generate_fallback(text)
         }
 
+        "claude-cli" => {
+            run_claude_cli_generate_sql(
+                &app,
+                &db,
+                &request.connection_id,
+                &system_prompt,
+                &user_message,
+                request.model.as_deref(),
+            )
+            .await
+        }
+
         _ => {
             let base = request.base_url.as_deref().unwrap_or("https://api.openai.com/v1");
             let model = request.model.as_deref().unwrap_or("gpt-4o-mini");
@@ -3302,6 +3741,131 @@ pub async fn ai_generate_sql(
             Err("Query generation exceeded maximum rounds".to_string())
         }
     }
+}
+
+/// Claude CLI implementation for SQL generation.
+/// Uses MCP tools for DB discovery, then extracts the final SQL via structured output.
+async fn run_claude_cli_generate_sql(
+    app: &AppHandle,
+    db: &SharedDbManager,
+    connection_id: &str,
+    system_prompt: &str,
+    user_message: &str,
+    model: Option<&str>,
+) -> Result<AiGenerateSqlResponse, String> {
+    let claude_path = find_claude_binary()?;
+    let mcp_state: tauri::State<'_, McpServerState> = app.state();
+    let mcp_addr = mcp_state.addr;
+    let conversations = mcp_state.conversations.clone();
+    let has_db = !connection_id.is_empty();
+
+    if has_db {
+        let noop_channel = tauri::ipc::Channel::<AiStreamEvent>::new(|_| Ok(()));
+        register_conversation(
+            &conversations,
+            connection_id,
+            McpConversationContext {
+                on_event: noop_channel,
+                app_handle: app.clone(),
+                tool_results: std::sync::Mutex::new(Vec::new()),
+            },
+        )
+        .await;
+    }
+
+    let prompt = format!(
+        "{}\n\nUse the available tools to investigate the database schema, then respond with ONLY a JSON object containing \
+         \"sql\" and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
+        user_message
+    );
+
+    let mut cmd = tokio::process::Command::new(&claude_path);
+    cmd.arg("-p")
+        .arg(&prompt)
+        .arg("--system-prompt")
+        .arg(system_prompt)
+        .arg("--output-format")
+        .arg("json")
+        .arg("--no-session-persistence")
+        .arg("--max-turns").arg("30")
+        .arg("--json-schema")
+        .arg(r#"{"type":"object","properties":{"sql":{"type":"string"},"explanation":{"type":"string"}},"required":["sql","explanation"]}"#);
+
+    if let Some(m) = model {
+        if !m.is_empty() {
+            cmd.arg("--model").arg(m);
+        }
+    }
+
+    if has_db {
+        let config = serde_json::json!({
+            "mcpServers": {
+                "selekt": {
+                    "type": "http",
+                    "url": format!("http://{}/mcp/{}", mcp_addr, connection_id)
+                }
+            }
+        });
+        let tmp_dir = std::env::temp_dir().join("selekt-mcp");
+        std::fs::create_dir_all(&tmp_dir).ok();
+        let config_path = tmp_dir.join(format!("mcp-gen-{}.json", connection_id));
+        std::fs::write(&config_path, serde_json::to_string_pretty(&config).unwrap())
+            .map_err(|e| format!("Failed to write MCP config: {}", e))?;
+        cmd.arg("--mcp-config").arg(&config_path)
+            .arg("--strict-mcp-config")
+            .arg("--allowedTools").arg("mcp__selekt__run_readonly_query,mcp__selekt__describe_table,mcp__selekt__list_tables,mcp__selekt__list_schemas");
+    } else {
+        cmd.arg("--tools").arg("");
+    }
+
+    let output = cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .await
+        .map_err(|e| format!("Failed to run claude: {}", e))?;
+
+    if has_db {
+        unregister_conversation(&conversations, connection_id).await;
+    }
+
+    let stderr_str = String::from_utf8_lossy(&output.stderr);
+    let stdout_str = String::from_utf8_lossy(&output.stdout);
+    log::info!("[AI] Claude CLI generate_sql exit={}, stdout={} bytes, stderr={} bytes",
+        output.status.code().unwrap_or(-1), stdout_str.len(), stderr_str.len());
+
+    if !output.status.success() {
+        log::error!("[AI] Claude CLI generate_sql stderr: {}", stderr_str);
+        return Err(format!("Claude CLI error: {}", stderr_str));
+    }
+
+    if stdout_str.trim().is_empty() {
+        log::error!("[AI] Claude CLI generate_sql: empty stdout");
+        return Err("Claude CLI returned empty output".to_string());
+    }
+
+    let json: serde_json::Value = serde_json::from_str(&stdout_str)
+        .map_err(|e| {
+            log::error!("[AI] Claude CLI generate_sql parse error: {}. Raw output: {}", e, &stdout_str[..stdout_str.len().min(500)]);
+            format!("Failed to parse Claude CLI output: {}", e)
+        })?;
+
+    log::debug!("[AI] Claude CLI generate_sql JSON keys: {:?}", json.as_object().map(|o| o.keys().collect::<Vec<_>>()));
+
+    if let Some(structured) = json.get("structured_output") {
+        return Ok(AiGenerateSqlResponse {
+            sql: structured["sql"].as_str().unwrap_or("").to_string(),
+            explanation: structured["explanation"].as_str().unwrap_or("").to_string(),
+        });
+    }
+
+    if let Some(result_text) = json["result"].as_str() {
+        return parse_generate_fallback(result_text);
+    }
+
+    log::error!("[AI] Claude CLI generate_sql: no structured_output or result in response: {}", &stdout_str[..stdout_str.len().min(500)]);
+    Err("No result from Claude CLI".to_string())
 }
 
 // ─── AI Inline Edit (for codemirror-ai) ───
@@ -3440,6 +4004,9 @@ async fn call_ai_simple(
             let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
             Ok(json["message"]["content"].as_str().unwrap_or("").to_string())
         }
+        "claude-cli" => {
+            call_claude_cli_simple(system_prompt, user_message, model).await
+        }
         _ => {
             let base = base_url.unwrap_or("https://api.openai.com/v1");
             let model = model.unwrap_or("gpt-4o-mini");
@@ -3465,6 +4032,629 @@ async fn call_ai_simple(
             Ok(json["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string())
         }
     }
+}
+
+// ─── Claude CLI Provider ───
+
+/// Resolve the Claude CLI binary path.
+fn find_claude_binary() -> Result<String, String> {
+    // Check common locations
+    for candidate in &["claude", "/usr/local/bin/claude", "/opt/homebrew/bin/claude"] {
+        if let Ok(output) = std::process::Command::new("which")
+            .arg(candidate)
+            .output()
+        {
+            if output.status.success() {
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !path.is_empty() {
+                    return Ok(path);
+                }
+            }
+        }
+    }
+    Err("Claude Code CLI not found. Install it from https://code.claude.com".to_string())
+}
+
+/// Write a temporary MCP config file for this session.
+fn write_mcp_config(mcp_addr: &std::net::SocketAddr, connection_id: &str) -> Result<std::path::PathBuf, String> {
+    let config = serde_json::json!({
+        "mcpServers": {
+            "selekt": {
+                "type": "http",
+                "url": format!("http://{}/mcp/{}", mcp_addr, connection_id)
+            }
+        }
+    });
+
+    let tmp_dir = std::env::temp_dir().join("selekt-mcp");
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("Failed to create temp dir: {}", e))?;
+    let config_path = tmp_dir.join(format!("mcp-{}.json", connection_id));
+    std::fs::write(&config_path, serde_json::to_string_pretty(&config).unwrap())
+        .map_err(|e| format!("Failed to write MCP config: {}", e))?;
+    Ok(config_path)
+}
+
+const FC_OPEN: &str = "<function_calls>";
+const FC_CLOSE: &str = "</function_calls>";
+
+/// Incrementally strips Claude's text-based `<function_calls> … </function_calls>`
+/// tool-call XML out of a streaming text response so the raw markup is never
+/// shown to the user. `push` returns only the prose that is safe to display now;
+/// bytes that might be the start of an `<function_calls>` marker are held back
+/// until more text arrives.
+#[derive(Default)]
+struct ToolXmlFilter {
+    pending: String,
+    in_block: bool,
+}
+
+impl ToolXmlFilter {
+    fn push(&mut self, chunk: &str) -> String {
+        self.pending.push_str(chunk);
+        let mut out = String::new();
+        loop {
+            if self.in_block {
+                if let Some(pos) = self.pending.find(FC_CLOSE) {
+                    self.pending.drain(..pos + FC_CLOSE.len());
+                    self.in_block = false;
+                } else {
+                    break;
+                }
+            } else if let Some(pos) = self.pending.find(FC_OPEN) {
+                out.push_str(&self.pending[..pos]);
+                self.pending.drain(..pos + FC_OPEN.len());
+                self.in_block = true;
+            } else {
+                let hold = tail_prefix_len(&self.pending, FC_OPEN);
+                let emit_to = self.pending.len() - hold;
+                out.push_str(&self.pending[..emit_to]);
+                self.pending.drain(..emit_to);
+                break;
+            }
+        }
+        out
+    }
+
+    fn finish(&mut self) -> String {
+        if self.in_block {
+            self.pending.clear();
+            String::new()
+        } else {
+            std::mem::take(&mut self.pending)
+        }
+    }
+}
+
+/// Number of trailing bytes of `buf` that form a prefix of `marker` (so an
+/// incremental parser can hold them back in case the marker is split across
+/// chunks). `marker` must be ASCII.
+fn tail_prefix_len(buf: &str, marker: &str) -> usize {
+    let max = marker.len().min(buf.len());
+    for k in (1..=max).rev() {
+        let tail = &buf.as_bytes()[buf.len() - k..];
+        if marker.as_bytes().starts_with(tail) {
+            return k;
+        }
+    }
+    0
+}
+
+/// Split assistant text into the visible prose (with `<function_calls>` blocks
+/// removed) and the list of parsed tool calls `(tool_name, input_json)`.
+fn strip_tool_call_xml(text: &str) -> (String, Vec<(String, serde_json::Value)>) {
+    let mut prose = String::new();
+    let mut calls: Vec<(String, serde_json::Value)> = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(FC_OPEN) {
+        prose.push_str(&rest[..start]);
+        let after = &rest[start + FC_OPEN.len()..];
+        match after.find(FC_CLOSE) {
+            Some(end) => {
+                parse_invokes(&after[..end], &mut calls);
+                rest = &after[end + FC_CLOSE.len()..];
+            }
+            None => {
+                parse_invokes(after, &mut calls);
+                rest = "";
+                break;
+            }
+        }
+    }
+    prose.push_str(rest);
+    (prose, calls)
+}
+
+/// Parse `<invoke name="tool"><parameter name="p">value</parameter>…</invoke>`
+/// entries out of the body of a `<function_calls>` block.
+fn parse_invokes(block: &str, calls: &mut Vec<(String, serde_json::Value)>) {
+    let mut rest = block;
+    while let Some(s) = rest.find("<invoke") {
+        let after = &rest[s..];
+        let name = extract_xml_attr(after, "name").unwrap_or_default();
+        let (body, next) = match after.find("</invoke>") {
+            Some(e) => (&after[..e], &after[e + "</invoke>".len()..]),
+            None => (after, ""),
+        };
+        let mut obj = serde_json::Map::new();
+        let mut pbody = body;
+        while let Some(ps) = pbody.find("<parameter") {
+            let pafter = &pbody[ps..];
+            let pname = extract_xml_attr(pafter, "name").unwrap_or_default();
+            let Some(gt) = pafter.find('>') else { break };
+            let vstart = &pafter[gt + 1..];
+            let Some(pe) = vstart.find("</parameter>") else { break };
+            if !pname.is_empty() {
+                obj.insert(pname, serde_json::Value::String(unescape_xml(vstart[..pe].trim())));
+            }
+            pbody = &vstart[pe + "</parameter>".len()..];
+        }
+        if !name.is_empty() {
+            calls.push((name, serde_json::Value::Object(obj)));
+        }
+        if next.is_empty() {
+            break;
+        }
+        rest = next;
+    }
+}
+
+/// Extract an attribute value from an opening XML tag, e.g. `name="foo"`.
+fn extract_xml_attr(s: &str, attr: &str) -> Option<String> {
+    let needle = format!("{}=\"", attr);
+    let i = s.find(&needle)?;
+    let after = &s[i + needle.len()..];
+    let end = after.find('"')?;
+    Some(after[..end].to_string())
+}
+
+fn unescape_xml(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+/// Run a single Claude CLI invocation and stream results back via the event channel.
+async fn run_claude_cli(
+    app: &AppHandle,
+    db: &SharedDbManager,
+    on_event: &Channel<AiStreamEvent>,
+    connection_id: &str,
+    system_prompt: &str,
+    user_message: &str,
+    db_messages: &[LlmMessageWithContents],
+    full_content: &mut String,
+    has_db: bool,
+    model: Option<&str>,
+    session_id: &str,
+    model_id: &str,
+) -> Result<(), String> {
+    let claude_path = find_claude_binary()?;
+    log::info!("[AI] Claude CLI binary: {}", claude_path);
+
+    let mcp_state: tauri::State<'_, McpServerState> = app.state();
+    let mcp_addr = mcp_state.addr;
+    let conversations = mcp_state.conversations.clone();
+
+    // Register conversation context so MCP server can dispatch UI actions
+    if has_db {
+        register_conversation(
+            &conversations,
+            connection_id,
+            McpConversationContext {
+                on_event: on_event.clone(),
+                app_handle: app.clone(),
+                tool_results: std::sync::Mutex::new(Vec::new()),
+            },
+        )
+        .await;
+    }
+
+    // Build user message with conversation history prepended
+    let history_xml = history_to_claude_cli_xml(&db_messages);
+    let effective_message = if history_xml.is_empty() {
+        user_message.to_string()
+    } else {
+        format!("{}\n\n{}", history_xml, user_message)
+    };
+
+    let mut cmd = tokio::process::Command::new(&claude_path);
+    cmd.arg("-p")
+        .arg(&effective_message)
+        .arg("--system-prompt")
+        .arg(system_prompt)
+        .arg("--output-format")
+        .arg("stream-json")
+        .arg("--verbose")
+        .arg("--include-partial-messages")
+        .arg("--no-session-persistence")
+        .arg("--max-turns")
+        .arg("50");
+
+    if let Some(m) = model {
+        if !m.is_empty() {
+            cmd.arg("--model").arg(m);
+        }
+    }
+
+    // Lock Claude Code down to a pure harness for the app: `--tools ""` disables
+    // the entire built-in tool set (Bash, Read, Edit, WebFetch, ToolSearch, …)
+    // so the model can only use the tools we hand it. Without a DB connection
+    // that means no tools at all (plain Q&A); with one, only the selekt MCP
+    // tools configured below.
+    cmd.arg("--tools").arg("");
+
+    if has_db {
+        let mcp_config_path = write_mcp_config(&mcp_addr, connection_id)?;
+        // Claude Code 2.1.x flipped "tool search" on by default: MCP tool
+        // definitions are DEFERRED and only surfaced on demand via the built-in
+        // `ToolSearch` tool instead of being loaded upfront. But `--tools ""`
+        // (above) disables ToolSearch, so the selekt tools became impossible to
+        // discover and the model narrated `<function_calls>` XML as plain text
+        // instead of invoking them. `ENABLE_TOOL_SEARCH=false` restores the
+        // pre-upgrade behavior of loading all MCP tool definitions upfront so
+        // the model calls them directly — verified against Claude Code 2.1.198.
+        // See https://code.claude.com/docs/en/agent-sdk/tool-search
+        cmd.env("ENABLE_TOOL_SEARCH", "false");
+        // `mcp__selekt` is the documented server-scope allow rule, which
+        // auto-approves every selekt tool in non-interactive (`-p`) mode.
+        cmd.arg("--mcp-config").arg(&mcp_config_path)
+            .arg("--strict-mcp-config")
+            .arg("--allowedTools").arg("mcp__selekt");
+    }
+
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+
+    log::info!("[AI] Spawning Claude CLI: {} -p <msg> --system-prompt <prompt> --output-format stream-json --no-session-persistence --max-turns 50 --tools ''{}{}",
+        claude_path,
+        model.map(|m| format!(" --model {}", m)).unwrap_or_default(),
+        if has_db { " ENABLE_TOOL_SEARCH=false --mcp-config <path> --strict-mcp-config --allowedTools mcp__selekt" } else { "" },
+    );
+    let mut child = cmd.spawn().map_err(|e| format!("Failed to spawn claude: {}", e))?;
+
+    let stdout = child.stdout.take().ok_or("Failed to capture stdout")?;
+    let stderr = child.stderr.take();
+
+    // Spawn a task to capture stderr concurrently
+    let stderr_task = tokio::spawn(async move {
+        if let Some(mut stderr) = stderr {
+            use tokio::io::AsyncReadExt;
+            let mut buf = String::new();
+            let _ = stderr.read_to_string(&mut buf).await;
+            buf
+        } else {
+            String::new()
+        }
+    });
+
+    let reader = tokio::io::BufReader::new(stdout);
+
+    use tokio::io::AsyncBufReadExt;
+    let mut lines = reader.lines();
+
+    let mut last_error: Option<String> = None;
+    let app_db: tauri::State<'_, AppDb> = app.state();
+    let mut cli_msg_idx = db_messages.last().map_or(0, |m| m.idx + 1) + 1; // +1 because user msg already persisted
+    let mut last_tool_use_ids: Vec<String> = Vec::new();
+
+    // Guards against the model narrating tool calls as raw `<function_calls>` XML
+    // text (which happens when the MCP tools aren't available). The filter hides
+    // that markup from the live stream; `assistant_text_full` accumulates the
+    // complete turn text so we can parse and actually execute those tool calls.
+    let mut xml_filter = ToolXmlFilter::default();
+    let mut assistant_text_full = String::new();
+    let mut streamed_any_text = false;
+
+    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+        if line.trim().is_empty() {
+            continue;
+        }
+
+        log::debug!("[AI] Claude CLI stdout: {}", &line[..line.len().min(500)]);
+
+        let json: serde_json::Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                log::warn!("[AI] Claude CLI non-JSON output: {} (parse err: {})", &line[..line.len().min(200)], e);
+                continue;
+            }
+        };
+
+        let event_type = json["type"].as_str().unwrap_or("");
+
+        match event_type {
+            "stream_event" => {
+                // Partial streaming events (text_delta, thinking_delta, etc.)
+                if let Some(delta) = json.get("event").and_then(|e| e.get("delta")) {
+                    let delta_type = delta["type"].as_str().unwrap_or("");
+                    match delta_type {
+                        "text_delta" => {
+                            if let Some(text) = delta["text"].as_str() {
+                                streamed_any_text = true;
+                                let visible = xml_filter.push(text);
+                                if !visible.is_empty() {
+                                    full_content.push_str(&visible);
+                                    let _ = on_event.send(AiStreamEvent::Delta {
+                                        content: visible,
+                                    });
+                                }
+                            }
+                        }
+                        "thinking_delta" => {
+                            let _ = on_event.send(AiStreamEvent::Thinking);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            "assistant" => {
+                if let Some(content) = json["message"]["content"].as_array() {
+                    let mut persist_blocks: Vec<(String, serde_json::Value)> = Vec::new();
+
+                    for block in content {
+                        match block["type"].as_str().unwrap_or("") {
+                            "text" => {
+                                if let Some(text) = block["text"].as_str() {
+                                    if !text.is_empty() {
+                                        assistant_text_full.push_str(text);
+                                        // Persist and (as a fallback) display only the prose,
+                                        // never the raw `<function_calls>` tool-call markup.
+                                        let (prose, _) = strip_tool_call_xml(text);
+                                        if !streamed_any_text && !prose.is_empty() {
+                                            full_content.push_str(&prose);
+                                            let _ = on_event.send(AiStreamEvent::Delta {
+                                                content: prose.clone(),
+                                            });
+                                        }
+                                        if !prose.trim().is_empty() {
+                                            persist_blocks.push(("text".to_string(), serde_json::json!({"text": prose})));
+                                        }
+                                    }
+                                }
+                            }
+                            "thinking" => {
+                                let thinking = block["thinking"].as_str().unwrap_or("");
+                                let sig = block["signature"].as_str().unwrap_or("");
+                                if !thinking.is_empty() {
+                                    persist_blocks.push(("thinking".to_string(), serde_json::json!({"thinking": thinking, "signature": sig})));
+                                }
+                            }
+                            "tool_use" => {
+                                let tool_name = block["name"].as_str().unwrap_or("unknown");
+                                let clean_name = tool_name
+                                    .strip_prefix("mcp__selekt__")
+                                    .unwrap_or(tool_name);
+                                let input_str = block["input"].to_string();
+                                let tool_id = block["id"].as_str().unwrap_or("");
+                                let _ = on_event.send(AiStreamEvent::ToolCall {
+                                    name: clean_name.to_string(),
+                                    input: input_str.clone(),
+                                });
+                                persist_blocks.push(("tool_use".to_string(), serde_json::json!({"id": tool_id, "name": clean_name, "input": block["input"]})));
+                            }
+                            "tool_result" => {
+                                let tool_use_id = block["tool_use_id"].as_str().unwrap_or("");
+                                let content_str = block["content"].as_str().map(|s| s.to_string()).unwrap_or_else(|| block["content"].to_string());
+                                persist_blocks.push(("tool_result".to_string(), serde_json::json!({"toolUseId": tool_use_id, "content": content_str, "isError": block["is_error"].as_bool().unwrap_or(false)})));
+                            }
+                            _ => {}
+                        }
+                    }
+
+                    // Drain tool results captured by the MCP server, match to tool_use IDs by position
+                    if !session_id.is_empty() {
+                        let captured = {
+                            let convos = conversations.lock().await;
+                            convos.get(connection_id).and_then(|ctx| {
+                                ctx.tool_results.lock().ok().map(|mut buf| buf.drain(..).collect::<Vec<_>>())
+                            }).unwrap_or_default()
+                        };
+                        if !captured.is_empty() {
+                            last_tool_use_ids = persist_blocks.iter().filter_map(|(t, v)| {
+                                if t == "tool_use" { v["id"].as_str().map(|s| s.to_string()) } else { None }
+                            }).collect();
+                            let tool_use_ids = &last_tool_use_ids;
+                            let tr_blocks: Vec<(String, serde_json::Value)> = captured.iter().enumerate().map(|(i, tr)| {
+                                let matched_id = tool_use_ids.get(i).map(|s| s.as_str()).unwrap_or("");
+                                ("tool_result".to_string(), serde_json::json!({
+                                    "toolUseId": matched_id,
+                                    "name": tr.tool_name,
+                                    "content": tr.content,
+                                    "isError": tr.is_error
+                                }))
+                            }).collect();
+                            persist_llm_message(&app_db, session_id, cli_msg_idx, "user", "", &tr_blocks);
+                            cli_msg_idx += 1;
+                        }
+                    }
+
+                    if !persist_blocks.is_empty() && !session_id.is_empty() {
+                        persist_llm_message(&app_db, session_id, cli_msg_idx, "assistant", model_id, &persist_blocks);
+                        cli_msg_idx += 1;
+                    }
+                }
+            }
+
+            "result" => {
+                let subtype = json["subtype"].as_str().unwrap_or("");
+                log::info!("[AI] Claude CLI result: subtype={}", subtype);
+                if subtype == "error" {
+                    let error_msg = json["error"]
+                        .as_str()
+                        .or_else(|| json["result"].as_str())
+                        .unwrap_or("Unknown Claude CLI error")
+                        .to_string();
+                    log::error!("[AI] Claude CLI error result: {}", error_msg);
+                    last_error = Some(error_msg);
+                }
+                if let Some(result_text) = json["result"].as_str() {
+                    if !result_text.is_empty() && full_content.is_empty() {
+                        let (prose, _) = strip_tool_call_xml(result_text);
+                        full_content.push_str(&prose);
+                    }
+                }
+                // Drain any remaining tool results
+                if !session_id.is_empty() {
+                    let captured = {
+                        let convos = conversations.lock().await;
+                        convos.get(connection_id).and_then(|ctx| {
+                            ctx.tool_results.lock().ok().map(|mut buf| buf.drain(..).collect::<Vec<_>>())
+                        }).unwrap_or_default()
+                    };
+                    if !captured.is_empty() {
+                        let tr_blocks: Vec<(String, serde_json::Value)> = captured.iter().enumerate().map(|(i, tr)| {
+                            let matched_id = last_tool_use_ids.get(i).map(|s| s.as_str()).unwrap_or("");
+                            ("tool_result".to_string(), serde_json::json!({
+                                "toolUseId": matched_id,
+                                "name": tr.tool_name,
+                                "content": tr.content,
+                                "isError": tr.is_error
+                            }))
+                        }).collect();
+                        persist_llm_message(&app_db, session_id, cli_msg_idx, "user", "", &tr_blocks);
+                        cli_msg_idx += 1;
+                    }
+                }
+            }
+
+            "system" => {
+                // system/init, system/api_retry, etc.
+                let subtype = json["subtype"].as_str().unwrap_or("");
+                if subtype == "api_retry" {
+                    let _ = on_event.send(AiStreamEvent::Thinking);
+                }
+            }
+
+            _ => {}
+        }
+    }
+
+    // Flush any prose the streaming filter held back (partial-marker tail).
+    let trailing = xml_filter.finish();
+    if !trailing.is_empty() {
+        full_content.push_str(&trailing);
+        let _ = on_event.send(AiStreamEvent::Delta { content: trailing });
+    }
+
+    // Fallback: if the model narrated tool calls as `<function_calls>` XML text
+    // (because the MCP tools weren't available to it), execute them here so they
+    // render as real tool-call blocks with results instead of leaking as text.
+    if has_db {
+        let (_, text_tool_calls) = strip_tool_call_xml(&assistant_text_full);
+        if !text_tool_calls.is_empty() {
+            log::warn!(
+                "[AI] Claude CLI narrated {} tool call(s) as text; executing directly (MCP tools were not used)",
+                text_tool_calls.len()
+            );
+            let mut tu_blocks: Vec<(String, serde_json::Value)> = Vec::new();
+            let mut tr_blocks: Vec<(String, serde_json::Value)> = Vec::new();
+            for (i, (name, input)) in text_tool_calls.iter().enumerate() {
+                let tool_id = format!("txt-{}-{}", cli_msg_idx, i);
+                let _ = on_event.send(AiStreamEvent::ToolCall {
+                    name: name.clone(),
+                    input: input.to_string(),
+                });
+                let result = execute_tool(app, db, connection_id, name, input, on_event)
+                    .await
+                    .unwrap_or_else(|e| format!("Error: {}", e));
+                let _ = on_event.send(AiStreamEvent::ToolResult {
+                    name: name.clone(),
+                    summary: truncate_utf8(&result, 200),
+                });
+                tu_blocks.push(("tool_use".to_string(), serde_json::json!({"id": tool_id, "name": name, "input": input})));
+                tr_blocks.push(("tool_result".to_string(), serde_json::json!({"toolUseId": tool_id, "name": name, "content": truncate_utf8(&result, 2000), "isError": false})));
+            }
+            if !session_id.is_empty() {
+                persist_llm_message(&app_db, session_id, cli_msg_idx, "assistant", model_id, &tu_blocks);
+                cli_msg_idx += 1;
+                persist_llm_message(&app_db, session_id, cli_msg_idx, "user", "", &tr_blocks);
+            }
+        }
+    }
+
+    let status = child.wait().await.map_err(|e| e.to_string())?;
+    let stderr_output = stderr_task.await.unwrap_or_default();
+
+    // Clean up conversation registration
+    if has_db {
+        unregister_conversation(&conversations, connection_id).await;
+    }
+
+    if !stderr_output.is_empty() {
+        log::warn!("[AI] Claude CLI stderr: {}", stderr_output);
+    }
+
+    if let Some(err) = last_error {
+        return Err(err);
+    }
+
+    if !status.success() {
+        let msg = if !stderr_output.is_empty() {
+            format!(
+                "Claude CLI exited with code {}: {}",
+                status.code().unwrap_or(-1),
+                stderr_output.trim()
+            )
+        } else {
+            format!("Claude CLI exited with code {}. Check that claude is authenticated (run `claude auth status` in your terminal).", status.code().unwrap_or(-1))
+        };
+        return Err(msg);
+    }
+
+    Ok(())
+}
+
+/// Run a simple (non-streaming) Claude CLI call. Returns the text result.
+async fn call_claude_cli_simple(
+    system_prompt: &str,
+    user_message: &str,
+    model: Option<&str>,
+) -> Result<String, String> {
+    let claude_path = find_claude_binary()?;
+
+    let mut cmd = tokio::process::Command::new(&claude_path);
+    cmd.arg("-p")
+        .arg(user_message)
+        .arg("--system-prompt")
+        .arg(system_prompt)
+        .arg("--tools")
+        .arg("")
+        .arg("--output-format")
+        .arg("json")
+        .arg("--no-session-persistence");
+
+    if let Some(m) = model {
+        if !m.is_empty() {
+            cmd.arg("--model").arg(m);
+        }
+    }
+
+    let output = cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .await
+        .map_err(|e| format!("Failed to run claude: {}", e))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("Claude CLI error: {}", stderr));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    // Parse the JSON output to extract the result text
+    let json: serde_json::Value = serde_json::from_str(&stdout)
+        .map_err(|e| format!("Failed to parse Claude CLI output: {}", e))?;
+
+    json["result"]
+        .as_str()
+        .map(|s| s.to_string())
+        .ok_or_else(|| "No result in Claude CLI output".to_string())
 }
 
 fn extract_sql_from_response(text: &str) -> Option<String> {
@@ -3522,7 +4712,7 @@ pub async fn get_completion_schema(
                     &[&schema],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
 
             let mut map: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
             for row in &rows {
@@ -3594,7 +4784,7 @@ pub async fn get_schema_context(
                     &[],
                 )
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(pg_err_str)?;
 
             let mut context = String::from("TABLES (use describe_table for full details):\n\n");
             for row in &rows {
@@ -3621,6 +4811,57 @@ pub async fn get_schema_context(
             Ok(context)
         }
     }
+}
+
+/// Lightweight table listing: just schema.table (type, ~N rows) per line.
+async fn get_table_listing(
+    client: &tokio_postgres::Client,
+    _active_schema: &str,
+) -> Result<String, String> {
+    let rows = client
+        .query(
+            r#"
+            SELECT n.nspname, c.relname, c.relkind, c.reltuples::bigint
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+              AND c.relkind IN ('r', 'v', 'm')
+            ORDER BY n.nspname, c.relname
+            "#,
+            &[],
+        )
+        .await
+        .map_err(pg_err_str)?;
+
+    let mut listing = String::new();
+    for row in &rows {
+        let schema: String = row.get(0);
+        let table: String = row.get(1);
+        let kind: i8 = row.get(2);
+        let est: i64 = row.get(3);
+        let kind_str = match kind as u8 as char {
+            'v' => " [view]",
+            'm' => " [matview]",
+            _ => "",
+        };
+        listing.push_str(&format!("{}.{}{} (~{} rows)\n", schema, table, kind_str, est));
+    }
+    Ok(listing)
+}
+
+/// Combine a lightweight table listing with optional focused detail into a system prompt section.
+fn build_lightweight_context(listing: &str, focused: Option<&str>) -> String {
+    let mut ctx = format!(
+        "TABLES IN DATABASE (use describe_table for column details):\n{}\n",
+        listing.trim()
+    );
+    if let Some(detail) = focused {
+        ctx.push_str(&format!(
+            "\nACTIVE TABLE DETAIL (the table the user is currently viewing):\n{}\n",
+            detail
+        ));
+    }
+    ctx
 }
 
 /// Focused schema context: full DDL for a specific table + its FK-related tables.
@@ -3686,7 +4927,7 @@ async fn get_focused_schema_context(
             &[&schema, &table],
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(pg_err_str)?;
 
     let mut context = String::new();
     let mut current_table = String::new();
@@ -3784,36 +5025,8 @@ pub async fn chat_update_session_title(
 pub async fn chat_get_messages(
     app_db: State<'_, AppDb>,
     session_id: String,
-) -> Result<Vec<ChatMessage>, String> {
-    app_db.get_messages(&session_id).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn chat_save_message(
-    app_db: State<'_, AppDb>,
-    message: ChatMessage,
-) -> Result<(), String> {
-    app_db.save_message(&message).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn chat_update_message(
-    app_db: State<'_, AppDb>,
-    message_id: String,
-    content: String,
-    sql: Option<String>,
-    tool_calls: Option<String>,
-    tool_results: Option<String>,
-) -> Result<(), String> {
-    app_db
-        .update_message(
-            &message_id,
-            &content,
-            sql.as_deref(),
-            tool_calls.as_deref(),
-            tool_results.as_deref(),
-        )
-        .map_err(|e| e.to_string())
+) -> Result<Vec<LlmMessageWithContents>, String> {
+    app_db.load_thread_messages(&session_id).map_err(|e| e.to_string())
 }
 
 // ─── Server Activity ───
@@ -3864,7 +5077,7 @@ pub async fn get_server_activity(
             &[],
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(pg_err_str)?;
 
     Ok(rows
         .iter()
@@ -3901,7 +5114,7 @@ pub async fn cancel_backend(
     let row = client
         .query_one("SELECT pg_cancel_backend($1)", &[&pid])
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(pg_err_str)?;
 
     let result: bool = row.get(0);
     Ok(result)
@@ -3921,7 +5134,7 @@ pub async fn terminate_backend(
     let row = client
         .query_one("SELECT pg_terminate_backend($1)", &[&pid])
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(pg_err_str)?;
 
     let result: bool = row.get(0);
     Ok(result)
@@ -4045,7 +5258,7 @@ async fn execute_filter_tool(
             let manager = db.lock().await;
             let client = manager.get_client(connection_id)?;
             drop(manager);
-            client.execute("BEGIN READ ONLY", &[]).await.map_err(|e| e.to_string())?;
+            client.execute("BEGIN READ ONLY", &[]).await.map_err(pg_err_str)?;
             client.execute("SET LOCAL statement_timeout = '5s'", &[]).await.ok();
             let result = client.query(sql, &[]).await;
             client.execute("ROLLBACK", &[]).await.ok();
@@ -4080,7 +5293,7 @@ async fn execute_filter_tool(
                  ORDER BY c.ordinal_position",
                 s = schema.replace('\'', "''"), t = table.replace('\'', "''")
             );
-            let col_rows = client.query(&col_sql, &[]).await.map_err(|e| e.to_string())?;
+            let col_rows = client.query(&col_sql, &[]).await.map_err(pg_err_str)?;
             let mut out = format!("Table {}.{}:\n\nColumns:\n", schema, table);
             for row in &col_rows {
                 let name: String = row.get(0);
@@ -4140,7 +5353,7 @@ async fn execute_filter_tool(
                  WHERE n.nspname = '{}' AND c.relkind IN ('r','v','m') ORDER BY c.relname",
                 schema.replace('\'', "''")
             );
-            let rows = client.query(&sql, &[]).await.map_err(|e| e.to_string())?;
+            let rows = client.query(&sql, &[]).await.map_err(pg_err_str)?;
             let mut out = String::from("Tables:\n");
             for row in &rows {
                 let name: String = row.get(0);
@@ -4466,6 +5679,64 @@ pub async fn ai_resolve_filter(
             parse_filter_fallback(text)
         }
 
+        "claude-cli" => {
+            let claude_path = find_claude_binary()?;
+            let prompt = format!(
+                "{}\n\nRespond with ONLY a JSON object containing \"sql\" (the full SELECT query) \
+                 and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
+                user_message
+            );
+
+            let mut cmd = tokio::process::Command::new(&claude_path);
+            cmd.arg("-p")
+                .arg(&prompt)
+                .arg("--system-prompt")
+                .arg(&system_prompt)
+                .arg("--tools")
+                .arg("")
+                .arg("--output-format")
+                .arg("json")
+                .arg("--no-session-persistence")
+                .arg("--json-schema")
+                .arg(r#"{"type":"object","properties":{"sql":{"type":"string"},"explanation":{"type":"string"}},"required":["sql","explanation"]}"#);
+
+            if let Some(ref m) = request.model {
+                if !m.is_empty() {
+                    cmd.arg("--model").arg(m);
+                }
+            }
+
+            let output = cmd
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .output()
+                .await
+                .map_err(|e| format!("Failed to run claude: {}", e))?;
+
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(format!("Claude CLI error: {}", stderr));
+            }
+
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let json: serde_json::Value = serde_json::from_str(&stdout)
+                .map_err(|e| format!("Failed to parse Claude CLI output: {}", e))?;
+
+            if let Some(structured) = json.get("structured_output") {
+                return Ok(AiFilterResponse {
+                    sql: structured["sql"].as_str().unwrap_or("").to_string(),
+                    explanation: structured["explanation"].as_str().unwrap_or("").to_string(),
+                });
+            }
+
+            if let Some(result_text) = json["result"].as_str() {
+                return parse_filter_fallback(result_text);
+            }
+
+            Err("No result from Claude CLI".to_string())
+        }
+
         _ => {
             // OpenAI / OpenAI-compatible
             let base = request.base_url.as_deref().unwrap_or("https://api.openai.com/v1");
@@ -4602,6 +5873,8 @@ pub async fn export_query_results(
     connection_id: String,
     sql: String,
     format: String,
+    delimiter: Option<String>,
+    include_header: Option<bool>,
 ) -> Result<String, String> {
     use tauri_plugin_dialog::DialogExt;
 
@@ -4616,7 +5889,7 @@ pub async fn export_query_results(
                 .await.map_err(|e| e.to_string())??
         }
         DbConn::Postgres(client) => {
-            let rows = client.query(&sql, &[]).await.map_err(|e| e.to_string())?;
+            let rows = client.query(&sql, &[]).await.map_err(pg_err_str)?;
             if rows.is_empty() {
                 return Err("Query returned no rows to export".to_string());
             }
@@ -4650,23 +5923,56 @@ pub async fn export_query_results(
             let content = serde_json::to_string_pretty(&json_rows).map_err(|e| e.to_string())?;
             (content, "json", "JSON")
         }
+        "sql" => {
+            let col_list = columns.iter()
+                .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let table_name = sql.trim()
+                .split_whitespace()
+                .skip_while(|w| w.to_uppercase() != "FROM")
+                .nth(1)
+                .unwrap_or("table_name");
+            let mut inserts = String::new();
+            for row in &all_rows {
+                let values: Vec<String> = row.iter().map(|v| {
+                    if v == "NULL" || v.is_empty() {
+                        "NULL".to_string()
+                    } else {
+                        format!("'{}'", v.replace('\'', "''"))
+                    }
+                }).collect();
+                inserts.push_str(&format!(
+                    "INSERT INTO {} ({}) VALUES ({});\n",
+                    table_name, col_list, values.join(", ")
+                ));
+            }
+            (inserts, "sql", "SQL")
+        }
         _ => {
-            let mut csv = columns.join(",") + "\n";
+            let delim = delimiter.as_deref().unwrap_or(",");
+            let header = include_header.unwrap_or(true);
+            let mut csv = String::new();
+            if header {
+                csv.push_str(&columns.join(delim));
+                csv.push('\n');
+            }
             for row in &all_rows {
                 let line: Vec<String> = row
                     .iter()
                     .map(|v| {
-                        if v.contains(',') || v.contains('"') || v.contains('\n') {
+                        if v.contains(delim) || v.contains('"') || v.contains('\n') || v.contains('\r') {
                             format!("\"{}\"", v.replace('"', "\"\""))
                         } else {
                             v.clone()
                         }
                     })
                     .collect();
-                csv.push_str(&line.join(","));
+                csv.push_str(&line.join(delim));
                 csv.push('\n');
             }
-            (csv, "csv", "CSV")
+            let ext = if delim == "\t" { "tsv" } else { "csv" };
+            (csv, ext, "CSV")
         }
     };
 
@@ -4684,6 +5990,751 @@ pub async fn export_query_results(
             Ok(format!("Exported {} rows as {} ({} bytes)", all_rows.len(), filter_name, content.len()))
         }
         None => Ok("Export cancelled by user".to_string()),
+    }
+}
+
+// ── Schema Objects (Triggers, Sequences, Enums, Extensions) ───────────
+
+#[tauri::command]
+pub async fn get_triggers(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    schema: String,
+) -> Result<Vec<crate::types::TriggerInfo>, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || {
+                let db = c.lock().map_err(|e| e.to_string())?;
+                let mut stmt = db
+                    .prepare("SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
+                    .map_err(|e| e.to_string())?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        Ok(crate::types::TriggerInfo {
+                            name: row.get(0)?,
+                            table_name: row.get(1)?,
+                            event: "".to_string(),
+                            timing: "".to_string(),
+                            definition: row.get::<_, String>(2).unwrap_or_default(),
+                        })
+                    })
+                    .map_err(|e| e.to_string())?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        t.tgname AS name,
+                        c.relname AS table_name,
+                        em.text AS event,
+                        CASE t.tgtype & 66
+                            WHEN 2 THEN 'BEFORE'
+                            WHEN 64 THEN 'INSTEAD OF'
+                            ELSE 'AFTER'
+                        END AS timing,
+                        pg_get_triggerdef(t.oid) AS definition
+                    FROM pg_trigger t
+                    JOIN pg_class c ON c.oid = t.tgrelid
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    LEFT JOIN LATERAL (
+                        SELECT string_agg(
+                            CASE
+                                WHEN (t.tgtype & 4) != 0 AND x = 1 THEN 'INSERT'
+                                WHEN (t.tgtype & 8) != 0 AND x = 2 THEN 'DELETE'
+                                WHEN (t.tgtype & 16) != 0 AND x = 3 THEN 'UPDATE'
+                                WHEN (t.tgtype & 32) != 0 AND x = 4 THEN 'TRUNCATE'
+                            END, ' OR '
+                        ) AS text FROM generate_series(1,4) x
+                    ) em ON true
+                    WHERE n.nspname = $1
+                      AND NOT t.tgisinternal
+                    ORDER BY c.relname, t.tgname
+                    "#,
+                    &[&schema],
+                )
+                .await
+                .map_err(pg_err_str)?;
+            Ok(rows
+                .iter()
+                .map(|r| crate::types::TriggerInfo {
+                    name: r.get(0),
+                    table_name: r.get(1),
+                    event: r.get::<_, Option<String>>(2).unwrap_or_default(),
+                    timing: r.get(3),
+                    definition: r.get(4),
+                })
+                .collect())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn get_sequences(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    schema: String,
+) -> Result<Vec<crate::types::SequenceInfo>, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(_) => Ok(vec![]),
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        s.sequencename AS name,
+                        s.data_type::text,
+                        s.start_value::text,
+                        s.last_value::text,
+                        s.increment_by::text,
+                        s.min_value::text,
+                        s.max_value::text
+                    FROM pg_sequences s
+                    WHERE s.schemaname = $1
+                    ORDER BY s.sequencename
+                    "#,
+                    &[&schema],
+                )
+                .await
+                .map_err(pg_err_str)?;
+            Ok(rows
+                .iter()
+                .map(|r| crate::types::SequenceInfo {
+                    name: r.get(0),
+                    data_type: r.get(1),
+                    start_value: r.get(2),
+                    current_value: r.get(3),
+                    increment: r.get(4),
+                    min_value: r.get(5),
+                    max_value: r.get(6),
+                })
+                .collect())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn get_enums(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    schema: String,
+) -> Result<Vec<crate::types::EnumInfo>, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(_) => Ok(vec![]),
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        t.typname AS name,
+                        array_agg(e.enumlabel ORDER BY e.enumsortorder) AS values
+                    FROM pg_type t
+                    JOIN pg_enum e ON e.enumtypid = t.oid
+                    JOIN pg_namespace n ON n.oid = t.typnamespace
+                    WHERE n.nspname = $1
+                    GROUP BY t.typname
+                    ORDER BY t.typname
+                    "#,
+                    &[&schema],
+                )
+                .await
+                .map_err(pg_err_str)?;
+            Ok(rows
+                .iter()
+                .map(|r| crate::types::EnumInfo {
+                    name: r.get(0),
+                    values: r.get::<_, Vec<String>>(1),
+                })
+                .collect())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn get_extensions(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+) -> Result<Vec<crate::types::ExtensionInfo>, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(_) => Ok(vec![]),
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        e.extname AS name,
+                        e.extversion AS version,
+                        COALESCE(c.description, '') AS description
+                    FROM pg_extension e
+                    LEFT JOIN pg_description c ON c.objoid = e.oid
+                    ORDER BY e.extname
+                    "#,
+                    &[],
+                )
+                .await
+                .map_err(pg_err_str)?;
+            Ok(rows
+                .iter()
+                .map(|r| crate::types::ExtensionInfo {
+                    name: r.get(0),
+                    version: r.get(1),
+                    description: r.get(2),
+                })
+                .collect())
+        }
+    }
+}
+
+// ── Backup / Restore (pg_dump / pg_restore) ──────────────────────────
+
+#[tauri::command]
+pub async fn pg_dump_backup(
+    app: AppHandle,
+    host: String,
+    port: u16,
+    database: String,
+    user: String,
+    password: String,
+    format: String,
+    schema_only: bool,
+) -> Result<String, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (ext, fmt_flag) = match format.as_str() {
+        "custom" => ("dump", "custom"),
+        "tar" => ("tar", "tar"),
+        "plain" => ("sql", "plain"),
+        _ => ("sql", "plain"),
+    };
+
+    let file_path = app
+        .dialog()
+        .file()
+        .set_title("Save Backup")
+        .add_filter("Backup", &[ext])
+        .set_file_name(&format!("{}.{}", database, ext))
+        .blocking_save_file();
+
+    let path = match file_path {
+        Some(p) => p.as_path().unwrap().to_path_buf(),
+        None => return Ok("Backup cancelled".to_string()),
+    };
+
+    let mut cmd = tokio::process::Command::new("pg_dump");
+    cmd.arg("--host").arg(&host)
+        .arg("--port").arg(port.to_string())
+        .arg("--username").arg(&user)
+        .arg("--format").arg(fmt_flag)
+        .arg("--file").arg(&path)
+        .arg("--no-password");
+
+    if schema_only {
+        cmd.arg("--schema-only");
+    }
+
+    cmd.arg(&database);
+    cmd.env("PGPASSWORD", &password);
+
+    let output = cmd.output().await
+        .map_err(|e| format!("Failed to run pg_dump: {}. Is pg_dump installed?", e))?;
+
+    if output.status.success() {
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        Ok(format!("Backup saved ({} bytes)", size))
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        Err(format!("pg_dump failed: {}", stderr.trim()))
+    }
+}
+
+#[tauri::command]
+pub async fn pg_restore_backup(
+    app: AppHandle,
+    host: String,
+    port: u16,
+    database: String,
+    user: String,
+    password: String,
+) -> Result<String, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let file_path = app
+        .dialog()
+        .file()
+        .set_title("Select Backup File")
+        .add_filter("Backup", &["dump", "tar", "sql", "backup"])
+        .add_filter("All Files", &["*"])
+        .blocking_pick_file();
+
+    let path = match file_path {
+        Some(p) => p.as_path().unwrap().to_path_buf(),
+        None => return Ok("Restore cancelled".to_string()),
+    };
+
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if ext == "sql" {
+        let sql = std::fs::read_to_string(&path)
+            .map_err(|e| format!("Failed to read file: {}", e))?;
+        let mut cmd = tokio::process::Command::new("psql");
+        cmd.arg("--host").arg(&host)
+            .arg("--port").arg(port.to_string())
+            .arg("--username").arg(&user)
+            .arg("--dbname").arg(&database)
+            .arg("--no-password");
+        cmd.env("PGPASSWORD", &password);
+        cmd.stdin(std::process::Stdio::piped());
+
+        let mut child = cmd.spawn()
+            .map_err(|e| format!("Failed to run psql: {}. Is psql installed?", e))?;
+
+        if let Some(mut stdin) = child.stdin.take() {
+            use tokio::io::AsyncWriteExt;
+            stdin.write_all(sql.as_bytes()).await
+                .map_err(|e| format!("Failed to write to psql: {}", e))?;
+        }
+
+        let output = child.wait_with_output().await
+            .map_err(|e| format!("psql error: {}", e))?;
+
+        if output.status.success() {
+            Ok("Restore completed successfully".to_string())
+        } else {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            Err(format!("psql failed: {}", stderr.trim()))
+        }
+    } else {
+        let mut cmd = tokio::process::Command::new("pg_restore");
+        cmd.arg("--host").arg(&host)
+            .arg("--port").arg(port.to_string())
+            .arg("--username").arg(&user)
+            .arg("--dbname").arg(&database)
+            .arg("--no-password")
+            .arg(&path);
+        cmd.env("PGPASSWORD", &password);
+
+        let output = cmd.output().await
+            .map_err(|e| format!("Failed to run pg_restore: {}. Is pg_restore installed?", e))?;
+
+        if output.status.success() {
+            Ok("Restore completed successfully".to_string())
+        } else {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            Err(format!("pg_restore failed: {}", stderr.trim()))
+        }
+    }
+}
+
+// ── Roles & Permissions ───────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn get_roles(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+) -> Result<Vec<crate::types::RoleInfo>, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(_) => Ok(vec![]),
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        r.rolname AS name,
+                        r.rolsuper AS is_superuser,
+                        r.rolcanlogin AS can_login,
+                        r.rolcreatedb AS can_create_db,
+                        r.rolcreaterole AS can_create_role,
+                        r.rolreplication AS is_replication,
+                        r.rolconnlimit AS connection_limit,
+                        CASE WHEN r.rolvaliduntil IS NOT NULL
+                            THEN r.rolvaliduntil::text
+                            ELSE NULL
+                        END AS valid_until,
+                        COALESCE(
+                            (SELECT array_agg(g.rolname ORDER BY g.rolname)
+                             FROM pg_auth_members m
+                             JOIN pg_roles g ON g.oid = m.roleid
+                             WHERE m.member = r.oid),
+                            ARRAY[]::text[]
+                        ) AS member_of,
+                        CASE WHEN array_length(r.rolconfig, 1) > 0
+                            THEN array_to_string(r.rolconfig, ', ')
+                            ELSE NULL
+                        END AS config
+                    FROM pg_roles r
+                    ORDER BY r.rolcanlogin DESC, r.rolname
+                    "#,
+                    &[],
+                )
+                .await
+                .map_err(pg_err_str)?;
+            Ok(rows
+                .iter()
+                .map(|r| crate::types::RoleInfo {
+                    name: r.get(0),
+                    is_superuser: r.get(1),
+                    can_login: r.get(2),
+                    can_create_db: r.get(3),
+                    can_create_role: r.get(4),
+                    is_replication: r.get(5),
+                    connection_limit: r.get(6),
+                    valid_until: r.get(7),
+                    member_of: r.get::<_, Vec<String>>(8),
+                    config: r.get(9),
+                })
+                .collect())
+        }
+    }
+}
+
+// ── EXPLAIN / Query Plan ──────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn explain_query(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    sql: String,
+    analyze: bool,
+) -> Result<crate::types::ExplainResult, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(c) => {
+            let sql_clone = sql.clone();
+            tokio::task::spawn_blocking(move || {
+                let db = c.lock().map_err(|e| e.to_string())?;
+                let explain_sql = format!("EXPLAIN QUERY PLAN {}", sql_clone);
+                let mut stmt = db.prepare(&explain_sql).map_err(|e| e.to_string())?;
+                let mut plan_text = String::new();
+                let rows = stmt
+                    .query_map([], |row| {
+                        let detail: String = row.get(3)?;
+                        Ok(detail)
+                    })
+                    .map_err(|e| e.to_string())?;
+                for row in rows {
+                    let line = row.map_err(|e| e.to_string())?;
+                    plan_text.push_str(&line);
+                    plan_text.push('\n');
+                }
+                Ok(crate::types::ExplainResult {
+                    plan_json: plan_text,
+                    execution_time_ms: 0.0,
+                    planning_time_ms: 0.0,
+                    total_cost: 0.0,
+                    node_type: "SQLite Plan".to_string(),
+                })
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let explain_sql = if analyze {
+                format!("EXPLAIN (ANALYZE, COSTS, VERBOSE, BUFFERS, FORMAT JSON) {}", sql)
+            } else {
+                format!("EXPLAIN (COSTS, VERBOSE, FORMAT JSON) {}", sql)
+            };
+            let rows = client
+                .query(&explain_sql as &str, &[])
+                .await
+                .map_err(pg_err_str)?;
+
+            if rows.is_empty() {
+                return Err("EXPLAIN returned no results".to_string());
+            }
+
+            let (plan_json, parsed) = if let Ok(v) = rows[0].try_get::<_, serde_json::Value>(0) {
+                let s = serde_json::to_string(&v).unwrap_or_default();
+                (s, v)
+            } else {
+                let text: String = rows[0].get(0);
+                let v: serde_json::Value = serde_json::from_str(&text)
+                    .map_err(|e| format!("Failed to parse plan: {}", e))?;
+                (text, v)
+            };
+
+            let plan_obj = parsed.as_array()
+                .and_then(|arr| arr.first())
+                .ok_or("Empty plan array")?;
+
+            let execution_time = plan_obj.get("Execution Time")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let planning_time = plan_obj.get("Planning Time")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let plan_node = plan_obj.get("Plan").unwrap_or(plan_obj);
+            let total_cost = plan_node.get("Total Cost")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let node_type = plan_node.get("Node Type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Unknown")
+                .to_string();
+
+            Ok(crate::types::ExplainResult {
+                plan_json,
+                execution_time_ms: execution_time,
+                planning_time_ms: planning_time,
+                total_cost,
+                node_type,
+            })
+        }
+    }
+}
+
+// ── Data Import ───────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn import_data(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    request: crate::types::ImportRequest,
+) -> Result<crate::types::ImportResult, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    let file_content = std::fs::read_to_string(&request.file_path)
+        .map_err(|e| format!("Failed to read file: {}", e))?;
+
+    let (columns, data_rows): (Vec<String>, Vec<Vec<String>>) = match request.format.as_str() {
+        "json" => {
+            let parsed: Vec<serde_json::Map<String, serde_json::Value>> =
+                serde_json::from_str(&file_content)
+                    .map_err(|e| format!("Invalid JSON: {}", e))?;
+            if parsed.is_empty() {
+                return Ok(crate::types::ImportResult {
+                    rows_imported: 0,
+                    rows_skipped: 0,
+                    errors: vec!["JSON array is empty".to_string()],
+                });
+            }
+            let cols: Vec<String> = parsed[0].keys().cloned().collect();
+            let rows: Vec<Vec<String>> = parsed
+                .iter()
+                .map(|obj| {
+                    cols.iter()
+                        .map(|c| match obj.get(c) {
+                            Some(serde_json::Value::Null) => "NULL".to_string(),
+                            Some(serde_json::Value::String(s)) => s.clone(),
+                            Some(v) => v.to_string(),
+                            None => "NULL".to_string(),
+                        })
+                        .collect()
+                })
+                .collect();
+            (cols, rows)
+        }
+        _ => {
+            let delimiter = request.delimiter.as_deref().unwrap_or(",");
+            let delim_byte = delimiter.as_bytes().first().copied().unwrap_or(b',');
+            let mut rdr = csv::ReaderBuilder::new()
+                .delimiter(delim_byte)
+                .has_headers(request.has_header)
+                .from_reader(file_content.as_bytes());
+
+            let cols: Vec<String> = if request.has_header {
+                rdr.headers()
+                    .map_err(|e| format!("CSV header error: {}", e))?
+                    .iter()
+                    .map(|h| h.to_string())
+                    .collect()
+            } else {
+                let first = rdr.records().next();
+                match first {
+                    Some(Ok(rec)) => (0..rec.len()).map(|i| format!("column_{}", i + 1)).collect(),
+                    _ => return Err("CSV file is empty".to_string()),
+                }
+            };
+
+            let rows: Vec<Vec<String>> = rdr
+                .records()
+                .filter_map(|r| r.ok())
+                .map(|rec| rec.iter().map(|f| f.to_string()).collect())
+                .collect();
+            (cols, rows)
+        }
+    };
+
+    if data_rows.is_empty() {
+        return Ok(crate::types::ImportResult {
+            rows_imported: 0,
+            rows_skipped: 0,
+            errors: vec!["No data rows found".to_string()],
+        });
+    }
+
+    let mut imported: u64 = 0;
+    let mut skipped: u64 = 0;
+    let mut errors: Vec<String> = Vec::new();
+
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || {
+                let db = c.lock().map_err(|e| e.to_string())?;
+                let placeholders = columns.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+                let col_list = columns.iter().map(|c| format!("\"{}\"", c)).collect::<Vec<_>>().join(", ");
+                let table_ref = format!("\"{}\"", request.table);
+                let sql = format!("INSERT INTO {} ({}) VALUES ({})", table_ref, col_list, placeholders);
+
+                for (i, row) in data_rows.iter().enumerate() {
+                    let params: Vec<&dyn rusqlite::types::ToSql> = row
+                        .iter()
+                        .map(|v| {
+                            if v == "NULL" {
+                                &rusqlite::types::Null as &dyn rusqlite::types::ToSql
+                            } else {
+                                v as &dyn rusqlite::types::ToSql
+                            }
+                        })
+                        .collect();
+                    match db.execute(&sql, params.as_slice()) {
+                        Ok(_) => imported += 1,
+                        Err(e) => {
+                            skipped += 1;
+                            if errors.len() < 10 {
+                                errors.push(format!("Row {}: {}", i + 1, e));
+                            }
+                        }
+                    }
+                }
+                Ok::<_, String>(crate::types::ImportResult { rows_imported: imported, rows_skipped: skipped, errors })
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let col_list = columns.iter().map(|c| format!("\"{}\"", c)).collect::<Vec<_>>().join(", ");
+            let table_ref = if request.schema.is_empty() || request.schema == "public" {
+                format!("\"{}\"", request.table)
+            } else {
+                format!("\"{}\".\"{}\"", request.schema, request.table)
+            };
+
+            let conflict_clause = match request.on_conflict.as_str() {
+                "skip" => " ON CONFLICT DO NOTHING",
+                _ => "",
+            };
+
+            for (i, row) in data_rows.iter().enumerate() {
+                let values: Vec<String> = row
+                    .iter()
+                    .map(|v| {
+                        if v == "NULL" || v.is_empty() {
+                            "NULL".to_string()
+                        } else {
+                            format!("'{}'", v.replace('\'', "''"))
+                        }
+                    })
+                    .collect();
+
+                let insert_sql = format!(
+                    "INSERT INTO {} ({}) VALUES ({}){}",
+                    table_ref,
+                    col_list,
+                    values.join(", "),
+                    conflict_clause
+                );
+
+                match client.execute(&insert_sql as &str, &[]).await {
+                    Ok(_) => imported += 1,
+                    Err(e) => {
+                        skipped += 1;
+                        if errors.len() < 10 {
+                            errors.push(format!("Row {}: {}", i + 1, pg_err_str(e)));
+                        }
+                    }
+                }
+            }
+
+            Ok(crate::types::ImportResult { rows_imported: imported, rows_skipped: skipped, errors })
+        }
+    }
+}
+
+// ── SSH Tunnel ────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn start_ssh_tunnel(
+    ssh_config: crate::types::SshConfig,
+    target_host: String,
+    target_port: u16,
+) -> Result<u16, String> {
+    use std::net::TcpListener;
+    use tokio::process::Command;
+
+    let local_port = TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| format!("Failed to find free port: {}", e))?
+        .local_addr()
+        .map_err(|e| format!("Failed to get local address: {}", e))?
+        .port();
+
+    let ssh_port_str = ssh_config.port.to_string();
+    let forward_spec = format!("{}:{}:{}", local_port, target_host, target_port);
+
+    let mut args = vec![
+        "-N".to_string(),
+        "-L".to_string(),
+        forward_spec,
+        "-p".to_string(),
+        ssh_port_str,
+        "-o".to_string(), "StrictHostKeyChecking=no".to_string(),
+        "-o".to_string(), "ExitOnForwardFailure=yes".to_string(),
+        "-o".to_string(), "ConnectTimeout=10".to_string(),
+    ];
+
+    if let Some(ref key_path) = ssh_config.key_path {
+        if !key_path.is_empty() {
+            args.push("-i".to_string());
+            args.push(key_path.clone());
+        }
+    }
+
+    let destination = format!("{}@{}", ssh_config.user, ssh_config.host);
+    args.push(destination);
+
+    let child = Command::new("ssh")
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to start SSH tunnel: {}", e))?;
+
+    tokio::time::sleep(tokio::time::Duration::from_millis(1500)).await;
+
+    match child.id() {
+        Some(_pid) => {
+            std::mem::forget(child);
+            Ok(local_port)
+        }
+        None => Err("SSH tunnel process terminated prematurely".to_string()),
     }
 }
 
@@ -4789,4 +6840,243 @@ pub async fn saved_query_delete(
     id: String,
 ) -> Result<(), String> {
     app_db.delete_saved_query(&id).map_err(|e| e.to_string())
+}
+
+// ─── Claude Code CLI Status ───
+
+#[derive(Debug, serde::Serialize)]
+pub struct ClaudeCliStatus {
+    installed: bool,
+    authenticated: bool,
+    email: Option<String>,
+    error: Option<String>,
+}
+
+#[tauri::command]
+pub async fn check_claude_cli_status() -> Result<ClaudeCliStatus, String> {
+    let claude_path = match find_claude_binary() {
+        Ok(p) => p,
+        Err(_) => {
+            return Ok(ClaudeCliStatus {
+                installed: false,
+                authenticated: false,
+                email: None,
+                error: None,
+            });
+        }
+    };
+
+    let output = tokio::process::Command::new(&claude_path)
+        .args(["auth", "status"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .await
+        .map_err(|e| format!("Failed to run claude auth status: {}", e))?;
+
+    if !output.status.success() {
+        return Ok(ClaudeCliStatus {
+            installed: true,
+            authenticated: false,
+            email: None,
+            error: None,
+        });
+    }
+
+    // claude auth status outputs JSON with account info
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let email = serde_json::from_str::<serde_json::Value>(&stdout)
+        .ok()
+        .and_then(|v| v["email"].as_str().map(|s| s.to_string()));
+
+    Ok(ClaudeCliStatus {
+        installed: true,
+        authenticated: true,
+        email,
+        error: None,
+    })
+}
+
+// ── Persistent Storage Commands ──────────────────────────────────────────
+
+#[tauri::command]
+pub async fn list_saved_connections(
+    app_db: State<'_, AppDb>,
+) -> Result<Vec<crate::app_db::StoredConnection>, String> {
+    app_db.list_connections().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_stored_connection(
+    app_db: State<'_, AppDb>,
+    connection: crate::app_db::StoredConnection,
+    password: Option<String>,
+) -> Result<(), String> {
+    app_db.save_connection(&connection, password.as_deref()).map_err(|e| e.to_string())?;
+
+    if let Some(ref pw) = password {
+        if let Ok(entry) = keyring::Entry::new("com.selekt.desktop", &format!("conn:{}", connection.id)) {
+            let _ = entry.set_password(pw);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_stored_connection(
+    app_db: State<'_, AppDb>,
+    id: String,
+) -> Result<(), String> {
+    app_db.delete_connection(&id).map_err(|e| e.to_string())?;
+
+    if let Ok(entry) = keyring::Entry::new("com.selekt.desktop", &format!("conn:{}", id)) {
+        let _ = entry.delete_credential();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_connection_password(
+    app_db: State<'_, AppDb>,
+    id: String,
+) -> Result<String, String> {
+    if let Ok(entry) = keyring::Entry::new("com.selekt.desktop", &format!("conn:{}", id)) {
+        if let Ok(pw) = entry.get_password() {
+            return Ok(pw);
+        }
+    }
+
+    match app_db.get_connection_password(&id) {
+        Ok(Some(pw)) => Ok(pw),
+        Ok(None) => Err("No password stored".to_string()),
+        Err(e) => Err(format!("DB error: {}", e)),
+    }
+}
+
+#[tauri::command]
+pub async fn get_app_setting(
+    app_db: State<'_, AppDb>,
+    key: String,
+) -> Result<Option<String>, String> {
+    app_db.get_setting(&key).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_app_setting(
+    app_db: State<'_, AppDb>,
+    key: String,
+    value: String,
+) -> Result<(), String> {
+    app_db.set_setting(&key, &value).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_workspace_state(
+    app_db: State<'_, AppDb>,
+    connection_id: String,
+) -> Result<Option<String>, String> {
+    app_db.get_workspace(&connection_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_workspace_state(
+    app_db: State<'_, AppDb>,
+    connection_id: String,
+    state: String,
+) -> Result<(), String> {
+    app_db.save_workspace(&connection_id, &state).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_secret(
+    key: String,
+    value: String,
+) -> Result<(), String> {
+    let entry = keyring::Entry::new("com.selekt.desktop", &key)
+        .map_err(|e| format!("Keychain error: {}", e))?;
+    entry.set_password(&value)
+        .map_err(|e| format!("Keychain set error: {}", e))
+}
+
+#[tauri::command]
+pub async fn get_secret(
+    key: String,
+) -> Result<Option<String>, String> {
+    let entry = keyring::Entry::new("com.selekt.desktop", &key)
+        .map_err(|e| format!("Keychain error: {}", e))?;
+    match entry.get_password() {
+        Ok(pw) => Ok(Some(pw)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("Keychain get error: {}", e)),
+    }
+}
+
+#[tauri::command]
+pub async fn delete_secret(
+    key: String,
+) -> Result<(), String> {
+    if let Ok(entry) = keyring::Entry::new("com.selekt.desktop", &key) {
+        let _ = entry.delete_credential();
+    }
+    Ok(())
+}
+
+// ── AI Attachments ────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AttachmentFile {
+    pub name: String,
+    pub path: String,
+    pub content: String,
+    pub bytes: u64,
+    pub truncated: bool,
+}
+
+/// Read a dropped/selected file as UTF-8 text so it can be attached to an AI
+/// chat as context. Rejects directories, oversized files, and binary content.
+#[tauri::command]
+pub async fn read_attachment(path: String) -> Result<AttachmentFile, String> {
+    const MAX_BYTES: u64 = 1024 * 1024; // 1 MB on disk
+    const MAX_CHARS: usize = 200_000; // hard cap on characters sent to the model
+
+    let p = std::path::Path::new(&path);
+    let name = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file")
+        .to_string();
+
+    let meta = std::fs::metadata(p).map_err(|e| format!("Can't read file: {}", e))?;
+    if !meta.is_file() {
+        return Err("Not a file".to_string());
+    }
+    let bytes = meta.len();
+    if bytes > MAX_BYTES {
+        return Err(format!(
+            "File too large ({:.1} MB). Max 1 MB.",
+            bytes as f64 / 1_048_576.0
+        ));
+    }
+
+    let raw = std::fs::read(p).map_err(|e| format!("Can't read file: {}", e))?;
+    // A NUL byte is a strong signal the file is binary, not text.
+    if raw.contains(&0) {
+        return Err("Binary files aren't supported — attach text files (SQL, CSV, JSON, logs, code).".to_string());
+    }
+    let mut content =
+        String::from_utf8(raw).map_err(|_| "File isn't valid UTF-8 text".to_string())?;
+
+    let mut truncated = false;
+    if content.chars().count() > MAX_CHARS {
+        content = content.chars().take(MAX_CHARS).collect();
+        truncated = true;
+    }
+
+    Ok(AttachmentFile {
+        name,
+        path,
+        content,
+        bytes,
+        truncated,
+    })
 }

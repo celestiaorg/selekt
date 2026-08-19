@@ -10,6 +10,7 @@ export interface ConnectionConfig {
   color?: string;
   db_type: "postgres" | "sqlite";
   file_path?: string;
+  ssh_config?: SshConfig;
 }
 
 export interface QueryResult {
@@ -83,7 +84,7 @@ export interface AiRequest {
   active_view?: string;
   active_table?: string;
   active_schema?: string;
-  conversation_history?: { role: string; content: string }[];
+  session_id?: string;
   connection_id?: string;
   provider: string;
   api_key: string;
@@ -119,7 +120,9 @@ export interface ServerActivity {
   backend_type: string | null;
 }
 
-export type TabType = "content" | "structure" | "query" | "chart" | "activity";
+export type TabType = "content" | "structure" | "query" | "chart" | "activity" | "object_detail";
+
+export type ObjectKind = "function" | "trigger" | "sequence" | "enum" | "extension" | "role";
 
 export interface Tab {
   id: string;
@@ -133,6 +136,9 @@ export interface Tab {
   suggestedFix?: { original: string; fixed: string; explanation: string } | null;
   chartData?: ChartSpec | null;
   aiManaged?: boolean;
+  objectKind?: ObjectKind;
+  objectName?: string;
+  objectMeta?: Record<string, unknown>;
 }
 
 export interface ChartSpec {
@@ -144,16 +150,29 @@ export interface ChartSpec {
   series?: { key: string; label: string }[];
 }
 
+export type LlmContentBlock =
+  | { type: "text"; text: string }
+  | { type: "thinking"; thinking: string; signature?: string }
+  | { type: "tool_use"; id: string; name: string; input: string }
+  | { type: "tool_result"; toolUseId: string; content: string; isError?: boolean };
+
+export interface AiAttachmentMeta {
+  name: string;
+  bytes: number;
+  truncated?: boolean;
+}
+
 export interface AiMessage {
   id: string;
   role: "user" | "assistant";
-  content: string;
-  sql?: string | null;
-  toolCalls?: { name: string; input: string }[];
-  toolResults?: { name: string; summary: string }[];
+  blocks: LlmContentBlock[];
+  modelId?: string;
+  inputTokens?: number;
+  outputTokens?: number;
   charts?: ChartSpec[];
   thinking?: boolean;
   toolLimitHit?: boolean;
+  attachments?: AiAttachmentMeta[];
   timestamp: number;
 }
 
@@ -256,15 +275,126 @@ export interface ChatSession {
   message_count: number;
 }
 
-export interface ChatMessageRow {
-  id: string;
-  session_id: string;
-  role: string;
+export interface LlmMessageContentRow {
+  uid: string;
+  message_uid: string;
+  idx: number;
+  content_type: string;
   content: string;
-  sql: string | null;
-  tool_calls: string | null;
-  tool_results: string | null;
-  chart_data: string | null;
+}
+
+export interface LlmMessageWithContents {
+  uid: string;
+  idx: number;
+  role: string;
+  model_id: string;
+  input_tokens: number;
+  output_tokens: number;
+  contents: LlmMessageContentRow[];
   created_at: string;
-  sort_order: number;
+}
+
+// ── Schema Objects ──
+
+export interface TriggerInfo {
+  name: string;
+  table_name: string;
+  event: string;
+  timing: string;
+  definition: string;
+}
+
+export interface SequenceInfo {
+  name: string;
+  data_type: string;
+  start_value: string | null;
+  current_value: string | null;
+  increment: string | null;
+  min_value: string | null;
+  max_value: string | null;
+}
+
+export interface EnumInfo {
+  name: string;
+  values: string[];
+}
+
+export interface ExtensionInfo {
+  name: string;
+  version: string;
+  description: string;
+}
+
+// ── Query Plan ──
+
+export interface ExplainResult {
+  plan_json: string;
+  execution_time_ms: number;
+  planning_time_ms: number;
+  total_cost: number;
+  node_type: string;
+}
+
+export interface AiExplainPlanRequest {
+  sql: string;
+  plan_json: string;
+  schema_context: string;
+  provider: string;
+  api_key: string;
+  model?: string;
+  base_url?: string;
+}
+
+export interface AiExplainPlanResponse {
+  summary: string;
+  bottlenecks: string[];
+  suggestions: AiPlanSuggestion[];
+}
+
+export interface AiPlanSuggestion {
+  description: string;
+  sql?: string | null;
+}
+
+// ── Data Import ──
+
+export interface ImportRequest {
+  schema: string;
+  table: string;
+  file_path: string;
+  format: string;
+  has_header: boolean;
+  delimiter?: string;
+  on_conflict: string;
+}
+
+export interface ImportResult {
+  rows_imported: number;
+  rows_skipped: number;
+  errors: string[];
+}
+
+// ── SSH Config ──
+
+export interface SshConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  user: string;
+  auth_method: string;
+  password?: string;
+  key_path?: string;
+}
+
+export interface RoleInfo {
+  name: string;
+  is_superuser: boolean;
+  can_login: boolean;
+  can_create_db: boolean;
+  can_create_role: boolean;
+  is_replication: boolean;
+  connection_limit: number;
+  valid_until: string | null;
+  member_of: string[];
+  config: string | null;
 }

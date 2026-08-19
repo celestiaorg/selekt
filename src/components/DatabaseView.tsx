@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import { useStore } from "@/lib/store";
 import { Sidebar } from "./Sidebar";
 import { Toolbar } from "./Toolbar";
@@ -12,10 +12,13 @@ import { SettingsModal } from "./SettingsModal";
 import { AiPanel } from "./AiPanel";
 import { CreateTableDialog } from "./CreateTableDialog";
 import { QueryHistory } from "./QueryHistory";
+import { ObjectDetail } from "./ObjectDetail";
+import { getAppSetting, setAppSetting } from "@/lib/commands";
 import {
   Panel,
   Group as PanelGroup,
   Separator as PanelResizeHandle,
+  type PanelSize,
 } from "react-resizable-panels";
 
 export function DatabaseView() {
@@ -25,8 +28,33 @@ export function DatabaseView() {
   const historyOpen = useStore((s) => s.historyOpen);
   const setCommandOpen = useStore((s) => s.setCommandOpen);
   const aiPanelOpen = useStore((s) => s.aiPanelOpen);
+  const sidebarsSwapped = useStore((s) => s.sidebarsSwapped);
   const activeTab = tabs.find((t) => t.id === activeTabId);
   const [createTableOpen, setCreateTableOpen] = useState(false);
+
+  const sizesRef = useRef<Record<string, number>>({});
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    getAppSetting("panel_sizes").then((raw) => {
+      if (raw) {
+        try { sizesRef.current = JSON.parse(raw); } catch {}
+      }
+    });
+  }, []);
+
+  const handlePanelResize = useCallback(
+    (size: PanelSize, id: string | number | undefined) => {
+      if (id === "sidebar" || id === "ai") {
+        sizesRef.current[id] = Math.round(size.inPixels);
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(() => {
+          setAppSetting("panel_sizes", JSON.stringify(sizesRef.current)).catch(() => {});
+        }, 300);
+      }
+    },
+    [],
+  );
 
   function renderContent() {
     if (!activeTab) {
@@ -66,6 +94,16 @@ export function DatabaseView() {
         return <SQLEditor />;
       case "activity":
         return <ActiveSessions />;
+      case "object_detail":
+        return activeTab.objectKind ? (
+          <ObjectDetail
+            key={activeTab.id}
+            kind={activeTab.objectKind}
+            schema={activeTab.schema!}
+            name={activeTab.objectName!}
+            meta={activeTab.objectMeta}
+          />
+        ) : null;
       case "chart":
         return activeTab.chartData ? (
           <div className="h-full flex flex-col bg-inset">
@@ -88,19 +126,71 @@ export function DatabaseView() {
       <div className="flex-1 min-h-0 flex flex-col">
         <TabBar />
         <div className="flex-1 min-h-0">
-          <PanelGroup orientation="horizontal" id="pg-main">
-            <Panel defaultSize="22%" minSize="15%" maxSize="38%">
-              <Sidebar onCreateTable={() => setCreateTableOpen(true)} />
-            </Panel>
-            <PanelResizeHandle className="w-[3px] bg-transparent cursor-col-resize" />
-            <Panel minSize="25%">
+          <PanelGroup
+            orientation="horizontal"
+            id="pg-main"
+            key={String(sidebarsSwapped)}
+          >
+            {sidebarsSwapped && aiPanelOpen && (
+              <>
+                <Panel
+                  id="ai"
+                  defaultSize={sizesRef.current.ai ?? 448}
+                  minSize={260}
+                  maxSize={600}
+                  groupResizeBehavior="preserve-pixel-size"
+                  onResize={handlePanelResize}
+                >
+                  <AiPanel />
+                </Panel>
+                <PanelResizeHandle className="w-[3px] bg-transparent cursor-col-resize" />
+              </>
+            )}
+            {!sidebarsSwapped && (
+              <>
+                <Panel
+                  id="sidebar"
+                  defaultSize={sizesRef.current.sidebar ?? 280}
+                  minSize={200}
+                  maxSize={500}
+                  groupResizeBehavior="preserve-pixel-size"
+                  onResize={handlePanelResize}
+                >
+                  <Sidebar onCreateTable={() => setCreateTableOpen(true)} />
+                </Panel>
+                <PanelResizeHandle className="w-[3px] bg-transparent cursor-col-resize" />
+              </>
+            )}
+            <Panel id="content" minSize={300}>
               <div className="h-full bg-inset">{renderContent()}</div>
             </Panel>
-            {aiPanelOpen && (
+            {!sidebarsSwapped && aiPanelOpen && (
               <>
                 <PanelResizeHandle className="w-[3px] bg-transparent cursor-col-resize" />
-                <Panel defaultSize="28%" minSize="20%" maxSize="45%">
+                <Panel
+                  id="ai"
+                  defaultSize={sizesRef.current.ai ?? 448}
+                  minSize={260}
+                  maxSize={600}
+                  groupResizeBehavior="preserve-pixel-size"
+                  onResize={handlePanelResize}
+                >
                   <AiPanel />
+                </Panel>
+              </>
+            )}
+            {sidebarsSwapped && (
+              <>
+                <PanelResizeHandle className="w-[3px] bg-transparent cursor-col-resize" />
+                <Panel
+                  id="sidebar"
+                  defaultSize={sizesRef.current.sidebar ?? 280}
+                  minSize={200}
+                  maxSize={500}
+                  groupResizeBehavior="preserve-pixel-size"
+                  onResize={handlePanelResize}
+                >
+                  <Sidebar onCreateTable={() => setCreateTableOpen(true)} />
                 </Panel>
               </>
             )}

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   Table,
   Eye,
@@ -16,11 +17,24 @@ import {
   Copy,
   Eraser,
   ArrowsClockwise,
+  Lightning,
+  Hash,
+  ListBullets,
+  PuzzlePiece,
+  UserCircle,
+  DownloadSimple,
+  UploadSimple,
+  X,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import {
   getTables,
   getFunctions,
+  getTriggers,
+  getSequences,
+  getEnums,
+  getExtensions,
+  getRoles,
   getCompletionSchema,
   switchDatabase,
   getSchemas,
@@ -31,6 +45,8 @@ import {
 import { toast } from "sonner";
 import { ContextMenu, CtxItem, CtxSeparator } from "./ContextMenu";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ImportDialog } from "./ImportDialog";
+import { ExportDialog } from "./ExportDialog";
 
 export function Sidebar({
   onCreateTable,
@@ -50,8 +66,17 @@ export function Sidebar({
   const setTables = useStore((s) => s.setTables);
   const functions = useStore((s) => s.functions);
   const setFunctions = useStore((s) => s.setFunctions);
+  const triggers = useStore((s) => s.triggers);
+  const setTriggers = useStore((s) => s.setTriggers);
+  const sequences = useStore((s) => s.sequences);
+  const setSequences = useStore((s) => s.setSequences);
+  const enums = useStore((s) => s.enums);
+  const setEnums = useStore((s) => s.setEnums);
+  const extensions = useStore((s) => s.extensions);
+  const setExtensions = useStore((s) => s.setExtensions);
   const loading = useStore((s) => s.sidebarLoading);
   const setLoading = useStore((s) => s.setSidebarLoading);
+  const [roles, setRoles] = useState<import("@/lib/types").RoleInfo[]>([]);
   const setCompletionSchema = useStore((s) => s.setCompletionSchema);
   const setSchemaContext = useStore((s) => s.setSchemaContext);
   const addTab = useStore((s) => s.addTab);
@@ -75,6 +100,9 @@ export function Sidebar({
     onConfirm: (cascade: boolean) => void;
     items?: string[];
   } | null>(null);
+  const [importTarget, setImportTarget] = useState<string | null>(null);
+  const [exportTarget, setExportTarget] = useState<string | null>(null);
+  const [duplicateTarget, setDuplicateTarget] = useState<string | null>(null);
 
   type ObjType = "BASE TABLE" | "VIEW" | "FUNCTION";
   function selKey(type: ObjType, name: string, args?: string) {
@@ -124,7 +152,19 @@ export function Sidebar({
   useEffect(() => {
     if (!activeTabId) return;
     const tab = allTabs.find((t) => t.id === activeTabId);
-    if (!tab?.table || tab.schema !== schema) return;
+    if (!tab) return;
+
+    if (tab.type === "object_detail" && tab.objectKind && tab.objectName && tab.schema === schema) {
+      const kindToPrefix: Record<string, string> = { function: "FN:", trigger: "TRIGGER:", sequence: "SEQ:", enum: "ENUM:", extension: "EXT:", role: "ROLE:" };
+      const prefix = kindToPrefix[tab.objectKind];
+      if (prefix) {
+        const key = `${prefix}${tab.objectName}`;
+        setSelected((prev) => (prev.size === 1 && prev.has(key)) ? prev : new Set([key]));
+      }
+      return;
+    }
+
+    if (!tab.table || tab.schema !== schema) return;
     const tableInfo = tables.find((t) => t.name === tab.table);
     if (!tableInfo) return;
     const type: ObjType = tableInfo.table_type === "VIEW" ? "VIEW" : "BASE TABLE";
@@ -184,14 +224,23 @@ export function Sidebar({
   async function refreshSidebarData() {
     if (!connId) return;
     try {
-      const [t, f, cs] = await Promise.all([
+      const [t, f, cs, tr, seq, en, ext] = await Promise.all([
         getTables(connId, schema),
         getFunctions(connId, schema),
         getCompletionSchema(connId, schema),
+        getTriggers(connId, schema),
+        getSequences(connId, schema),
+        getEnums(connId, schema),
+        getExtensions(connId),
       ]);
       setTables(t);
       setFunctions(f);
       setCompletionSchema(cs);
+      setTriggers(tr);
+      setSequences(seq);
+      setEnums(en);
+      setExtensions(ext);
+      getRoles(connId).then(setRoles).catch(() => {});
       getSchemaContext(connId).then(setSchemaContext).catch(() => {});
     } catch { /* best effort */ }
   }
@@ -371,12 +420,21 @@ export function Sidebar({
       getTables(connId, schema),
       getFunctions(connId, schema),
       getCompletionSchema(connId, schema),
+      getTriggers(connId, schema),
+      getSequences(connId, schema),
+      getEnums(connId, schema),
+      getExtensions(connId),
     ])
-      .then(([t, f, cs]) => {
+      .then(([t, f, cs, tr, seq, en, ext]) => {
         if (cancelled) return;
         setTables(t);
         setFunctions(f);
         setCompletionSchema(cs);
+        setTriggers(tr);
+        setSequences(seq);
+        setEnums(en);
+        setExtensions(ext);
+        getRoles(connId!).then(setRoles).catch(() => {});
       })
       .catch(() => {})
       .finally(() => {
@@ -411,6 +469,10 @@ export function Sidebar({
   const ft = q ? base.filter((t) => t.name.toLowerCase().includes(q)) : base;
   const fv = q ? views.filter((t) => t.name.toLowerCase().includes(q)) : views;
   const ff = q ? functions.filter((f) => f.name.toLowerCase().includes(q)) : functions;
+  const ftr = q ? triggers.filter((t) => t.name.toLowerCase().includes(q)) : triggers;
+  const fseq = q ? sequences.filter((s) => s.name.toLowerCase().includes(q)) : sequences;
+  const fen = q ? enums.filter((e) => e.name.toLowerCase().includes(q)) : enums;
+  const fro = q ? roles.filter((r) => r.name.toLowerCase().includes(q)) : roles;
 
   return (
     <div className="h-full flex flex-col bg-panel border-r border-line-soft">
@@ -566,7 +628,12 @@ export function Sidebar({
                         isSel ? "bg-accent-soft" : "hover:bg-hover"
                       }`}
                       title={`${f.name}(${f.arguments}) → ${f.return_type}`}
-                      onClick={(e) => handleSelect(e, key)}
+                      onClick={(e) => {
+                        handleSelect(e, key);
+                        if (!e.metaKey && !e.ctrlKey) {
+                          addTab({ id: `fn-${schema}-${f.name}`, type: "object_detail", title: f.name, schema, objectKind: "function", objectName: f.name });
+                        }
+                      }}
                       onContextMenu={(e) => handleRowContextMenu(e, key, f.name, "FUNCTION", f.arguments)}
                     >
                       <FnIcon size={13} weight="duotone" className="text-ok shrink-0" />
@@ -575,6 +642,171 @@ export function Sidebar({
                   );
                 })}
                 {ff.length === 0 && <Empty />}
+              </Section>
+            )}
+
+            {ftr.length > 0 && (
+              <Section
+                title="Triggers"
+                count={ftr.length}
+                isOpen={open.has("triggers")}
+                onToggle={() => toggle("triggers")}
+                accent="text-warning"
+              >
+                {ftr.map((t) => {
+                  const key = `TRIGGER:${t.name}`;
+                  const isSel = selected.has(key);
+                  return (
+                  <div
+                    key={t.name + t.table_name}
+                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                      isSel ? "bg-accent-soft" : "hover:bg-hover"
+                    }`}
+                    title={`${t.timing} ${t.event} ON ${t.table_name}`}
+                    onClick={() => {
+                      setSelected(new Set([key]));
+                      addTab({ id: `trigger-${schema}-${t.name}`, type: "object_detail", title: t.name, schema, objectKind: "trigger", objectName: t.name });
+                    }}
+                  >
+                    <Lightning size={13} weight="duotone" className="text-warning shrink-0" />
+                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{t.name}</span>
+                    <span className="ml-auto font-mono text-[10px] text-text-4 truncate max-w-[80px]">{t.table_name}</span>
+                  </div>
+                  );
+                })}
+              </Section>
+            )}
+
+            {fseq.length > 0 && conn?.db_type !== "sqlite" && (
+              <Section
+                title="Sequences"
+                count={fseq.length}
+                isOpen={open.has("sequences")}
+                onToggle={() => toggle("sequences")}
+                accent="text-type-number"
+              >
+                {fseq.map((s) => {
+                  const key = `SEQ:${s.name}`;
+                  const isSel = selected.has(key);
+                  return (
+                  <div
+                    key={s.name}
+                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                      isSel ? "bg-accent-soft" : "hover:bg-hover"
+                    }`}
+                    title={`${s.data_type} | current: ${s.current_value ?? "?"} | increment: ${s.increment ?? "1"}`}
+                    onClick={() => {
+                      setSelected(new Set([key]));
+                      addTab({ id: `seq-${schema}-${s.name}`, type: "object_detail", title: s.name, schema, objectKind: "sequence", objectName: s.name });
+                    }}
+                  >
+                    <Hash size={13} weight="duotone" className="text-type-number shrink-0" />
+                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{s.name}</span>
+                    {s.current_value && (
+                      <span className="ml-auto font-mono text-[10px] text-text-4 tabular shrink-0">{s.current_value}</span>
+                    )}
+                  </div>
+                  );
+                })}
+              </Section>
+            )}
+
+            {fen.length > 0 && conn?.db_type !== "sqlite" && (
+              <Section
+                title="Enums"
+                count={fen.length}
+                isOpen={open.has("enums")}
+                onToggle={() => toggle("enums")}
+                accent="text-type-string"
+              >
+                {fen.map((e) => {
+                  const key = `ENUM:${e.name}`;
+                  const isSel = selected.has(key);
+                  return (
+                  <div
+                    key={e.name}
+                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                      isSel ? "bg-accent-soft" : "hover:bg-hover"
+                    }`}
+                    title={e.values.join(", ")}
+                    onClick={() => {
+                      setSelected(new Set([key]));
+                      addTab({ id: `enum-${schema}-${e.name}`, type: "object_detail", title: e.name, schema, objectKind: "enum", objectName: e.name });
+                    }}
+                  >
+                    <ListBullets size={13} weight="duotone" className="text-type-string shrink-0" />
+                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{e.name}</span>
+                    <span className="ml-auto font-mono text-[10px] text-text-4 shrink-0">{e.values.length}</span>
+                  </div>
+                  );
+                })}
+              </Section>
+            )}
+
+            {extensions.length > 0 && conn?.db_type !== "sqlite" && (
+              <Section
+                title="Extensions"
+                count={extensions.length}
+                isOpen={open.has("extensions")}
+                onToggle={() => toggle("extensions")}
+                accent="text-accent"
+              >
+                {extensions.map((ext) => {
+                  const key = `EXT:${ext.name}`;
+                  const isSel = selected.has(key);
+                  return (
+                  <div
+                    key={ext.name}
+                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                      isSel ? "bg-accent-soft" : "hover:bg-hover"
+                    }`}
+                    title={ext.description || ext.name}
+                    onClick={() => {
+                      setSelected(new Set([key]));
+                      addTab({ id: `ext-${ext.name}`, type: "object_detail", title: ext.name, schema, objectKind: "extension", objectName: ext.name });
+                    }}
+                  >
+                    <PuzzlePiece size={13} weight="duotone" className="text-accent shrink-0" />
+                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{ext.name}</span>
+                    <span className="ml-auto font-mono text-[10px] text-text-4 shrink-0">v{ext.version}</span>
+                  </div>
+                  );
+                })}
+              </Section>
+            )}
+
+            {fro.length > 0 && conn?.db_type !== "sqlite" && (
+              <Section
+                title="Roles"
+                count={fro.length}
+                isOpen={open.has("roles")}
+                onToggle={() => toggle("roles")}
+                accent="text-info"
+              >
+                {fro.map((r) => {
+                  const key = `ROLE:${r.name}`;
+                  const isSel = selected.has(key);
+                  return (
+                  <div
+                    key={r.name}
+                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                      isSel ? "bg-accent-soft" : "hover:bg-hover"
+                    }`}
+                    title={`${r.can_login ? "LOGIN" : "NOLOGIN"}${r.is_superuser ? " SUPERUSER" : ""}`}
+                    onClick={() => {
+                      setSelected(new Set([key]));
+                      addTab({ id: `role-${r.name}`, type: "object_detail", title: r.name, schema, objectKind: "role", objectName: r.name });
+                    }}
+                  >
+                    <UserCircle size={13} weight="duotone" className={`shrink-0 ${r.is_superuser ? "text-warning" : r.can_login ? "text-info" : "text-text-4"}`} />
+                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{r.name}</span>
+                    <div className="ml-auto flex items-center gap-1">
+                      {r.is_superuser && <span className="text-[8px] tracking-wider uppercase text-warning bg-warning/10 px-1.5 py-px rounded font-semibold">su</span>}
+                      {r.can_login && !r.is_superuser && <span className="text-[8px] tracking-wider uppercase text-info bg-info/10 px-1.5 py-px rounded font-semibold">login</span>}
+                    </div>
+                  </div>
+                  );
+                })}
               </Section>
             )}
           </div>
@@ -701,6 +933,36 @@ export function Sidebar({
               View Structure
             </CtxItem>
             <CtxSeparator />
+            {ctxMenu.tableType === "BASE TABLE" && (
+              <CtxItem
+                icon={<DownloadSimple size={14} />}
+                onClick={() => {
+                  setImportTarget(ctxMenu.name);
+                  setCtxMenu(null);
+                }}
+              >
+                Import Data
+              </CtxItem>
+            )}
+            <CtxItem
+              icon={<UploadSimple size={14} />}
+              onClick={() => {
+                setExportTarget(ctxMenu.name);
+                setCtxMenu(null);
+              }}
+            >
+              Export Data
+            </CtxItem>
+            <CtxSeparator />
+            <CtxItem
+              icon={<Copy size={14} />}
+              onClick={() => {
+                setDuplicateTarget(ctxMenu.name);
+                setCtxMenu(null);
+              }}
+            >
+              Duplicate
+            </CtxItem>
             <CtxItem
               icon={<PencilSimple size={14} />}
               onClick={() => {
@@ -754,11 +1016,150 @@ export function Sidebar({
           onCancel={() => setConfirm(null)}
         />
       )}
+
+      {importTarget && (
+        <ImportDialog
+          schema={schema}
+          table={importTarget}
+          onClose={() => setImportTarget(null)}
+          onComplete={() => {
+            setImportTarget(null);
+            refreshSidebarData();
+          }}
+        />
+      )}
+
+      {exportTarget && (
+        <ExportDialog
+          schema={schema}
+          table={exportTarget}
+          onClose={() => setExportTarget(null)}
+        />
+      )}
+
+      {duplicateTarget && (
+        <DuplicateTableDialog
+          schema={schema}
+          table={duplicateTarget}
+          isSqlite={!!isSqlite}
+          onClose={() => setDuplicateTarget(null)}
+          onDone={async () => {
+            setDuplicateTarget(null);
+            await refreshSidebarData();
+          }}
+        />
+      )}
     </div>
   );
 }
 
 /* ---------- subcomponents ---------- */
+
+function DuplicateTableDialog({
+  schema,
+  table,
+  isSqlite,
+  onClose,
+  onDone,
+}: {
+  schema: string;
+  table: string;
+  isSqlite: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const connId = useStore((s) => s.activeConnectionId);
+  function qi(identifier: string) { return `"${identifier.replace(/"/g, '""')}"`; }
+  const [newName, setNewName] = useState(`${table}_copy`);
+  const [includeData, setIncludeData] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function handleDuplicate() {
+    if (!connId || !newName.trim()) return;
+    setBusy(true);
+    try {
+      const src = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
+      const dst = isSqlite ? qi(newName.trim()) : `${qi(schema)}.${qi(newName.trim())}`;
+
+      if (isSqlite) {
+        await executeQuery(connId, `CREATE TABLE ${dst} AS SELECT * FROM ${src}${includeData ? "" : " WHERE 0"}`);
+      } else {
+        await executeQuery(connId, `CREATE TABLE ${dst} (LIKE ${src} INCLUDING ALL)`);
+        if (includeData) {
+          await executeQuery(connId, `INSERT INTO ${dst} SELECT * FROM ${src}`);
+        }
+      }
+      toast.success(`Table duplicated as "${newName.trim()}"`);
+      onDone();
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center">
+      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <div className="relative bg-panel border border-line rounded-lg shadow-[0_32px_80px_rgba(0,0,0,0.5)] w-[400px] animate-scale-in">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line-soft">
+          <h2 className="text-[14px] font-semibold text-text">Duplicate Table</h2>
+          <button onClick={onClose} className="p-1.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors">
+            <X size={14} weight="bold" />
+          </button>
+        </div>
+        <div className="px-5 py-4 space-y-4">
+          <div>
+            <label className="label-eyebrow text-text-3 mb-1.5 block">Source</label>
+            <div className="h-9 px-3 flex items-center rounded bg-inset border border-line-soft font-mono text-[12px] text-text-3">
+              {isSqlite ? table : `${schema}.${table}`}
+            </div>
+          </div>
+          <div>
+            <label className="label-eyebrow text-text-3 mb-1.5 block">New Table Name</label>
+            <input
+              autoFocus
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") handleDuplicate(); }}
+              className="w-full h-9 px-3 rounded bg-inset border border-line-soft font-mono text-[12px] text-text placeholder:text-text-4 focus:border-accent transition-colors"
+            />
+          </div>
+          <div>
+            <label className="label-eyebrow text-text-3 mb-1.5 block">Options</label>
+            <button
+              onClick={() => setIncludeData(!includeData)}
+              className={`w-full h-9 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                includeData
+                  ? "bg-accent-soft text-accent border-accent/30"
+                  : "bg-inset text-text-3 border-line-soft hover:border-line-strong"
+              }`}
+            >
+              {includeData ? "Structure + Data" : "Structure Only"}
+            </button>
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 px-5 py-3 border-t border-line-soft">
+          <button
+            onClick={onClose}
+            className="h-8 px-4 rounded border border-line-soft bg-panel hover:bg-hover text-text-2 text-[10px] tracking-wider uppercase font-semibold transition-all"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleDuplicate}
+            disabled={busy || !newName.trim()}
+            className="flex items-center gap-2 h-8 px-4 rounded bg-accent text-bg text-[10px] font-bold tracking-wider uppercase transition-all disabled:opacity-25 hover:bg-accent-bright"
+          >
+            {busy ? <CircleNotch size={12} className="animate-spin" /> : <Copy size={12} weight="bold" />}
+            Duplicate
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 function DatabasePicker({
   databases,

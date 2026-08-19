@@ -7,6 +7,88 @@ import { Toaster } from "sonner";
 import { applyTheme, DEFAULT_THEME } from "./lib/themes";
 import { saveWorkspace } from "./lib/workspace";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  listSavedConnections,
+  getAppSetting,
+  getSecret,
+  setAppSetting,
+  saveStoredConnection,
+  setSecret,
+  saveWorkspaceState,
+} from "./lib/commands";
+
+async function migrateFromLocalStorage() {
+  try {
+    // Migrate connections
+    const connJson = localStorage.getItem("selekt_connections");
+    if (connJson) {
+      const conns = JSON.parse(connJson) as Record<string, unknown>[];
+      for (const c of conns) {
+        await saveStoredConnection(
+          {
+            id: c.id as string,
+            name: c.name as string,
+            host: (c.host as string) || "",
+            port: (c.port as number) || 5432,
+            database: (c.database as string) || "",
+            username: (c.user as string) || "",
+            ssl_mode: (c.ssl_mode as string) || "prefer",
+            color: (c.color as string) || null,
+            db_type: (c.db_type as string) || "postgres",
+            file_path: (c.file_path as string) || null,
+          },
+          (c.password as string) || null,
+        );
+      }
+    }
+
+    // Migrate AI settings
+    const aiJson = localStorage.getItem("selekt_ai_settings");
+    if (aiJson) {
+      const ai = JSON.parse(aiJson);
+      if (ai.apiKey) {
+        await setSecret("ai:api_key", ai.apiKey);
+      }
+      const { apiKey: _, ...rest } = ai;
+      await setAppSetting("ai_settings", JSON.stringify(rest));
+    }
+
+    // Migrate preferences
+    const autoRun = localStorage.getItem("selekt_nl_auto_run");
+    if (autoRun !== null) {
+      await setAppSetting("nl_auto_run", autoRun);
+    }
+
+    const panelSizes = localStorage.getItem("selekt_panel_sizes");
+    if (panelSizes) {
+      await setAppSetting("panel_sizes", panelSizes);
+    }
+
+    // Migrate workspace states
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith("selekt_workspace_")) {
+        const connectionId = key.replace("selekt_workspace_", "");
+        const val = localStorage.getItem(key);
+        if (val) {
+          await saveWorkspaceState(connectionId, val);
+        }
+      }
+    }
+
+    await setAppSetting("migrated_from_localstorage", "true");
+
+    // Clear localStorage
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith("selekt_")) keysToRemove.push(key);
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch (e) {
+    console.error("Migration from localStorage failed:", e);
+  }
+}
 
 export default function App() {
   const view = useStore((s) => s.view);
@@ -20,32 +102,51 @@ export default function App() {
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
 
   useEffect(() => {
-    const stored = localStorage.getItem("selekt_connections");
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        const migrated = parsed.map((c: Record<string, unknown>) => ({
-          ...c,
-          db_type: c.db_type ?? "postgres",
-        }));
-        setSavedConnections(migrated);
-      } catch {
-        /* ignore */
+    async function loadPersistedState() {
+      // Migrate from localStorage if needed (one-time)
+      const migrated = await getAppSetting("migrated_from_localstorage");
+      if (!migrated) {
+        await migrateFromLocalStorage();
+      }
+
+      // Load connections from SQLite
+      const conns = await listSavedConnections();
+      setSavedConnections(
+        conns.map((c) => ({
+          id: c.id,
+          name: c.name,
+          host: c.host,
+          port: c.port,
+          database: c.database,
+          user: c.username,
+          password: "",
+          ssl_mode: c.ssl_mode,
+          color: c.color ?? undefined,
+          db_type: (c.db_type as "postgres" | "sqlite") || "postgres",
+          file_path: c.file_path ?? undefined,
+        })),
+      );
+
+      // Load AI settings from SQLite + keychain
+      const aiStored = await getAppSetting("ai_settings");
+      if (aiStored) {
+        try {
+          const parsed = JSON.parse(aiStored);
+          const apiKey = await getSecret("ai:api_key").catch(() => null);
+          parsed.apiKey = apiKey ?? "";
+          setAiSettings(parsed);
+        } catch { /* ignore */ }
+      }
+
+      // Load preferences
+      const savedAutoRun = await getAppSetting("nl_auto_run");
+      if (savedAutoRun !== null) {
+        setNlAutoRun(savedAutoRun !== "false");
       }
     }
-    const aiStored = localStorage.getItem("selekt_ai_settings");
-    if (aiStored) {
-      try {
-        setAiSettings(JSON.parse(aiStored));
-      } catch {
-        /* ignore */
-      }
-    }
+
     applyTheme(DEFAULT_THEME);
-    const savedAutoRun = localStorage.getItem("selekt_nl_auto_run");
-    if (savedAutoRun !== null) {
-      setNlAutoRun(savedAutoRun !== "false");
-    }
+    loadPersistedState();
   }, [setSavedConnections, setAiSettings, setNlAutoRun]);
 
   // Listen for menu events from the native menu bar
@@ -67,7 +168,8 @@ export default function App() {
         state.activeTabId !== prev.activeTabId ||
         state.queryText !== prev.queryText ||
         state.selectedSchema !== prev.selectedSchema ||
-        state.aiPanelOpen !== prev.aiPanelOpen;
+        state.aiPanelOpen !== prev.aiPanelOpen ||
+        state.sidebarsSwapped !== prev.sidebarsSwapped;
       if (!changed) return;
 
       if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -88,6 +190,7 @@ export default function App() {
           queryText: s.queryText,
           selectedSchema: s.selectedSchema,
           aiPanelOpen: s.aiPanelOpen,
+          sidebarsSwapped: s.sidebarsSwapped,
         });
       }, 500);
     });

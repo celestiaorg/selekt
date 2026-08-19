@@ -1,7 +1,8 @@
-import { GearSix, SignOut, MagnifyingGlass, Pulse, ClockCounterClockwise } from "@phosphor-icons/react";
+import { useState, useRef, useEffect } from "react";
+import { GearSix, SignOut, MagnifyingGlass, Pulse, ClockCounterClockwise, ArrowsLeftRight, DownloadSimple, UploadSimple, Database } from "@phosphor-icons/react";
 import { AiIcon } from "@/lib/icons";
 import { useStore } from "@/lib/store";
-import { disconnectDb } from "@/lib/commands";
+import { disconnectDb, getConnectionPassword, pgDumpBackup, pgRestoreBackup } from "@/lib/commands";
 import { saveWorkspace } from "@/lib/workspace";
 import { toast } from "sonner";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -16,6 +17,7 @@ export function Toolbar() {
   const aiPanelOpen = useStore((s) => s.aiPanelOpen);
   const toggleAiPanel = useStore((s) => s.toggleAiPanel);
   const toggleHistory = useStore((s) => s.toggleHistory);
+  const toggleSidebarsSwapped = useStore((s) => s.toggleSidebarsSwapped);
 
   async function handleDisconnect() {
     if (conn) {
@@ -31,6 +33,7 @@ export function Toolbar() {
         queryText: s.queryText,
         selectedSchema: s.selectedSchema,
         aiPanelOpen: s.aiPanelOpen,
+        sidebarsSwapped: s.sidebarsSwapped,
       });
       try {
         await disconnectDb(conn.id);
@@ -120,6 +123,12 @@ export function Toolbar() {
         </button>
 
         <IconBtn
+          onClick={toggleSidebarsSwapped}
+          icon={<ArrowsLeftRight size={14} />}
+          title="Swap sidebars"
+        />
+
+        <IconBtn
           onClick={toggleHistory}
           icon={<ClockCounterClockwise size={14} />}
           title="Query History (⌘Y)"
@@ -131,8 +140,12 @@ export function Toolbar() {
               addTab({ id: "activity", type: "activity", title: "Active Sessions" })
             }
             icon={<Pulse size={14} />}
-            title="Active Sessions (⇧⌘A)"
+            title="Active Sessions (Shift+Cmd+A)"
           />
+        )}
+
+        {conn?.db_type !== "sqlite" && (
+          <BackupMenu conn={conn!} />
         )}
 
         <div className="w-px h-4 bg-line-soft mx-1" />
@@ -151,6 +164,94 @@ export function Toolbar() {
           />
         )}
       </div>
+    </div>
+  );
+}
+
+function BackupMenu({ conn }: { conn: import("@/lib/types").ConnectionConfig }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onClick(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [open]);
+
+  async function getPassword() {
+    try {
+      return await getConnectionPassword(conn.id);
+    } catch {
+      return conn.password || "";
+    }
+  }
+
+  async function handleBackup(format: string, schemaOnly: boolean) {
+    setOpen(false);
+    setBusy(true);
+    try {
+      const pw = await getPassword();
+      const result = await pgDumpBackup(conn.host, conn.port, conn.database, conn.user, pw, format, schemaOnly);
+      toast.success(result);
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRestore() {
+    setOpen(false);
+    setBusy(true);
+    try {
+      const pw = await getPassword();
+      const result = await pgRestoreBackup(conn.host, conn.port, conn.database, conn.user, pw);
+      toast.success(result);
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen(!open)}
+        disabled={busy}
+        title="Backup / Restore"
+        className={`p-1.5 rounded transition-colors ${
+          open ? "text-accent bg-accent-soft" : "text-text-3 hover:text-text hover:bg-hover"
+        } ${busy ? "opacity-50" : ""}`}
+      >
+        <Database size={14} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-1 z-50 w-52 rounded border border-line bg-panel-2 shadow-[0_12px_36px_rgba(0,0,0,0.5)] overflow-hidden animate-scale-in">
+          <div className="px-3 py-2 border-b border-line-soft">
+            <span className="text-[9px] tracking-wider uppercase text-text-3 font-semibold">Backup</span>
+          </div>
+          <button onClick={() => handleBackup("plain", false)} className="w-full flex items-center gap-2.5 px-3 py-2 text-[11px] text-text-2 hover:bg-hover hover:text-text transition-colors">
+            <DownloadSimple size={12} /> Export as SQL
+          </button>
+          <button onClick={() => handleBackup("custom", false)} className="w-full flex items-center gap-2.5 px-3 py-2 text-[11px] text-text-2 hover:bg-hover hover:text-text transition-colors">
+            <DownloadSimple size={12} /> Export as Custom
+          </button>
+          <button onClick={() => handleBackup("plain", true)} className="w-full flex items-center gap-2.5 px-3 py-2 text-[11px] text-text-3 hover:bg-hover hover:text-text transition-colors">
+            <DownloadSimple size={12} /> Schema Only (SQL)
+          </button>
+          <div className="px-3 py-2 border-t border-line-soft">
+            <span className="text-[9px] tracking-wider uppercase text-text-3 font-semibold">Restore</span>
+          </div>
+          <button onClick={handleRestore} className="w-full flex items-center gap-2.5 px-3 py-2 text-[11px] text-text-2 hover:bg-hover hover:text-text transition-colors">
+            <UploadSimple size={12} /> Restore from File
+          </button>
+        </div>
+      )}
     </div>
   );
 }

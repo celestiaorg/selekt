@@ -1,7 +1,50 @@
+use include_dir::{include_dir, Dir};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
+
+static MIGRATIONS_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/migrations");
+
+fn run_migrations(conn: &mut Connection) -> Result<(), rusqlite::Error> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS __migrations (
+            version TEXT PRIMARY KEY,
+            applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+        )"
+    )?;
+
+    let mut files: Vec<_> = MIGRATIONS_DIR.files()
+        .filter(|f| f.path().extension().map_or(false, |ext| ext == "sql"))
+        .collect();
+    files.sort_by_key(|f| f.path().to_path_buf());
+
+    for file in files {
+        let version = file.path().file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("unknown");
+        let sql = file.contents_utf8().unwrap_or("");
+
+        let already_applied: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM __migrations WHERE version = ?1",
+            params![version],
+            |row| row.get(0),
+        )?;
+        if !already_applied {
+            log::info!("[DB] Applying migration: {}", version);
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.execute(
+                "INSERT INTO __migrations (version) VALUES (?1)",
+                params![version],
+            )?;
+            tx.commit()?;
+        }
+    }
+    Ok(())
+}
+
+// ── Chat Session ────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSession {
@@ -14,19 +57,45 @@ pub struct ChatSession {
     pub message_count: i64,
 }
 
+// ── LLM Messages (houston-style normalized model) ───────────────────────
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ChatMessage {
-    pub id: String,
+pub struct LlmMessage {
+    pub uid: String,
     pub session_id: String,
+    pub idx: i64,
     pub role: String,
-    pub content: String,
-    pub sql: Option<String>,
-    pub tool_calls: Option<String>,
-    pub tool_results: Option<String>,
-    pub chart_data: Option<String>,
+    pub model_id: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_creation_input_tokens: i64,
+    pub cache_read_input_tokens: i64,
     pub created_at: String,
-    pub sort_order: i64,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlmMessageContent {
+    pub uid: String,
+    pub message_uid: String,
+    pub idx: i64,
+    pub content_type: String,
+    pub content: String,
+}
+
+/// A message with its content blocks, used for loading thread history.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LlmMessageWithContents {
+    pub uid: String,
+    pub idx: i64,
+    pub role: String,
+    pub model_id: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub contents: Vec<LlmMessageContent>,
+    pub created_at: String,
+}
+
+// ── Other Models (unchanged) ────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryHistoryRow {
@@ -52,87 +121,37 @@ pub struct SavedQueryRow {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredConnection {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: i64,
+    pub database: String,
+    pub username: String,
+    pub ssl_mode: String,
+    pub color: Option<String>,
+    pub db_type: String,
+    pub file_path: Option<String>,
+}
+
+// ── AppDb ───────────────────────────────────────────────────────────────
+
 pub struct AppDb {
     conn: Mutex<Connection>,
 }
 
 impl AppDb {
     pub fn open(path: &Path) -> Result<Self, rusqlite::Error> {
-        let conn = Connection::open(path)?;
-
+        let mut conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
-
-        conn.execute_batch(
-            "
-            CREATE TABLE IF NOT EXISTS chat_sessions (
-                id            TEXT PRIMARY KEY,
-                connection_id TEXT NOT NULL,
-                title         TEXT,
-                created_at    TEXT NOT NULL DEFAULT (datetime('now')),
-                updated_at    TEXT NOT NULL DEFAULT (datetime('now')),
-                is_archived   INTEGER NOT NULL DEFAULT 0
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_sessions_conn
-                ON chat_sessions(connection_id, is_archived, updated_at DESC);
-
-            CREATE TABLE IF NOT EXISTS chat_messages (
-                id          TEXT PRIMARY KEY,
-                session_id  TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
-                role        TEXT NOT NULL,
-                content     TEXT NOT NULL DEFAULT '',
-                sql_output  TEXT,
-                tool_calls  TEXT,
-                tool_results TEXT,
-                created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-                sort_order  INTEGER NOT NULL
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_messages_session
-                ON chat_messages(session_id, sort_order);
-            ",
-        )?;
-
-        conn.execute_batch(
-            "ALTER TABLE chat_messages ADD COLUMN chart_data TEXT;"
-        ).ok();
-
-        conn.execute_batch(
-            "
-            CREATE TABLE IF NOT EXISTS query_history (
-                id                TEXT PRIMARY KEY,
-                connection_id     TEXT NOT NULL,
-                database          TEXT NOT NULL DEFAULT '',
-                sql               TEXT NOT NULL,
-                execution_time_ms INTEGER NOT NULL DEFAULT 0,
-                row_count         INTEGER NOT NULL DEFAULT 0,
-                is_error          INTEGER NOT NULL DEFAULT 0,
-                error_message     TEXT,
-                created_at        TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_history_conn_time
-                ON query_history(connection_id, created_at DESC);
-
-            CREATE TABLE IF NOT EXISTS saved_queries (
-                id            TEXT PRIMARY KEY,
-                connection_id TEXT NOT NULL,
-                name          TEXT NOT NULL,
-                sql           TEXT NOT NULL,
-                database      TEXT,
-                created_at    TEXT NOT NULL DEFAULT (datetime('now')),
-                updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_saved_conn
-                ON saved_queries(connection_id, updated_at DESC);
-            ",
-        )?;
-
+        run_migrations(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
     }
+
+    // ── Chat Sessions ───────────────────────────────────────────────────
 
     pub fn create_session(
         &self,
@@ -141,11 +160,12 @@ impl AppDb {
     ) -> Result<ChatSession, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO chat_sessions (id, connection_id) VALUES (?1, ?2)",
+            "INSERT INTO chat_session (id, connection_id) VALUES (?1, ?2)",
             params![id, connection_id],
         )?;
-        let session = conn.query_row(
-            "SELECT id, connection_id, title, created_at, updated_at, is_archived FROM chat_sessions WHERE id = ?1",
+        conn.query_row(
+            "SELECT id, connection_id, title, created_at, updated_at, is_archived
+             FROM chat_session WHERE id = ?1",
             params![id],
             |row| {
                 Ok(ChatSession {
@@ -158,8 +178,7 @@ impl AppDb {
                     message_count: 0,
                 })
             },
-        )?;
-        Ok(session)
+        )
     }
 
     pub fn get_active_session(
@@ -169,8 +188,8 @@ impl AppDb {
         let conn = self.conn.lock().unwrap();
         conn.query_row(
             "SELECT s.id, s.connection_id, s.title, s.created_at, s.updated_at, s.is_archived,
-                    (SELECT COUNT(*) FROM chat_messages WHERE session_id = s.id) as msg_count
-             FROM chat_sessions s
+                    (SELECT COUNT(*) FROM llm_message WHERE session_id = s.id) as msg_count
+             FROM chat_session s
              WHERE s.connection_id = ?1 AND s.is_archived = 0
              ORDER BY s.updated_at DESC LIMIT 1",
             params![connection_id],
@@ -196,8 +215,8 @@ impl AppDb {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT s.id, s.connection_id, s.title, s.created_at, s.updated_at, s.is_archived,
-                    (SELECT COUNT(*) FROM chat_messages WHERE session_id = s.id) as msg_count
-             FROM chat_sessions s
+                    (SELECT COUNT(*) FROM llm_message WHERE session_id = s.id) as msg_count
+             FROM chat_session s
              WHERE s.connection_id = ?1
              ORDER BY s.updated_at DESC",
         )?;
@@ -218,7 +237,7 @@ impl AppDb {
     pub fn archive_session(&self, session_id: &str) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE chat_sessions SET is_archived = 1, updated_at = datetime('now') WHERE id = ?1",
+            "UPDATE chat_session SET is_archived = 1 WHERE id = ?1",
             params![session_id],
         )?;
         Ok(())
@@ -231,77 +250,8 @@ impl AppDb {
     ) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE chat_sessions SET title = ?2, updated_at = datetime('now') WHERE id = ?1",
+            "UPDATE chat_session SET title = ?2 WHERE id = ?1",
             params![session_id, title],
-        )?;
-        Ok(())
-    }
-
-    pub fn get_messages(
-        &self,
-        session_id: &str,
-    ) -> Result<Vec<ChatMessage>, rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT id, session_id, role, content, sql_output, tool_calls, tool_results, chart_data, created_at, sort_order
-             FROM chat_messages
-             WHERE session_id = ?1
-             ORDER BY sort_order",
-        )?;
-        let rows = stmt.query_map(params![session_id], |row| {
-            Ok(ChatMessage {
-                id: row.get(0)?,
-                session_id: row.get(1)?,
-                role: row.get(2)?,
-                content: row.get(3)?,
-                sql: row.get(4)?,
-                tool_calls: row.get(5)?,
-                tool_results: row.get(6)?,
-                chart_data: row.get(7)?,
-                created_at: row.get(8)?,
-                sort_order: row.get(9)?,
-            })
-        })?;
-        rows.collect()
-    }
-
-    pub fn save_message(&self, msg: &ChatMessage) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO chat_messages (id, session_id, role, content, sql_output, tool_calls, tool_results, chart_data, created_at, sort_order)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                msg.id,
-                msg.session_id,
-                msg.role,
-                msg.content,
-                msg.sql,
-                msg.tool_calls,
-                msg.tool_results,
-                msg.chart_data,
-                msg.created_at,
-                msg.sort_order,
-            ],
-        )?;
-        conn.execute(
-            "UPDATE chat_sessions SET updated_at = datetime('now') WHERE id = ?1",
-            params![msg.session_id],
-        )?;
-        Ok(())
-    }
-
-    pub fn update_message(
-        &self,
-        message_id: &str,
-        content: &str,
-        sql: Option<&str>,
-        tool_calls: Option<&str>,
-        tool_results: Option<&str>,
-    ) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE chat_messages SET content = ?2, sql_output = ?3, tool_calls = ?4, tool_results = ?5 WHERE id = ?1",
-            params![message_id, content, sql, tool_calls, tool_results],
         )?;
         Ok(())
     }
@@ -309,13 +259,135 @@ impl AppDb {
     pub fn delete_session(&self, session_id: &str) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "DELETE FROM chat_sessions WHERE id = ?1",
+            "DELETE FROM chat_session WHERE id = ?1",
             params![session_id],
         )?;
         Ok(())
     }
 
-    // ── Query History ──────────────────────────────────────────────────
+    // ── LLM Messages ────────────────────────────────────────────────────
+
+    pub fn get_message_count(&self, session_id: &str) -> Result<i64, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT COUNT(*) FROM llm_message WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+    }
+
+    pub fn save_llm_message(
+        &self,
+        msg: &LlmMessage,
+        contents: &[LlmMessageContent],
+    ) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO llm_message (uid, session_id, idx, role, model_id, input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                msg.uid,
+                msg.session_id,
+                msg.idx,
+                msg.role,
+                msg.model_id,
+                msg.input_tokens,
+                msg.output_tokens,
+                msg.cache_creation_input_tokens,
+                msg.cache_read_input_tokens,
+            ],
+        )?;
+        for c in contents {
+            conn.execute(
+                "INSERT OR REPLACE INTO llm_message_content (uid, message_uid, idx, type, content)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![c.uid, c.message_uid, c.idx, c.content_type, c.content],
+            )?;
+        }
+        conn.execute(
+            "UPDATE chat_session SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
+            params![msg.session_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_message_usage(
+        &self,
+        uid: &str,
+        input_tokens: i64,
+        output_tokens: i64,
+        cache_creation: i64,
+        cache_read: i64,
+    ) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE llm_message SET input_tokens = ?2, output_tokens = ?3, cache_creation_input_tokens = ?4, cache_read_input_tokens = ?5 WHERE uid = ?1",
+            params![uid, input_tokens, output_tokens, cache_creation, cache_read],
+        )?;
+        Ok(())
+    }
+
+    /// Load all messages for a session with their content blocks, ordered correctly.
+    pub fn load_thread_messages(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<LlmMessageWithContents>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut msg_stmt = conn.prepare(
+            "SELECT uid, idx, role, model_id, input_tokens, output_tokens, created_at
+             FROM llm_message
+             WHERE session_id = ?1
+             ORDER BY idx",
+        )?;
+        let mut content_stmt = conn.prepare(
+            "SELECT uid, message_uid, idx, type, content
+             FROM llm_message_content
+             WHERE message_uid = ?1
+             ORDER BY idx",
+        )?;
+
+        let msg_rows = msg_stmt.query_map(params![session_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?, // uid
+                row.get::<_, i64>(1)?,    // idx
+                row.get::<_, String>(2)?, // role
+                row.get::<_, String>(3)?, // model_id
+                row.get::<_, i64>(4)?,    // input_tokens
+                row.get::<_, i64>(5)?,    // output_tokens
+                row.get::<_, String>(6)?, // created_at
+            ))
+        })?;
+
+        let mut messages = Vec::new();
+        for row in msg_rows {
+            let (uid, idx, role, model_id, input_tokens, output_tokens, created_at) = row?;
+            let content_rows = content_stmt.query_map(params![&uid], |crow| {
+                Ok(LlmMessageContent {
+                    uid: crow.get(0)?,
+                    message_uid: crow.get(1)?,
+                    idx: crow.get(2)?,
+                    content_type: crow.get(3)?,
+                    content: crow.get(4)?,
+                })
+            })?;
+            let contents: Vec<LlmMessageContent> = content_rows.collect::<Result<Vec<_>, _>>()?;
+            if !contents.is_empty() {
+                messages.push(LlmMessageWithContents {
+                    uid,
+                    idx,
+                    role,
+                    model_id,
+                    input_tokens,
+                    output_tokens,
+                    contents,
+                    created_at,
+                });
+            }
+        }
+        Ok(messages)
+    }
+
+    // ── Query History ───────────────────────────────────────────────────
 
     pub fn record_history(
         &self,
@@ -345,35 +417,24 @@ impl AppDb {
         offset: i64,
     ) -> Result<Vec<QueryHistoryRow>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
-        let (query, search_param);
-        if let Some(s) = search {
-            if !s.is_empty() {
-                query = "SELECT id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message, created_at
-                         FROM query_history
-                         WHERE connection_id = ?1 AND sql LIKE '%' || ?4 || '%'
-                         ORDER BY created_at DESC LIMIT ?2 OFFSET ?3";
-                search_param = Some(s.to_string());
-            } else {
-                query = "SELECT id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message, created_at
-                         FROM query_history
-                         WHERE connection_id = ?1
-                         ORDER BY created_at DESC LIMIT ?2 OFFSET ?3";
-                search_param = None;
-            }
-        } else {
-            query = "SELECT id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message, created_at
-                     FROM query_history
-                     WHERE connection_id = ?1
-                     ORDER BY created_at DESC LIMIT ?2 OFFSET ?3";
-            search_param = None;
-        }
-
-        if let Some(ref s) = search_param {
-            let mut stmt = conn.prepare(query)?;
+        let has_search = search.map_or(false, |s| !s.is_empty());
+        if has_search {
+            let s = search.unwrap();
+            let mut stmt = conn.prepare(
+                "SELECT id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message, created_at
+                 FROM query_history
+                 WHERE connection_id = ?1 AND sql LIKE '%' || ?4 || '%'
+                 ORDER BY created_at DESC LIMIT ?2 OFFSET ?3",
+            )?;
             let rows = stmt.query_map(params![connection_id, limit, offset, s], Self::map_history_row)?;
             rows.collect()
         } else {
-            let mut stmt = conn.prepare(query)?;
+            let mut stmt = conn.prepare(
+                "SELECT id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message, created_at
+                 FROM query_history
+                 WHERE connection_id = ?1
+                 ORDER BY created_at DESC LIMIT ?2 OFFSET ?3",
+            )?;
             let rows = stmt.query_map(params![connection_id, limit, offset], Self::map_history_row)?;
             rows.collect()
         }
@@ -408,7 +469,7 @@ impl AppDb {
         Ok(())
     }
 
-    // ── Saved Queries ──────────────────────────────────────────────────
+    // ── Saved Queries ───────────────────────────────────────────────────
 
     pub fn save_query(
         &self,
@@ -476,6 +537,99 @@ impl AppDb {
     pub fn delete_saved_query(&self, id: &str) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute("DELETE FROM saved_queries WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    // ── Connections ─────────────────────────────────────────────────────
+
+    pub fn list_connections(&self) -> Result<Vec<StoredConnection>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, host, port, database, username, ssl_mode, color, db_type, file_path
+             FROM connections ORDER BY name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredConnection {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                host: row.get(2)?,
+                port: row.get(3)?,
+                database: row.get(4)?,
+                username: row.get(5)?,
+                ssl_mode: row.get(6)?,
+                color: row.get(7)?,
+                db_type: row.get(8)?,
+                file_path: row.get(9)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn save_connection(&self, c: &StoredConnection, password: Option<&str>) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO connections (id, name, host, port, database, username, ssl_mode, color, db_type, file_path, password, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, datetime('now'))",
+            params![c.id, c.name, c.host, c.port, c.database, c.username, c.ssl_mode, c.color, c.db_type, c.file_path, password],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_connection_password(&self, id: &str) -> Result<Option<String>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT password FROM connections WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        ).optional()
+    }
+
+    pub fn delete_connection(&self, id: &str) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM connections WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    // ── App Settings ────────────────────────────────────────────────────
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT value FROM app_settings WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?1, ?2)",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    // ── Workspaces ──────────────────────────────────────────────────────
+
+    pub fn get_workspace(&self, connection_id: &str) -> Result<Option<String>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT state FROM workspaces WHERE connection_id = ?1",
+            params![connection_id],
+            |row| row.get(0),
+        )
+        .optional()
+    }
+
+    pub fn save_workspace(&self, connection_id: &str, state: &str) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO workspaces (connection_id, state, updated_at)
+             VALUES (?1, ?2, datetime('now'))",
+            params![connection_id, state],
+        )?;
         Ok(())
     }
 }

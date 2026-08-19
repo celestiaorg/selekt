@@ -6,6 +6,10 @@ import type {
   TableInfo,
   SchemaInfo,
   FunctionInfo,
+  TriggerInfo,
+  SequenceInfo,
+  EnumInfo,
+  ExtensionInfo,
   QueryResult,
   AiMessage,
   AiSettings,
@@ -20,6 +24,7 @@ interface TableViewState {
   filter: string;
   data: QueryResult | null;
   total: number;
+  columnWidths?: Record<number, number>;
   // NL filter
   nlFilterInput?: string;
   nlQuery?: string | null;
@@ -55,6 +60,14 @@ interface AppState {
   setTables: (tables: TableInfo[]) => void;
   functions: FunctionInfo[];
   setFunctions: (functions: FunctionInfo[]) => void;
+  triggers: TriggerInfo[];
+  setTriggers: (triggers: TriggerInfo[]) => void;
+  sequences: SequenceInfo[];
+  setSequences: (sequences: SequenceInfo[]) => void;
+  enums: EnumInfo[];
+  setEnums: (enums: EnumInfo[]) => void;
+  extensions: ExtensionInfo[];
+  setExtensions: (extensions: ExtensionInfo[]) => void;
   sidebarLoading: boolean;
   setSidebarLoading: (loading: boolean) => void;
 
@@ -90,6 +103,11 @@ interface AppState {
   setAiPanelOpen: (open: boolean) => void;
   toggleAiPanel: () => void;
 
+  // Sidebar layout
+  sidebarsSwapped: boolean;
+  setSidebarsSwapped: (swapped: boolean) => void;
+  toggleSidebarsSwapped: () => void;
+
   // AI
   chatSessionId: string | null;
   setChatSessionId: (id: string | null) => void;
@@ -114,6 +132,10 @@ interface AppState {
   // DataGrid selection context (for AI)
   gridSelection: { column: string; value: string | null; row: Record<string, string | null> } | null;
   setGridSelection: (sel: { column: string; value: string | null; row: Record<string, string | null> } | null) => void;
+
+  // Structure view context (for AI)
+  structureViewContext: string | null;
+  setStructureViewContext: (ctx: string | null) => void;
 
   // AI auto-fix
   suggestedFix: { original: string; fixed: string; explanation: string } | null;
@@ -163,25 +185,35 @@ export const useStore = create<AppState>((set) => ({
     getCurrentWindow().setTitle(config.name).catch(() => {});
     applyTheme(config.color || DEFAULT_THEME);
 
-    const saved = loadWorkspace(config.id);
-    const tabs = saved?.tabs?.length
-      ? saved.tabs
-      : [{ id: "query-default", type: "query" as const, title: "SQL Query", query: "" }];
-    const activeTabId = saved?.activeTabId ?? tabs[0]?.id ?? null;
-    const activeQueryTab = tabs.find((t) => t.id === activeTabId && t.type === "query");
-
-    return set({
+    const defaultTabs = [{ id: "query-default", type: "query" as const, title: "SQL Query", query: "" }];
+    set({
       activeConnection: config,
       activeConnectionId: config.id,
       view: "database",
-      tabs,
-      activeTabId,
-      queryText: activeQueryTab?.query ?? saved?.queryText ?? "",
+      tabs: defaultTabs,
+      activeTabId: defaultTabs[0].id,
+      queryText: "",
       queryResult: null,
       queryError: null,
       aiMessages: [],
-      aiPanelOpen: saved?.aiPanelOpen ?? false,
-      selectedSchema: saved?.selectedSchema ?? "public",
+      aiPanelOpen: false,
+      sidebarsSwapped: false,
+      selectedSchema: "public",
+    });
+
+    loadWorkspace(config.id).then((saved) => {
+      if (!saved) return;
+      const tabs = saved.tabs?.length ? saved.tabs : defaultTabs;
+      const activeTabId = saved.activeTabId ?? tabs[0]?.id ?? null;
+      const activeQueryTab = tabs.find((t) => t.id === activeTabId && t.type === "query");
+      set({
+        tabs,
+        activeTabId,
+        queryText: activeQueryTab?.query ?? saved.queryText ?? "",
+        aiPanelOpen: saved.aiPanelOpen ?? false,
+        sidebarsSwapped: saved.sidebarsSwapped ?? false,
+        selectedSchema: saved.selectedSchema ?? "public",
+      });
     });
   },
   updateActiveConnectionColor: (color: string) =>
@@ -192,7 +224,20 @@ export const useStore = create<AppState>((set) => ({
         const conns = state.savedConnections.map((c) =>
           c.id === updated.id ? { ...c, color } : c
         );
-        localStorage.setItem("selekt_connections", JSON.stringify(conns));
+        import("@/lib/commands").then(({ saveStoredConnection }) => {
+          saveStoredConnection({
+            id: updated.id,
+            name: updated.name,
+            host: updated.host,
+            port: updated.port,
+            database: updated.database,
+            username: updated.user,
+            ssl_mode: updated.ssl_mode,
+            color: color || null,
+            db_type: updated.db_type,
+            file_path: updated.file_path ?? null,
+          }, null);
+        });
         return { activeConnection: updated, savedConnections: conns };
       }
       return {};
@@ -220,6 +265,14 @@ export const useStore = create<AppState>((set) => ({
   setTables: (tables) => set({ tables }),
   functions: [],
   setFunctions: (functions) => set({ functions }),
+  triggers: [],
+  setTriggers: (triggers) => set({ triggers }),
+  sequences: [],
+  setSequences: (sequences) => set({ sequences }),
+  enums: [],
+  setEnums: (enums) => set({ enums }),
+  extensions: [],
+  setExtensions: (extensions) => set({ extensions }),
   sidebarLoading: false,
   setSidebarLoading: (loading) => set({ sidebarLoading: loading }),
 
@@ -249,12 +302,7 @@ export const useStore = create<AppState>((set) => ({
       }
 
       if (tab.type !== "chart") {
-        const existing = state.tabs.find(
-          (t) =>
-            t.type === tab.type &&
-            t.schema === tab.schema &&
-            t.table === tab.table
-        );
+        const existing = state.tabs.find((t) => t.id === tab.id);
         if (existing) {
           return { activeTabId: existing.id };
         }
@@ -338,6 +386,10 @@ export const useStore = create<AppState>((set) => ({
   setAiPanelOpen: (open) => set({ aiPanelOpen: open }),
   toggleAiPanel: () => set((s) => ({ aiPanelOpen: !s.aiPanelOpen })),
 
+  sidebarsSwapped: false,
+  setSidebarsSwapped: (swapped) => set({ sidebarsSwapped: swapped }),
+  toggleSidebarsSwapped: () => set((s) => ({ sidebarsSwapped: !s.sidebarsSwapped })),
+
   chatSessionId: null,
   setChatSessionId: (id) => set({ chatSessionId: id }),
   aiMessages: [],
@@ -359,7 +411,14 @@ export const useStore = create<AppState>((set) => ({
     model: "",
     baseUrl: "",
   },
-  setAiSettings: (settings) => set({ aiSettings: settings }),
+  setAiSettings: (settings) => set({
+    aiSettings: {
+      ...settings,
+      apiKey: settings.apiKey ?? "",
+      model: settings.model ?? "",
+      baseUrl: settings.baseUrl ?? "",
+    },
+  }),
   schemaContext: "",
   setSchemaContext: (context) => set({ schemaContext: context }),
 
@@ -373,6 +432,9 @@ export const useStore = create<AppState>((set) => ({
 
   gridSelection: null,
   setGridSelection: (sel) => set({ gridSelection: sel }),
+
+  structureViewContext: null,
+  setStructureViewContext: (ctx) => set({ structureViewContext: ctx }),
 
   suggestedFix: null,
   setSuggestedFix: (fix) => set({ suggestedFix: fix }),

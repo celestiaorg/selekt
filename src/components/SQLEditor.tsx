@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useEffect, useRef, useState } from "react";
-import CodeMirror from "@uiw/react-codemirror";
+import CodeMirror, { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { sql, PostgreSQL } from "@codemirror/lang-sql";
-import { keymap } from "@codemirror/view";
+import { keymap, EditorView } from "@codemirror/view";
 import { Prec } from "@codemirror/state";
 import {
   acceptCompletion,
@@ -20,11 +20,20 @@ import {
   X,
   ArrowRight,
   Translate,
+  Copy,
+  ArrowsOutSimple,
+  TreeView,
+  DownloadSimple,
+  CaretDown,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
-import { executeQuery, aiQuickFix, aiTabName, aiInlineEdit, aiGenerateSql, historyRecord } from "@/lib/commands";
+import { executeQuery, explainQuery, aiQuickFix, aiTabName, aiInlineEdit, aiGenerateSql, historyRecord } from "@/lib/commands";
+import type { QueryResult } from "@/lib/types";
 import { cmTheme } from "@/lib/cm-theme";
 import { CellDetail } from "./CellDetail";
+import { QueryPlanViewer } from "./QueryPlanViewer";
+import { ExportDialog } from "./ExportDialog";
+import { ContextMenu, CtxItem } from "./ContextMenu";
 import {
   Panel,
   Group as PanelGroup,
@@ -50,6 +59,32 @@ const NL_STATUS_POOL = [
 function pickRandom(pool: string[], exclude?: string) {
   const filtered = exclude ? pool.filter((s) => s !== exclude) : pool;
   return filtered[Math.floor(Math.random() * filtered.length)];
+}
+
+function csvEscape(value: string, delim: string): string {
+  if (value.includes(delim) || value.includes('"') || value.includes("\n") || value.includes("\r")) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+function resultToDelimited(result: QueryResult, delim: string): string {
+  const lines = [result.columns.map((c) => csvEscape(c.name, delim)).join(delim)];
+  for (const row of result.rows) {
+    lines.push(row.map((v) => csvEscape(v ?? "", delim)).join(delim));
+  }
+  return lines.join("\n");
+}
+
+function resultToJson(result: QueryResult): string {
+  const objs = result.rows.map((row) => {
+    const obj: Record<string, string | null> = {};
+    result.columns.forEach((c, i) => {
+      obj[c.name] = row[i] ?? null;
+    });
+    return obj;
+  });
+  return JSON.stringify(objs, null, 2);
 }
 
 function NlLoadingStatus() {
@@ -97,8 +132,28 @@ export function SQLEditor() {
     column: string;
     typeName: string;
   } | null>(null);
+  const [resultCtx, setResultCtx] = useState<{
+    x: number; y: number; ri: number; ci: number;
+  } | null>(null);
+  const [planResult, setPlanResult] = useState<import("@/lib/types").ExplainResult | null>(null);
+  const [explaining, setExplaining] = useState(false);
+  const cmRef = useRef<ReactCodeMirrorRef>(null);
+  const [hasSelection, setHasSelection] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [copyMenuOpen, setCopyMenuOpen] = useState(false);
+  const [lastRunSql, setLastRunSql] = useState("");
 
   const sqlExt = useMemo(() => sql({ dialect: PostgreSQL }), []);
+
+  const selectionTracker = useMemo(() =>
+    EditorView.updateListener.of((update) => {
+      if (update.selectionSet) {
+        const sel = update.state.selection.main;
+        setHasSelection(sel.from !== sel.to);
+      }
+    }),
+    []
+  );
 
   const sqlCompletion = useMemo(
     () =>
@@ -111,31 +166,42 @@ export function SQLEditor() {
 
   const conn = useStore((s) => s.activeConnection);
 
+  function getSelectedText(): string | null {
+    const view = cmRef.current?.view;
+    if (!view) return null;
+    const sel = view.state.selection.main;
+    if (sel.from === sel.to) return null;
+    return view.state.sliceDoc(sel.from, sel.to).trim() || null;
+  }
+
   const run = useCallback(async () => {
     if (!connId || !text.trim()) return;
+    const selectedSql = getSelectedText();
+    const sqlToRun = selectedSql || text;
     setBusy(true);
     setError(null);
     setSuggestedFix(null);
     setInspecting(null);
     try {
-      const queryResult = await executeQuery(connId, text);
+      const queryResult = await executeQuery(connId, sqlToRun);
       setResult(queryResult);
+      setLastRunSql(sqlToRun);
 
       historyRecord(
         connId,
         conn?.database ?? "",
-        text,
+        sqlToRun,
         queryResult.execution_time_ms,
         queryResult.row_count,
         false,
       ).catch(() => {});
 
-      const trimmed = text.trim();
+      const trimmed = sqlToRun.trim();
       if (
         activeTabId &&
         trimmed.length >= 15 &&
         trimmed !== lastNamedQueryRef.current &&
-        (settings.apiKey || settings.provider === "ollama")
+        (settings.apiKey || settings.provider === "ollama" || settings.provider === "claude-cli")
       ) {
         const hash = trimmed.slice(0, 200);
         const cached = tabNameCacheRef.current.get(hash);
@@ -147,7 +213,7 @@ export function SQLEditor() {
           aiTabName({
             sql: trimmed,
             provider: settings.provider,
-            api_key: settings.apiKey,
+            api_key: settings.apiKey || "",
             base_url: settings.baseUrl || undefined,
           })
             .then((name) => {
@@ -171,29 +237,29 @@ export function SQLEditor() {
       historyRecord(
         connId,
         conn?.database ?? "",
-        text,
+        sqlToRun,
         0,
         0,
         true,
         errStr,
       ).catch(() => {});
 
-      if (settings.apiKey || settings.provider === "ollama") {
+      if (settings.apiKey || settings.provider === "ollama" || settings.provider === "claude-cli") {
         fixAbortRef.current?.abort();
         const abort = new AbortController();
         fixAbortRef.current = abort;
         aiQuickFix({
-          query: text,
+          query: sqlToRun,
           error: errStr,
           schema_context: schemaContext,
           provider: settings.provider,
-          api_key: settings.apiKey,
+          api_key: settings.apiKey || "",
           base_url: settings.baseUrl || undefined,
           db_type: useStore.getState().activeConnection?.db_type || "postgres",
         })
           .then((fix) => {
             if (!abort.signal.aborted) {
-              setSuggestedFix({ original: text, fixed: fix.fixed_sql, explanation: fix.explanation });
+              setSuggestedFix({ original: sqlToRun, fixed: fix.fixed_sql, explanation: fix.explanation });
             }
           })
           .catch((e) => console.warn("[Selekt] auto-fix failed:", e));
@@ -202,6 +268,35 @@ export function SQLEditor() {
       setBusy(false);
     }
   }, [connId, conn, text, setBusy, setError, setResult, setSuggestedFix, settings, schemaContext, activeTabId, updateTab]);
+
+  const runExplain = useCallback(async (analyze: boolean = true) => {
+    if (!connId || !text.trim()) return;
+    const selectedSql = getSelectedText();
+    const sqlToExplain = selectedSql || text;
+    setExplaining(true);
+    setPlanResult(null);
+    try {
+      const plan = await explainQuery(connId, sqlToExplain, analyze);
+      setPlanResult(plan);
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setExplaining(false);
+    }
+  }, [connId, text]);
+
+  const copyResults = useCallback(
+    (fmt: "csv" | "tsv" | "json") => {
+      const r = useStore.getState().queryResult;
+      if (!r || r.columns.length === 0) return;
+      const text =
+        fmt === "json" ? resultToJson(r) : resultToDelimited(r, fmt === "tsv" ? "\t" : ",");
+      navigator.clipboard.writeText(text);
+      toast.success(`Copied ${r.row_count} ${r.row_count === 1 ? "row" : "rows"} as ${fmt.toUpperCase()}`);
+      setCopyMenuOpen(false);
+    },
+    [],
+  );
 
   useEffect(() => {
     setSuggestedFix(null);
@@ -250,7 +345,7 @@ export function SQLEditor() {
 
   const openNlBar = useCallback(() => {
     if (!connId) return;
-    if (!(settings.apiKey || settings.provider === "ollama")) {
+    if (!(settings.apiKey || settings.provider === "ollama" || settings.provider === "claude-cli")) {
       toast.error("Configure an AI provider in Settings first");
       return;
     }
@@ -282,7 +377,7 @@ export function SQLEditor() {
         current_sql: text.trim() || undefined,
         connection_id: connId!,
         provider: settings.provider,
-        api_key: settings.apiKey,
+        api_key: settings.apiKey || "",
         model: settings.model || undefined,
         base_url: settings.baseUrl || undefined,
       });
@@ -344,7 +439,7 @@ export function SQLEditor() {
     return () => window.removeEventListener("keydown", onKey);
   }, [nlOpen, openNlBar, closeNlBar]);
 
-  const aiEnabled = !!(settings.apiKey || settings.provider === "ollama");
+  const aiEnabled = !!(settings.apiKey || settings.provider === "ollama" || settings.provider === "claude-cli");
 
   const aiEdit = useMemo(() => {
     if (!aiEnabled) return [];
@@ -359,7 +454,7 @@ export function SQLEditor() {
           code_after: codeAfter,
           schema_context: ctx,
           provider: s.provider,
-          api_key: s.apiKey,
+          api_key: s.apiKey || "",
           model: s.model || undefined,
           base_url: s.baseUrl || undefined,
           db_type: useStore.getState().activeConnection?.db_type || "postgres",
@@ -389,7 +484,20 @@ export function SQLEditor() {
           ) : (
             <Play size={11} weight="fill" />
           )}
-          RUN
+          {hasSelection ? "RUN SELECTED" : "RUN"}
+        </button>
+        <button
+          onClick={() => runExplain(true)}
+          disabled={explaining || busy || !text.trim()}
+          className="flex items-center gap-2 h-7 px-3 rounded border border-line-soft text-text-3 hover:text-accent hover:border-accent/30 hover:bg-accent-soft text-[10px] font-bold tracking-wider transition-all disabled:opacity-25"
+          title="Explain Analyze"
+        >
+          {explaining ? (
+            <CircleNotch size={11} className="animate-spin" />
+          ) : (
+            <TreeView size={11} />
+          )}
+          EXPLAIN
         </button>
         <kbd className="text-[11px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">
           ⌘↵
@@ -486,10 +594,11 @@ export function SQLEditor() {
             </div>
           )}
           <CodeMirror
+            ref={cmRef}
             value={text}
             onChange={setText}
             theme="none"
-            extensions={[sqlExt, sqlCompletion, ...cmTheme, km, tabCompletion, ...aiEdit]}
+            extensions={[sqlExt, sqlCompletion, ...cmTheme, km, tabCompletion, selectionTracker, ...aiEdit]}
             className="flex-1 overflow-auto"
             basicSetup={{
               lineNumbers: true,
@@ -526,9 +635,56 @@ export function SQLEditor() {
                   </span>
                 )}
                 {result && (
-                  <span className="font-mono text-[10px] text-text-4 tabular tracking-wider ml-auto">
-                    {result.execution_time_ms}MS
-                  </span>
+                  <div className="ml-auto flex items-center gap-1">
+                    <span className="font-mono text-[10px] text-text-4 tabular tracking-wider mr-2">
+                      {result.execution_time_ms}MS
+                    </span>
+                    {!result.is_mutation && result.columns.length > 0 && result.row_count > 0 && (
+                      <>
+                        <div className="relative">
+                          <button
+                            onClick={() => setCopyMenuOpen((v) => !v)}
+                            className={`group flex items-center gap-2 h-7 px-3 rounded transition-all text-[11px] ${
+                              copyMenuOpen
+                                ? "text-text bg-hover"
+                                : "text-text-3 hover:text-text hover:bg-hover"
+                            }`}
+                            title="Copy results to clipboard"
+                          >
+                            <Copy size={12} /> Copy
+                            <CaretDown size={10} className="opacity-50" />
+                          </button>
+                          {copyMenuOpen && (
+                            <>
+                              <div className="fixed inset-0 z-40" onClick={() => setCopyMenuOpen(false)} />
+                              <div className="absolute right-0 top-full mt-1 z-50 w-36 rounded border border-line bg-panel-2 shadow-[0_12px_32px_rgba(0,0,0,0.5)] overflow-hidden animate-fade-in py-1">
+                                {([
+                                  ["csv", "Copy as CSV"],
+                                  ["tsv", "Copy as TSV"],
+                                  ["json", "Copy as JSON"],
+                                ] as const).map(([fmt, lbl]) => (
+                                  <button
+                                    key={fmt}
+                                    onClick={() => copyResults(fmt)}
+                                    className="w-full text-left px-3 py-1.5 text-[11px] text-text-2 hover:text-text hover:bg-hover transition-colors"
+                                  >
+                                    {lbl}
+                                  </button>
+                                ))}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                        <button
+                          onClick={() => setShowExport(true)}
+                          className="group flex items-center gap-2 h-7 px-3 rounded text-text-3 hover:text-text hover:bg-hover transition-all text-[11px]"
+                          title="Export results to file"
+                        >
+                          <DownloadSimple size={12} /> Export
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -619,18 +775,49 @@ export function SQLEditor() {
                                         typeName: result.columns[ci].type_name,
                                       })
                                     }
-                                    className={`px-6 h-8 cursor-default ${
+                                    onContextMenu={(e) => {
+                                      e.preventDefault();
+                                      setResultCtx({ x: e.clientX, y: e.clientY, ri, ci });
+                                    }}
+                                    className={`group/cell relative px-6 h-8 cursor-default ${
                                       isLast ? "" : "border-r border-line-soft"
                                     }`}
                                     title={cell ?? "NULL"}
                                   >
                                     <span
-                                      className={`block max-w-[340px] truncate font-mono text-[12px] pr-3 ${
+                                      className={`block max-w-[340px] truncate font-mono text-[12px] pr-8 ${
                                         cell === null ? "text-text-4 italic" : "text-text"
                                       }`}
                                     >
                                       {cell ?? "NULL"}
                                     </span>
+                                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded bg-panel border border-line-soft px-1 py-0.5 shadow-sm opacity-0 group-hover/cell:opacity-100 transition-opacity z-[1]">
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          navigator.clipboard.writeText(cell ?? "NULL");
+                                          toast.success("Copied to clipboard");
+                                        }}
+                                        className="p-1.5 rounded text-accent hover:bg-accent/20 transition-colors"
+                                        title="Copy"
+                                      >
+                                        <Copy size={13} />
+                                      </button>
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setInspecting({
+                                            value: cell,
+                                            column: result.columns[ci].name,
+                                            typeName: result.columns[ci].type_name,
+                                          });
+                                        }}
+                                        className="p-1.5 rounded text-accent hover:bg-accent/20 transition-colors"
+                                        title="Expand"
+                                      >
+                                        <ArrowsOutSimple size={13} />
+                                      </button>
+                                    </div>
                                   </td>
                                 );
                               })}
@@ -653,7 +840,25 @@ export function SQLEditor() {
                       </Panel>
                     </>
                   )}
+                  {planResult && !inspecting && (
+                    <>
+                      <PanelResizeHandle className="h-[3px] bg-transparent cursor-row-resize" />
+                      <Panel defaultSize="40%" minSize="15%">
+                        <QueryPlanViewer
+                          result={planResult}
+                          sql={text}
+                          onClose={() => setPlanResult(null)}
+                        />
+                      </Panel>
+                    </>
+                  )}
                 </PanelGroup>
+              ) : planResult ? (
+                <QueryPlanViewer
+                  result={planResult}
+                  sql={text}
+                  onClose={() => setPlanResult(null)}
+                />
               ) : result?.is_mutation ? (
                 <div className="flex items-center justify-center h-full text-ok gap-2 text-[12px]">
                   <CheckCircle size={16} weight="fill" /> Query executed
@@ -674,6 +879,42 @@ export function SQLEditor() {
           </div>
         </Panel>
       </PanelGroup>
+
+      {resultCtx && result && (
+        <ContextMenu x={resultCtx.x} y={resultCtx.y} onClose={() => setResultCtx(null)}>
+          <CtxItem
+            icon={<Copy size={14} />}
+            onClick={() => {
+              navigator.clipboard.writeText(result.rows[resultCtx.ri][resultCtx.ci] ?? "NULL");
+              toast.success("Copied to clipboard");
+              setResultCtx(null);
+            }}
+          >
+            Copy Value
+          </CtxItem>
+          <CtxItem
+            icon={<ArrowsOutSimple size={14} />}
+            onClick={() => {
+              setInspecting({
+                value: result.rows[resultCtx.ri][resultCtx.ci],
+                column: result.columns[resultCtx.ci].name,
+                typeName: result.columns[resultCtx.ci].type_name,
+              });
+              setResultCtx(null);
+            }}
+          >
+            Expand Value
+          </CtxItem>
+        </ContextMenu>
+      )}
+
+      {showExport && (
+        <ExportDialog
+          sql={lastRunSql || text}
+          label="query results"
+          onClose={() => setShowExport(false)}
+        />
+      )}
     </div>
   );
 }

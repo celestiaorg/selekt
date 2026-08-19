@@ -1,6 +1,7 @@
 mod app_db;
 mod commands;
 mod db;
+pub mod mcp_server;
 mod sqlite;
 mod types;
 
@@ -9,6 +10,13 @@ use db::create_db_manager;
 use tauri::{Emitter, Manager};
 use tauri::menu::{AboutMetadata, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::webview::WebviewWindowBuilder;
+
+/// Shared state for the MCP server address and conversation registry.
+pub struct McpServerState {
+    pub addr: std::net::SocketAddr,
+    pub conversations: mcp_server::ConversationMapHandle,
+}
+
 
 fn create_new_window(app: &tauri::AppHandle) {
     let label = format!("selekt-{}", std::time::SystemTime::now()
@@ -27,6 +35,7 @@ fn create_new_window(app: &tauri::AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let db_manager = create_db_manager();
+    let db_for_mcp = db_manager.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::default().build())
@@ -36,22 +45,31 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .plugin(tauri_plugin_shell::init())
+        .setup(move |app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
                         .level(log::LevelFilter::Debug)
-                        .target(tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout))
+                        .targets([
+                            tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout),
+                        ])
                         .build(),
                 )?;
             }
 
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
-            let db_path = data_dir.join("postgraph.db");
+            let db_path = data_dir.join("selekt.db");
             let app_db = AppDb::open(&db_path)
-                .expect("Failed to open app database");
+                .expect("Failed to open/migrate app database");
             app.manage(app_db);
+
+            let (addr, conversations) = tauri::async_runtime::block_on(
+                mcp_server::start_mcp_server(db_for_mcp)
+            ).expect("Failed to start MCP server");
+            log::info!("[MCP] Server listening on {}", addr);
+            app.manage(McpServerState { addr, conversations });
 
             let new_window = MenuItemBuilder::new("New Window")
                 .id("new-window")
@@ -166,8 +184,6 @@ pub fn run() {
             commands::chat_delete_session,
             commands::chat_update_session_title,
             commands::chat_get_messages,
-            commands::chat_save_message,
-            commands::chat_update_message,
             commands::is_sql_where_clause,
             commands::ai_resolve_filter,
             commands::export_query_results,
@@ -182,6 +198,30 @@ pub fn run() {
             commands::saved_query_list,
             commands::saved_query_update,
             commands::saved_query_delete,
+            commands::check_claude_cli_status,
+            commands::list_saved_connections,
+            commands::save_stored_connection,
+            commands::delete_stored_connection,
+            commands::get_connection_password,
+            commands::get_app_setting,
+            commands::set_app_setting,
+            commands::get_workspace_state,
+            commands::save_workspace_state,
+            commands::set_secret,
+            commands::get_secret,
+            commands::delete_secret,
+            commands::get_triggers,
+            commands::get_sequences,
+            commands::get_enums,
+            commands::get_extensions,
+            commands::explain_query,
+            commands::ai_explain_plan,
+            commands::import_data,
+            commands::start_ssh_tunnel,
+            commands::get_roles,
+            commands::pg_dump_backup,
+            commands::pg_restore_backup,
+            commands::read_attachment,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
