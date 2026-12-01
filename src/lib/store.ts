@@ -153,6 +153,10 @@ interface AppState {
   historyOpen: boolean;
   setHistoryOpen: (open: boolean) => void;
   toggleHistory: () => void;
+
+  // Canned AI prompts: opens the panel and AiPanel sends the pending prompt
+  aiPendingPrompt: string | null;
+  askAi: (prompt: string) => void;
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -445,4 +449,7 @@ export const useStore = create<AppState>((set) => ({
   historyOpen: false,
   setHistoryOpen: (open) => set({ historyOpen: open }),
   toggleHistory: () => set((s) => ({ historyOpen: !s.historyOpen })),
+
+  aiPendingPrompt: null,
+  askAi: (prompt) => set({ aiPanelOpen: true, aiPendingPrompt: prompt }),
 }));

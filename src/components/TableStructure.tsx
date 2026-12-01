@@ -9,6 +9,7 @@ import {
   Check,
   X,
   CaretDown,
+  Sparkle,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import {
@@ -23,6 +24,8 @@ import {
 } from "@/lib/commands";
 import type { ColumnDetail, IndexInfo, ConstraintInfo } from "@/lib/types";
 import { toast } from "sonner";
+import { ContextMenu, CtxItem } from "./ContextMenu";
+import { aiActions } from "@/lib/ai-actions";
 
 type StructureTab = "columns" | "indexes" | "constraints" | "stats";
 
@@ -123,6 +126,8 @@ export function TableStructure({
   const [editColType, setEditColType] = useState("");
   const [editColNullable, setEditColNullable] = useState(true);
   const [editColDefault, setEditColDefault] = useState("");
+  const [colCtx, setColCtx] = useState<{ x: number; y: number; column: string } | null>(null);
+  const closeColCtx = useCallback(() => setColCtx(null), []);
 
   const reload = useCallback(async () => {
     if (!connId) return;
@@ -462,6 +467,10 @@ export function TableStructure({
                     <tr
                       key={c.name}
                       className="border-b border-line-soft hover:bg-accent-soft/40 transition-colors group"
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setColCtx({ x: e.clientX, y: e.clientY, column: c.name });
+                      }}
                     >
                       <Td align="right" className="text-text-4 tabular text-[10px]">
                         {c.ordinal_position}
@@ -700,6 +709,20 @@ export function TableStructure({
           <TableStats schema={schema} table={table} />
         )}
       </div>
+      {colCtx && (
+        <ContextMenu x={colCtx.x} y={colCtx.y} onClose={closeColCtx}>
+          <CtxItem
+            icon={<Sparkle size={14} />}
+            accent
+            onClick={() => {
+              closeColCtx();
+              aiActions.explainColumn(schema, table, colCtx.column);
+            }}
+          >
+            Explain this column
+          </CtxItem>
+        </ContextMenu>
+      )}
     </div>
   );
 }

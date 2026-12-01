@@ -11,14 +11,17 @@ import {
   EyeSlash,
   FolderOpen,
   ShieldCheck,
+  Sparkle,
 } from "@phosphor-icons/react";
-import { testConnection } from "@/lib/commands";
+import { testConnection, aiTroubleshootConnection } from "@/lib/commands";
+import { useStore } from "@/lib/store";
 import type { ConnectionConfig, SshConfig } from "@/lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { themes, getTheme, DEFAULT_THEME } from "@/lib/themes";
 
 interface Props {
+  connectError?: { config: ConnectionConfig; error: string } | null;
   initial?: ConnectionConfig;
   onSave: (config: ConnectionConfig) => void;
   onSaveAndConnect: (config: ConnectionConfig) => void;
@@ -31,6 +34,7 @@ function pickInitialColor(saved?: string): string {
 }
 
 export function ConnectionForm({
+  connectError,
   initial,
   onSave,
   onSaveAndConnect,
@@ -61,6 +65,7 @@ export function ConnectionForm({
 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
@@ -219,6 +224,7 @@ export function ConnectionForm({
       return;
     }
     setConnecting(true);
+    setSubmitted(true);
     onSaveAndConnect(buildConfig());
   }
 
@@ -600,22 +606,10 @@ export function ConnectionForm({
                 </div>
               </div>
             )}
-            {testError && (
-              <div className="flex items-start gap-3 p-3 rounded border border-bad/25 bg-bad-soft animate-fade-in">
-                <XCircle
-                  size={14}
-                  weight="fill"
-                  className="text-bad shrink-0 mt-0.5"
-                />
-                <div className="min-w-0">
-                  <div className="text-[10px] tracking-wider uppercase font-semibold text-bad mb-1">
-                    Connection failed
-                  </div>
-                  <div className="font-mono text-[11px] text-bad/80 break-all leading-relaxed">
-                    {testError}
-                  </div>
-                </div>
-              </div>
+            {testError ? (
+              <ConnectionErrorBox key={testError} error={testError} getConfig={buildConfig} />
+            ) : submitted && !testResult && connectError && (
+              <ConnectionErrorBox key={connectError.error} error={connectError.error} getConfig={() => connectError.config} />
             )}
 
             {/* Actions */}
@@ -709,6 +703,66 @@ function FormField({
         )}
       </div>
       {children}
+    </div>
+  );
+}
+
+export function ConnectionErrorBox({ error, getConfig }: { error: string; getConfig: () => ConnectionConfig }) {
+  const settings = useStore((s) => s.aiSettings);
+  const [advice, setAdvice] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+
+  async function askWhy() {
+    if (!settings.apiKey && settings.provider !== "ollama" && settings.provider !== "claude-cli") {
+      setAdvice("Set up an AI provider in Settings first.");
+      return;
+    }
+    const config = getConfig();
+    // Only non-secret parameters: never passwords, SSH keys or key paths.
+    const details = config.db_type === "sqlite"
+      ? "type: sqlite"
+      : [
+          `type: ${config.db_type}`,
+          `host: ${config.host}`,
+          `port: ${config.port}`,
+          `sslmode: ${config.ssl_mode}`,
+          `ssh tunnel: ${config.ssh_config?.enabled ? "on" : "off"}`,
+        ].join("\n");
+    setAsking(true);
+    try {
+      setAdvice(await aiTroubleshootConnection(error, details, settings));
+    } catch (e) {
+      setAdvice(`AI request failed: ${e}`);
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  return (
+    <div className="flex items-start gap-3 p-3 rounded border border-bad/25 bg-bad-soft animate-fade-in">
+      <XCircle size={14} weight="fill" className="text-bad shrink-0 mt-0.5" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <div className="text-[10px] tracking-wider uppercase font-semibold text-bad">Connection failed</div>
+          {advice === null && (
+            <button
+              type="button"
+              onClick={askWhy}
+              disabled={asking}
+              className="flex items-center gap-1 text-[10px] tracking-wider uppercase font-semibold text-accent hover:text-accent-bright disabled:opacity-50"
+            >
+              {asking ? <CircleNotch size={10} className="animate-spin" /> : <Sparkle size={10} weight="fill" />}
+              Ask AI why
+            </button>
+          )}
+        </div>
+        <div className="font-mono text-[11px] text-bad/80 break-all leading-relaxed">{error}</div>
+        {advice !== null && (
+          <div className="mt-2 pt-2 border-t border-bad/20 text-[11.5px] text-text-2 leading-relaxed whitespace-pre-wrap selectable">
+            {advice}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

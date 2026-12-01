@@ -43,7 +43,9 @@ import {
   exportQueryResults,
   isSqlWhereClause,
   aiResolveFilter,
+  aiGenerateSql,
 } from "@/lib/commands";
+import { handleUiAction } from "./AiPanel";
 import type { QueryResult, ColumnDetail, ForeignKeyDetail } from "@/lib/types";
 import { CellDetail } from "./CellDetail";
 import { ImportDialog } from "./ImportDialog";
@@ -503,7 +505,12 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
     setNlData(null);
     setNlQuery(null);
     setNlExplanation(null);
+    const crossTable = mentionsOtherTable(input);
     try {
+      if (crossTable) {
+        await openNlQueryTab(input);
+        return;
+      }
       const resolved = await aiResolveFilter({
         connection_id: connId,
         schema,
@@ -520,11 +527,37 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
       setNlData(result);
       setTotal(result.row_count);
     } catch (e) {
-      setNlError(String(e));
-      toast.error(`Filter failed: ${e}`);
+      try {
+        if (crossTable) throw e;
+        await openNlQueryTab(input);
+      } catch (err) {
+        setNlError(String(err));
+        toast.error(`Filter failed: ${err}`);
+      }
     } finally {
       setNlLoading(false);
     }
+  }
+
+  function mentionsOtherTable(input: string) {
+    return useStore.getState().tables.some((t) =>
+      t.name !== table &&
+      new RegExp(`\\b${t.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(input));
+  }
+
+  async function openNlQueryTab(input: string) {
+    if (!connId) return;
+    const { sql, explanation } = await aiGenerateSql({
+      prompt: `${input}\n\n(I'm browsing the table ${schema}.${table}; start from it and join other tables as needed.)`,
+      connection_id: connId,
+      provider: aiSettings.provider,
+      api_key: aiSettings.apiKey || "",
+      model: aiSettings.model || undefined,
+      base_url: aiSettings.baseUrl || undefined,
+    });
+    if (!sql.trim()) throw new Error(explanation || "AI returned no SQL");
+    handleUiAction("create_query_tab", { title: input.length > 40 ? `${input.slice(0, 40)}…` : input });
+    handleUiAction("run_sql", { sql });
   }
 
   function clearNlFilter() {

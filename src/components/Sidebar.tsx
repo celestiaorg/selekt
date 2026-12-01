@@ -25,6 +25,7 @@ import {
   DownloadSimple,
   UploadSimple,
   X,
+  Sparkle,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import {
@@ -47,6 +48,7 @@ import { ContextMenu, CtxItem, CtxSeparator } from "./ContextMenu";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ImportDialog } from "./ImportDialog";
 import { ExportDialog } from "./ExportDialog";
+import { aiActions, promptText } from "@/lib/ai-actions";
 
 export function Sidebar({
   onCreateTable,
@@ -1001,6 +1003,35 @@ export function Sidebar({
             >
               Drop {ctxMenu.tableType === "VIEW" ? "View" : "Table"}
             </CtxItem>
+            <CtxSeparator />
+            <CtxItem
+              icon={<Sparkle size={14} />}
+              accent
+              onClick={() => { setCtxMenu(null); aiActions.explainTable(schema, ctxMenu.name); }}
+            >
+              Explain this table
+            </CtxItem>
+            <CtxItem
+              icon={<Sparkle size={14} />}
+              accent
+              onClick={() => { setCtxMenu(null); aiActions.profileTable(schema, ctxMenu.name); }}
+            >
+              Profile data
+            </CtxItem>
+            {ctxMenu.tableType === "BASE TABLE" && (
+              <CtxItem
+                icon={<Sparkle size={14} />}
+                accent
+                onClick={async () => {
+                  const name = ctxMenu.name;
+                  setCtxMenu(null);
+                  const n = parseInt((await promptText(`Generate test data for ${name}`, "Number of rows", "20")) ?? "", 10);
+                  if (n > 0) aiActions.generateTestData(schema, name, n);
+                }}
+              >
+                Generate test data…
+              </CtxItem>
+            )}
           </ContextMenu>
         );
       })()}
