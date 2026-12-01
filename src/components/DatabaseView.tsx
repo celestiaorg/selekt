@@ -13,6 +13,7 @@ import { AiPanel } from "./AiPanel";
 import { CreateTableDialog } from "./CreateTableDialog";
 import { QueryHistory } from "./QueryHistory";
 import { ObjectDetail } from "./ObjectDetail";
+import { NotifyMonitor } from "./NotifyMonitor";
 import { getAppSetting, setAppSetting } from "@/lib/commands";
 import { ErDiagram } from "./ErDiagram";
 import { SchemaDiff } from "./SchemaDiff";
@@ -32,6 +33,8 @@ export function DatabaseView() {
   const aiPanelOpen = useStore((s) => s.aiPanelOpen);
   const sidebarsSwapped = useStore((s) => s.sidebarsSwapped);
   const activeTab = tabs.find((t) => t.id === activeTabId);
+  const hasNotifyTab = tabs.some((t) => t.type === "notify");
+  const connKey = useStore((s) => `${s.activeConnectionId}:${s.activeConnection?.database}`);
   const [createTableOpen, setCreateTableOpen] = useState(false);
 
   const sizesRef = useRef<Record<string, number>>({});
@@ -168,7 +171,14 @@ export function DatabaseView() {
               </>
             )}
             <Panel id="content" minSize={300}>
-              <div className="h-full bg-inset">{renderContent()}</div>
+              <div className="h-full bg-inset">
+                {renderContent()}
+                {hasNotifyTab && (
+                  <div hidden={activeTab?.type !== "notify"} className="h-full">
+                    <NotifyMonitor key={connKey} />
+                  </div>
+                )}
+              </div>
             </Panel>
             {!sidebarsSwapped && aiPanelOpen && (
               <>

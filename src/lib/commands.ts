@@ -592,3 +592,19 @@ export async function getSchemaForeignKeys(
 ): Promise<Record<string, ForeignKeyDetail[]>> {
   return invoke("get_schema_foreign_keys", { connectionId, schema });
 }
+
+export async function executeMulti(connectionId: string, sql: string): Promise<QueryResult[]> {
+  return invoke("execute_multi", { connectionId, sql });
+}
+
+export async function notifyListen(connectionId: string, listenId: string, channels: string[]): Promise<void> {
+  return invoke("notify_listen", { connectionId, listenId, channels });
+}
+
+export async function notifyUnlisten(listenId: string, channels: string[]): Promise<void> {
+  return invoke("notify_unlisten", { listenId, channels });
+}
+
+export async function notifyStop(listenId: string): Promise<void> {
+  return invoke("notify_stop", { listenId });
+}

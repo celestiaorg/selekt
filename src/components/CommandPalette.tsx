@@ -14,6 +14,7 @@ import {
   ClockCounterClockwise,
   Graph,
   GitDiff,
+  Broadcast,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import { disconnectDb } from "@/lib/commands";
@@ -224,6 +225,15 @@ export function CommandPalette() {
             type: "activity",
             title: "Active Sessions",
           });
+          setOpen(false);
+        },
+      }, {
+        id: "cmd-notify-monitor",
+        kind: "command" as const,
+        label: "LISTEN/NOTIFY Monitor",
+        icon: Broadcast,
+        run: () => {
+          addTab({ id: "notify", type: "notify", title: "Notifications" });
           setOpen(false);
         },
       }] : []),

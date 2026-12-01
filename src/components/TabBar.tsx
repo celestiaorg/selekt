@@ -7,6 +7,7 @@ import {
   Plus,
   ChartBar,
   Pulse,
+  Broadcast,
   Function as FnIcon,
   Lightning,
   Hash,
@@ -28,6 +29,7 @@ const ICONS: Record<string, Icon> = {
   activity: Pulse,
   erd: Graph,
   "schema-diff": GitDiff,
+  notify: Broadcast,
 };
 
 const OBJECT_ICONS: Record<ObjectKind, Icon> = {

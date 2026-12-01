@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
-use tokio_postgres::Client;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio_postgres::{AsyncMessage, Client, Connection};
 
 use crate::types::ConnectionConfig;
 
@@ -26,6 +27,8 @@ pub enum DbConn {
 pub struct DbManager {
     conns: HashMap<String, DbConn>,
     tasks: HashMap<String, JoinHandle<()>>,
+    configs: HashMap<String, ConnectionConfig>,
+    pub listeners: HashMap<String, (Arc<Client>, JoinHandle<()>)>,
 }
 
 impl DbManager {
@@ -33,6 +36,8 @@ impl DbManager {
         Self {
             conns: HashMap::new(),
             tasks: HashMap::new(),
+            configs: HashMap::new(),
+            listeners: HashMap::new(),
         }
     }
 
@@ -45,48 +50,11 @@ impl DbManager {
             return self.connect_sqlite(config);
         }
 
-        let conn_str = format!(
-            "host={} port={} dbname={} user={} password={} connect_timeout=10",
-            escape_conn_value(&config.host),
-            config.port,
-            escape_conn_value(&config.database),
-            escape_conn_value(&config.user),
-            escape_conn_value(&config.password),
-        );
-
-        let (client, task_handle) = if config.ssl_mode == "disable" {
-            let (c, conn) = tokio_postgres::connect(&conn_str, tokio_postgres::NoTls)
-                .await
-                .map_err(|e| format!("Connection failed: {}", e))?;
-            let h = tokio::spawn(async move {
-                if let Err(e) = conn.await {
-                    log::error!("Postgres connection error: {}", e);
-                }
-            });
-            (c, h)
-        } else {
-            let mut builder = native_tls::TlsConnector::builder();
-            if config.ssl_mode != "verify-full" {
-                builder.danger_accept_invalid_certs(true);
-                builder.danger_accept_invalid_hostnames(true);
-            }
-            let tls = builder.build().map_err(|e| format!("TLS error: {}", e))?;
-            let connector = postgres_native_tls::MakeTlsConnector::new(tls);
-
-            let ssl_conn_str = format!("{} sslmode={}", conn_str, config.ssl_mode);
-            let (c, conn) = tokio_postgres::connect(&ssl_conn_str, connector)
-                .await
-                .map_err(|e| format!("Connection failed: {}", e))?;
-            let h = tokio::spawn(async move {
-                if let Err(e) = conn.await {
-                    log::error!("Postgres connection error: {}", e);
-                }
-            });
-            (c, h)
-        };
+        let (client, task_handle) = pg_connect(config, |_| {}).await?;
 
         self.conns.insert(config.id.clone(), DbConn::Postgres(Arc::new(client)));
         self.tasks.insert(config.id.clone(), task_handle);
+        self.configs.insert(config.id.clone(), config.clone());
 
         log::info!("Connected to {} ({})", config.name, config.id);
         Ok(())
@@ -126,13 +94,78 @@ impl DbManager {
         }
     }
 
+    pub fn get_config(&self, id: &str) -> Result<ConnectionConfig, String> {
+        self.configs
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("No active Postgres connection: {}", id))
+    }
+
     pub fn disconnect(&mut self, id: &str) {
         self.conns.remove(id);
+        self.configs.remove(id);
         if let Some(handle) = self.tasks.remove(id) {
             handle.abort();
         }
         log::info!("Disconnected: {}", id);
     }
+}
+
+/// Opens a Postgres connection using the app's SSL rules. `on_message` receives
+/// server notices and LISTEN/NOTIFY notifications while the connection is driven.
+pub async fn pg_connect<F>(config: &ConnectionConfig, on_message: F) -> Result<(Client, JoinHandle<()>), String>
+where
+    F: FnMut(AsyncMessage) + Send + 'static,
+{
+    let conn_str = format!(
+        "host={} port={} dbname={} user={} password={} connect_timeout=10",
+        escape_conn_value(&config.host),
+        config.port,
+        escape_conn_value(&config.database),
+        escape_conn_value(&config.user),
+        escape_conn_value(&config.password),
+    );
+
+    if config.ssl_mode == "disable" {
+        let (c, conn) = tokio_postgres::connect(&conn_str, tokio_postgres::NoTls)
+            .await
+            .map_err(|e| format!("Connection failed: {}", e))?;
+        return Ok((c, drive(conn, on_message)));
+    }
+
+    let mut builder = native_tls::TlsConnector::builder();
+    if config.ssl_mode != "verify-full" {
+        builder.danger_accept_invalid_certs(true);
+        builder.danger_accept_invalid_hostnames(true);
+    }
+    let tls = builder.build().map_err(|e| format!("TLS error: {}", e))?;
+    let connector = postgres_native_tls::MakeTlsConnector::new(tls);
+
+    let ssl_conn_str = format!("{} sslmode={}", conn_str, config.ssl_mode);
+    let (c, conn) = tokio_postgres::connect(&ssl_conn_str, connector)
+        .await
+        .map_err(|e| format!("Connection failed: {}", e))?;
+    Ok((c, drive(conn, on_message)))
+}
+
+fn drive<S, T, F>(mut conn: Connection<S, T>, mut on_message: F) -> JoinHandle<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    F: FnMut(AsyncMessage) + Send + 'static,
+{
+    tokio::spawn(async move {
+        loop {
+            match std::future::poll_fn(|cx| conn.poll_message(cx)).await {
+                Some(Ok(msg)) => on_message(msg),
+                Some(Err(e)) => {
+                    log::error!("Postgres connection error: {}", e);
+                    break;
+                }
+                None => break,
+            }
+        }
+    })
 }
 
 pub type SharedDbManager = Arc<Mutex<DbManager>>;

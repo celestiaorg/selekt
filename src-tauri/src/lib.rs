@@ -224,6 +224,10 @@ pub fn run() {
             commands::pg_restore_backup,
             commands::read_attachment,
             commands::get_schema_foreign_keys,
+            commands::execute_multi,
+            commands::notify_listen,
+            commands::notify_unlisten,
+            commands::notify_stop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

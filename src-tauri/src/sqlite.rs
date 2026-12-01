@@ -624,3 +624,47 @@ pub fn export_rows(conn: &SqliteConn, sql: &str) -> Result<(Vec<String>, Vec<Vec
     }
     Ok((columns, all_rows))
 }
+
+pub fn execute_multi(conn: &SqliteConn, sql: &str) -> Result<Vec<QueryResult>, String> {
+    use rusqlite::fallible_iterator::FallibleIterator;
+    let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
+    let err = |e: rusqlite::Error| format!("SQLite error: {}", e);
+    let mut batch = rusqlite::Batch::new(&c, sql);
+    let mut results = Vec::new();
+    while let Some(mut stmt) = batch.next().map_err(err)? {
+        let start = Instant::now();
+        let col_count = stmt.column_count();
+        if col_count == 0 {
+            let affected = stmt.execute([]).map_err(err)? as u64;
+            results.push(QueryResult {
+                columns: vec![],
+                rows: vec![],
+                row_count: 0,
+                execution_time_ms: start.elapsed().as_millis(),
+                is_mutation: true,
+                affected_rows: Some(affected),
+            });
+            continue;
+        }
+        let columns: Vec<ColumnInfo> = (0..col_count)
+            .map(|i| ColumnInfo {
+                name: stmt.column_name(i).unwrap_or("?").to_string(),
+                type_name: "TEXT".to_string(),
+            })
+            .collect();
+        let mut rows = Vec::new();
+        let mut q = stmt.query([]).map_err(err)?;
+        while let Some(row) = q.next().map_err(err)? {
+            rows.push(extract_sqlite_row(row, col_count));
+        }
+        results.push(QueryResult {
+            columns,
+            row_count: rows.len(),
+            rows,
+            execution_time_ms: start.elapsed().as_millis(),
+            is_mutation: false,
+            affected_rows: None,
+        });
+    }
+    Ok(results)
+}

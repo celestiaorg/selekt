@@ -121,7 +121,7 @@ export interface ServerActivity {
   backend_type: string | null;
 }
 
-export type TabType = "content" | "structure" | "query" | "chart" | "activity" | "object_detail" | "erd" | "schema-diff";
+export type TabType = "content" | "structure" | "query" | "chart" | "activity" | "object_detail" | "erd" | "schema-diff" | "notify";
 
 export type ObjectKind = "function" | "trigger" | "sequence" | "enum" | "extension" | "role";
 
@@ -398,4 +398,11 @@ export interface RoleInfo {
   valid_until: string | null;
   member_of: string[];
   config: string | null;
+}
+
+export interface PgNotification {
+  listen_id: string;
+  channel: string;
+  payload: string;
+  pid: number;
 }
