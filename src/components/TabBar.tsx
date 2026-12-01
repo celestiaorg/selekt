@@ -7,6 +7,7 @@ import {
   Plus,
   ChartBar,
   Pulse,
+  Broadcast,
   Function as FnIcon,
   Lightning,
   Hash,
@@ -24,6 +25,7 @@ const ICONS: Record<string, Icon> = {
   query: Terminal,
   chart: ChartBar,
   activity: Pulse,
+  notify: Broadcast,
 };
 
 const OBJECT_ICONS: Record<ObjectKind, Icon> = {

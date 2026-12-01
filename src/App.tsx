@@ -177,7 +177,7 @@ export default function App() {
         const s = useStore.getState();
         if (!s.activeConnectionId) return;
         const tabs = s.tabs
-          .filter((t) => t.type !== "chart" && t.type !== "activity")
+          .filter((t) => t.type !== "chart" && t.type !== "activity" && t.type !== "notify")
           .map((t) => {
             const { queryResult, queryError, suggestedFix, chartData, ...rest } = t;
             return t.id === s.activeTabId && t.type === "query"

@@ -585,3 +585,19 @@ export async function pgRestoreBackup(
 ): Promise<string> {
   return invoke("pg_restore_backup", { host, port, database, user, password });
 }
+
+export async function executeMulti(connectionId: string, sql: string): Promise<QueryResult[]> {
+  return invoke("execute_multi", { connectionId, sql });
+}
+
+export async function notifyListen(connectionId: string, listenId: string, channels: string[]): Promise<void> {
+  return invoke("notify_listen", { connectionId, listenId, channels });
+}
+
+export async function notifyUnlisten(listenId: string, channels: string[]): Promise<void> {
+  return invoke("notify_unlisten", { listenId, channels });
+}
+
+export async function notifyStop(listenId: string): Promise<void> {
+  return invoke("notify_stop", { listenId });
+}

@@ -28,6 +28,8 @@ import {
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import { executeQuery, explainQuery, aiQuickFix, aiTabName, aiInlineEdit, aiGenerateSql, historyRecord } from "@/lib/commands";
+import { executeMulti } from "@/lib/commands";
+import { countStatements } from "@/lib/sql-statements";
 import type { QueryResult } from "@/lib/types";
 import { cmTheme } from "@/lib/cm-theme";
 import { CellDetail } from "./CellDetail";
@@ -142,6 +144,7 @@ export function SQLEditor() {
   const [showExport, setShowExport] = useState(false);
   const [copyMenuOpen, setCopyMenuOpen] = useState(false);
   const [lastRunSql, setLastRunSql] = useState("");
+  const [resultSets, setResultSets] = useState<QueryResult[]>([]);
 
   const sqlExt = useMemo(() => sql({ dialect: PostgreSQL }), []);
 
@@ -183,7 +186,11 @@ export function SQLEditor() {
     setSuggestedFix(null);
     setInspecting(null);
     try {
-      const queryResult = await executeQuery(connId, sqlToRun);
+      const sets = countStatements(sqlToRun) > 1 ? await executeMulti(connId, sqlToRun) : null;
+      const queryResult = sets?.length
+        ? sets.find((r) => r.columns.length > 0) ?? sets[sets.length - 1]
+        : await executeQuery(connId, sqlToRun);
+      setResultSets(sets ?? []);
       setResult(queryResult);
       setLastRunSql(sqlToRun);
 
@@ -614,6 +621,27 @@ export function SQLEditor() {
         <PanelResizeHandle className="h-[3px] bg-transparent cursor-row-resize" />
         <Panel defaultSize="45%" minSize="15%">
           <div className="h-full flex flex-col bg-bg">
+            {result && resultSets.length > 1 && resultSets.includes(result) && (
+              <div className="shrink-0 flex items-center gap-1 px-3 h-8 border-b border-line-soft bg-panel overflow-x-auto">
+                {resultSets.map((rs, i) => (
+                  <button
+                    key={i}
+                    onClick={() => {
+                      setInspecting(null);
+                      setResult(rs);
+                    }}
+                    className={`shrink-0 flex items-center gap-1.5 h-6 px-2.5 rounded text-[11px] transition-colors ${
+                      rs === result ? "text-text bg-hover" : "text-text-3 hover:text-text hover:bg-hover"
+                    }`}
+                  >
+                    Result {i + 1}
+                    <span className="font-mono text-[10px] text-text-4 tabular">
+                      {rs.is_mutation ? `${rs.affected_rows ?? 0} affected` : `${rs.row_count} rows`}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {(result || error) && (
               <div className="shrink-0 flex items-center gap-4 px-5 h-9 border-b border-line-soft bg-panel">
                 {error ? (

@@ -7080,3 +7080,146 @@ pub async fn read_attachment(path: String) -> Result<AttachmentFile, String> {
         truncated,
     })
 }
+
+// ── Multi-statement Execution ─────────────────────────────────────────
+
+#[tauri::command]
+pub async fn execute_multi(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    sql: String,
+) -> Result<Vec<QueryResult>, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || crate::sqlite::execute_multi(&c, &sql))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            use tokio_postgres::SimpleQueryMessage;
+            let start = Instant::now();
+            let messages = client.simple_query(&sql).await.map_err(pg_err_str)?;
+            let elapsed = start.elapsed().as_millis();
+
+            let mut results = Vec::new();
+            let mut columns: Option<Vec<ColumnInfo>> = None;
+            let mut rows: Vec<Vec<Option<String>>> = Vec::new();
+            for msg in messages {
+                match msg {
+                    SimpleQueryMessage::RowDescription(cols) => {
+                        columns = Some(cols.iter().map(|c| ColumnInfo {
+                            name: c.name().to_string(),
+                            type_name: "text".to_string(),
+                        }).collect());
+                    }
+                    SimpleQueryMessage::Row(row) => {
+                        rows.push((0..row.len()).map(|i| row.get(i).map(str::to_string)).collect());
+                    }
+                    SimpleQueryMessage::CommandComplete(n) => {
+                        let is_mutation = columns.is_none();
+                        results.push(QueryResult {
+                            columns: columns.take().unwrap_or_default(),
+                            row_count: rows.len(),
+                            rows: std::mem::take(&mut rows),
+                            execution_time_ms: elapsed,
+                            is_mutation,
+                            affected_rows: is_mutation.then_some(n),
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            Ok(results)
+        }
+    }
+}
+
+// ── LISTEN / NOTIFY ───────────────────────────────────────────────────
+
+#[derive(Clone, serde::Serialize)]
+pub struct PgNotification {
+    pub listen_id: String,
+    pub channel: String,
+    pub payload: String,
+    pub pid: i32,
+}
+
+fn quote_ident(s: &str) -> String {
+    format!("\"{}\"", s.replace('"', "\"\""))
+}
+
+async fn listener_client(
+    db: &SharedDbManager,
+    listen_id: &str,
+) -> Result<std::sync::Arc<tokio_postgres::Client>, String> {
+    db.lock().await
+        .listeners
+        .get(listen_id)
+        .map(|(c, _)| c.clone())
+        .ok_or_else(|| "Listener is not running".to_string())
+}
+
+#[tauri::command]
+pub async fn notify_listen(
+    app: AppHandle,
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    listen_id: String,
+    channels: Vec<String>,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    let config = {
+        let manager = db.lock().await;
+        if manager.listeners.contains_key(&listen_id) { None } else { Some(manager.get_config(&connection_id)?) }
+    };
+    if let Some(config) = config {
+        let id = listen_id.clone();
+        let (client, handle) = crate::db::pg_connect(&config, move |msg| {
+            if let tokio_postgres::AsyncMessage::Notification(n) = msg {
+                let _ = app.emit("pg-notification", PgNotification {
+                    listen_id: id.clone(),
+                    channel: n.channel().to_string(),
+                    payload: n.payload().to_string(),
+                    pid: n.process_id(),
+                });
+            }
+        }).await?;
+        let mut manager = db.lock().await;
+        if let Some((_, old)) = manager.listeners.insert(listen_id.clone(), (std::sync::Arc::new(client), handle)) {
+            old.abort();
+        }
+    }
+
+    let client = listener_client(&db, &listen_id).await?;
+    for ch in channels {
+        client.batch_execute(&format!("LISTEN {}", quote_ident(&ch))).await.map_err(pg_err_str)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn notify_unlisten(
+    db: State<'_, SharedDbManager>,
+    listen_id: String,
+    channels: Vec<String>,
+) -> Result<(), String> {
+    let client = listener_client(&db, &listen_id).await?;
+    for ch in channels {
+        client.batch_execute(&format!("UNLISTEN {}", quote_ident(&ch))).await.map_err(pg_err_str)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn notify_stop(
+    db: State<'_, SharedDbManager>,
+    listen_id: String,
+) -> Result<(), String> {
+    if let Some((_, handle)) = db.lock().await.listeners.remove(&listen_id) {
+        handle.abort();
+    }
+    Ok(())
+}
