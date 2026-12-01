@@ -15,6 +15,7 @@ import {
   Graph,
   GitDiff,
   Broadcast,
+  Keyboard,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import { disconnectDb } from "@/lib/commands";
@@ -255,6 +256,17 @@ export function CommandPalette() {
         icon: GitDiff,
         run: () => {
           addTab({ id: "schema-diff", type: "schema-diff", title: "Schema Diff" });
+          setOpen(false);
+        },
+      },
+      {
+        id: "cmd-shortcuts",
+        kind: "command",
+        label: "Keyboard Shortcuts",
+        hint: "⌘/",
+        icon: Keyboard,
+        run: () => {
+          useStore.getState().setShortcutsOpen(true);
           setOpen(false);
         },
       },

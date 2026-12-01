@@ -242,6 +242,7 @@ export interface AiSettings {
   apiKey: string;
   model: string;
   baseUrl: string;
+  autocomplete?: boolean;
 }
 
 export interface QueryHistoryRow {

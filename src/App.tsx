@@ -3,6 +3,7 @@ import { useStore } from "./lib/store";
 import { ConnectionManager } from "./components/ConnectionManager";
 import { DatabaseView } from "./components/DatabaseView";
 import { CommandPalette } from "./components/CommandPalette";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 import { Toaster } from "sonner";
 import { applyTheme, DEFAULT_THEME } from "./lib/themes";
 import { saveWorkspace } from "./lib/workspace";
@@ -204,6 +205,13 @@ export default function App() {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const mod = e.metaKey || e.ctrlKey;
+      // In the SQL editor CodeMirror handles ⌘/ (toggle comment) first and marks the event handled.
+      if (mod && e.code === "Slash" && !e.defaultPrevented) {
+        e.preventDefault();
+        const { shortcutsOpen, setShortcutsOpen } = useStore.getState();
+        setShortcutsOpen(!shortcutsOpen);
+        return;
+      }
       if (mod && e.key.toLowerCase() === "p") {
         e.preventDefault();
         if (view === "database") toggleCommand();
@@ -277,6 +285,7 @@ export default function App() {
       />
       {view === "connections" ? <ConnectionManager /> : <DatabaseView />}
       {view === "database" && <CommandPalette />}
+      <ShortcutsModal />
     </div>
   );
 }

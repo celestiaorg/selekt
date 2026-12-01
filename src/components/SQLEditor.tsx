@@ -7,7 +7,7 @@ import {
   acceptCompletion,
   autocompletion,
 } from "@codemirror/autocomplete";
-import { aiExtension } from "@/lib/codemirror-ai";
+import { aiExtension, ghostTextExtension } from "@/lib/codemirror-ai";
 import { createSqlCompletionSource } from "@/lib/sql-completion";
 import {
   Play,
@@ -27,7 +27,21 @@ import {
   CaretDown,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
-import { executeQuery, explainQuery, aiQuickFix, aiTabName, aiInlineEdit, aiGenerateSql, historyRecord } from "@/lib/commands";
+import {
+  executeQuery,
+  explainQuery,
+  aiQuickFix,
+  aiTabName,
+  aiInlineEdit,
+  aiGenerateSql,
+  historyRecord,
+  aiCompleteSql,
+  historyList,
+  savedQueryList,
+  savedQueryCreate,
+  getAppSetting,
+  setAppSetting,
+} from "@/lib/commands";
 import { executeMulti } from "@/lib/commands";
 import { countStatements } from "@/lib/sql-statements";
 import type { QueryResult } from "@/lib/types";
@@ -87,6 +101,31 @@ function resultToJson(result: QueryResult): string {
     return obj;
   });
   return JSON.stringify(objs, null, 2);
+}
+
+const normalizeSql = (sql: string) => sql.trim().replace(/;+\s*$/, "").replace(/\s+/g, " ").toLowerCase();
+
+async function suggestSavingFrequentQuery(connId: string, database: string, sql: string, title: string | undefined) {
+  const norm = normalizeSql(sql);
+  const history = await historyList(connId, null, 500, 0);
+  if (history.filter((h) => !h.is_error && normalizeSql(h.sql) === norm).length < 5) return;
+  const saved = await savedQueryList(connId);
+  if (saved.some((q) => normalizeSql(q.sql) === norm)) return;
+  const suggested: string[] = JSON.parse((await getAppSetting("save_suggested_queries")) || "[]");
+  if (suggested.includes(norm)) return;
+  await setAppSetting("save_suggested_queries", JSON.stringify([...suggested, norm].slice(-500)));
+  const name = title && title !== "SQL Query" ? title : sql.trim().replace(/\s+/g, " ").slice(0, 40);
+  toast("You run this often — save it?", {
+    description: name,
+    duration: 10000,
+    action: {
+      label: "Save",
+      onClick: () =>
+        savedQueryCreate(connId, name, sql.trim(), database || null)
+          .then(() => toast.success("Saved query"))
+          .catch((e) => toast.error(String(e))),
+    },
+  });
 }
 
 function NlLoadingStatus() {
@@ -177,14 +216,16 @@ export function SQLEditor() {
     return view.state.sliceDoc(sel.from, sel.to).trim() || null;
   }
 
-  const run = useCallback(async () => {
-    if (!connId || !text.trim()) return;
-    const selectedSql = getSelectedText();
-    const sqlToRun = selectedSql || text;
+  const runRef = useRef<(sqlOverride?: string) => Promise<void>>(async () => {});
+  const run = useCallback(async (sqlOverride?: string) => {
+    const sqlToRun = sqlOverride ?? (getSelectedText() || text);
+    if (!connId || !sqlToRun.trim()) return;
     setBusy(true);
     setError(null);
     setSuggestedFix(null);
     setInspecting(null);
+    fixAbortRef.current?.abort();
+    toast.dismiss("ai-quick-fix");
     try {
       const sets = countStatements(sqlToRun) > 1 ? await executeMulti(connId, sqlToRun) : null;
       const queryResult = sets?.length
@@ -201,7 +242,12 @@ export function SQLEditor() {
         queryResult.execution_time_ms,
         queryResult.row_count,
         false,
-      ).catch(() => {});
+      )
+        .then(() => {
+          const title = useStore.getState().tabs.find((t) => t.id === activeTabId)?.title;
+          return suggestSavingFrequentQuery(connId, conn?.database ?? "", sqlToRun, title);
+        })
+        .catch(() => {});
 
       const trimmed = sqlToRun.trim();
       if (
@@ -265,16 +311,27 @@ export function SQLEditor() {
           db_type: useStore.getState().activeConnection?.db_type || "postgres",
         })
           .then((fix) => {
-            if (!abort.signal.aborted) {
-              setSuggestedFix({ original: sqlToRun, fixed: fix.fixed_sql, explanation: fix.explanation });
-            }
+            if (abort.signal.aborted) return;
+            setSuggestedFix({ original: sqlToRun, fixed: fix.fixed_sql, explanation: fix.explanation });
+            toast("AI suggested a fix", {
+              id: "ai-quick-fix",
+              description: fix.explanation,
+              duration: 15000,
+              action: {
+                label: "Apply fix & re-run",
+                onClick: () => {
+                  setText(fix.fixed_sql);
+                  runRef.current(fix.fixed_sql);
+                },
+              },
+            });
           })
           .catch((e) => console.warn("[Selekt] auto-fix failed:", e));
       }
     } finally {
       setBusy(false);
     }
-  }, [connId, conn, text, setBusy, setError, setResult, setSuggestedFix, settings, schemaContext, activeTabId, updateTab]);
+  }, [connId, conn, text, setText, setBusy, setError, setResult, setSuggestedFix, settings, schemaContext, activeTabId, updateTab]);
 
   const runExplain = useCallback(async (analyze: boolean = true) => {
     if (!connId || !text.trim()) return;
@@ -310,8 +367,9 @@ export function SQLEditor() {
   }, [text, setSuggestedFix]);
 
 
-  const runRef = useRef(run);
-  runRef.current = run;
+  useEffect(() => {
+    runRef.current = run;
+  }, [run]);
 
   const km = useMemo(
     () =>
@@ -477,12 +535,30 @@ export function SQLEditor() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiEnabled]);
 
+  const ghostEnabled = aiEnabled && !!settings.autocomplete;
+  const ghostText = useMemo(() => {
+    if (!ghostEnabled) return [];
+    return ghostTextExtension((prefix, suffix) => {
+      const s = useStore.getState();
+      return aiCompleteSql({
+        prefix,
+        suffix,
+        schema_context: s.schemaContext,
+        provider: s.aiSettings.provider,
+        api_key: s.aiSettings.apiKey || "",
+        model: s.aiSettings.model || undefined,
+        base_url: s.aiSettings.baseUrl || undefined,
+        db_type: s.activeConnection?.db_type || "postgres",
+      });
+    });
+  }, [ghostEnabled]);
+
   return (
     <div className="h-full flex flex-col bg-bg">
       {/* Editor toolbar */}
       <div className="shrink-0 flex items-center gap-3 px-5 h-10 border-b border-line-soft bg-panel">
         <button
-          onClick={run}
+          onClick={() => run()}
           disabled={busy || !text.trim()}
           className="flex items-center gap-2 h-7 px-4 rounded bg-accent text-bg text-small font-bold tracking-wider transition-all disabled:opacity-25 active:scale-[0.97] hover:bg-accent-bright"
         >
@@ -605,7 +681,7 @@ export function SQLEditor() {
             value={text}
             onChange={setText}
             theme="none"
-            extensions={[sqlExt, sqlCompletion, ...cmTheme, km, tabCompletion, selectionTracker, ...aiEdit]}
+            extensions={[sqlExt, sqlCompletion, ...cmTheme, km, ghostText, tabCompletion, selectionTracker, ...aiEdit]}
             className="flex-1 overflow-auto"
             basicSetup={{
               lineNumbers: true,

@@ -608,3 +608,18 @@ export async function notifyUnlisten(listenId: string, channels: string[]): Prom
 export async function notifyStop(listenId: string): Promise<void> {
   return invoke("notify_stop", { listenId });
 }
+
+export interface AiCompleteSqlRequest {
+  prefix: string;
+  suffix: string;
+  schema_context: string;
+  provider: string;
+  api_key: string;
+  model?: string;
+  base_url?: string;
+  db_type?: string;
+}
+
+export async function aiCompleteSql(request: AiCompleteSqlRequest): Promise<string> {
+  return invoke("ai_complete_sql", { request });
+}

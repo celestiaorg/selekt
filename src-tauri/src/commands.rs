@@ -7308,3 +7308,39 @@ pub async fn notify_stop(
     }
     Ok(())
 }
+
+
+// ─── AI Ghost-Text Completion ───
+
+#[tauri::command]
+pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, String> {
+    let http = reqwest::Client::new();
+
+    let db_name = if request.db_type == "sqlite" { "SQLite" } else { "PostgreSQL" };
+    let system_prompt = format!(
+        "You are a {db_name} autocomplete engine. The user's cursor is at <CURSOR>. Return ONLY the \
+         text to insert at the cursor to continue the SQL — no repetition of the existing text, no \
+         explanations, no markdown fences. Keep it short (at most a few lines). Return an empty \
+         response if nothing useful fits.\n\n\
+         DATABASE SCHEMA:\n{}",
+        request.schema_context
+    );
+    let user_message = format!("{}<CURSOR>{}", request.prefix, request.suffix);
+
+    let result = call_ai_simple(
+        &http,
+        &request.provider,
+        &request.api_key,
+        request.model.as_deref(),
+        request.base_url.as_deref(),
+        &system_prompt,
+        &user_message,
+    )
+    .await?;
+
+    let mut text = result.as_str();
+    if let Some(rest) = text.trim_start().strip_prefix("```") {
+        text = rest.trim_start_matches("sql").trim_start_matches('\n');
+    }
+    Ok(text.trim_end().trim_end_matches("```").trim_end().to_string())
+}

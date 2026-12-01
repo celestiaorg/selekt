@@ -434,3 +434,16 @@ pub struct ServerActivity {
     pub duration_ms: Option<i64>,
     pub backend_type: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiCompleteSqlRequest {
+    pub prefix: String,
+    pub suffix: String,
+    pub schema_context: String,
+    pub provider: String,
+    pub api_key: String,
+    pub model: Option<String>,
+    pub base_url: Option<String>,
+    #[serde(default = "default_db_type")]
+    pub db_type: String,
+}

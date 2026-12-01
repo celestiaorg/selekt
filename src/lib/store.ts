@@ -153,6 +153,10 @@ interface AppState {
   historyOpen: boolean;
   setHistoryOpen: (open: boolean) => void;
   toggleHistory: () => void;
+
+  // Keyboard shortcut cheatsheet
+  shortcutsOpen: boolean;
+  setShortcutsOpen: (open: boolean) => void;
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -445,4 +449,7 @@ export const useStore = create<AppState>((set) => ({
   historyOpen: false,
   setHistoryOpen: (open) => set({ historyOpen: open }),
   toggleHistory: () => set((s) => ({ historyOpen: !s.historyOpen })),
+
+  shortcutsOpen: false,
+  setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
 }));
