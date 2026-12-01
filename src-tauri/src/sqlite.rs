@@ -74,6 +74,7 @@ pub fn get_tables(conn: &SqliteConn, _schema: &str) -> Result<Vec<TableInfo>, St
                 name,
                 table_type: table_type.to_string(),
                 row_count_estimate: None,
+                parent_table: None,
             })
         })?;
         let mut tables: Vec<TableInfo> = rows.filter_map(|r| r.ok()).collect();

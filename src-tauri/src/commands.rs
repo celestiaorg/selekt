@@ -285,18 +285,24 @@ pub async fn get_tables(
                 .query(
                     r#"
                     SELECT
-                        t.table_schema,
-                        t.table_name,
-                        t.table_type,
-                        COALESCE(
-                            (SELECT reltuples::bigint FROM pg_class c
-                             JOIN pg_namespace n ON n.oid = c.relnamespace
-                             WHERE c.relname = t.table_name AND n.nspname = t.table_schema),
-                            0
-                        ) as row_estimate
-                    FROM information_schema.tables t
-                    WHERE t.table_schema = $1
-                    ORDER BY t.table_type, t.table_name
+                        n.nspname::text,
+                        c.relname::text,
+                        CASE c.relkind
+                            WHEN 'v' THEN 'VIEW'
+                            WHEN 'm' THEN 'MATERIALIZED VIEW'
+                            WHEN 'f' THEN 'FOREIGN'
+                            ELSE 'BASE TABLE'
+                        END as table_type,
+                        c.reltuples::bigint as row_estimate,
+                        (SELECT p.relname::text FROM pg_inherits i
+                         JOIN pg_class p ON p.oid = i.inhparent
+                         WHERE i.inhrelid = c.oid AND c.relispartition
+                           AND p.relnamespace = c.relnamespace
+                         LIMIT 1) as parent_table
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+                    ORDER BY 3, 2
                     "#,
                     &[&schema],
                 )
@@ -309,6 +315,7 @@ pub async fn get_tables(
                     name: r.get(1),
                     table_type: r.get(2),
                     row_count_estimate: r.get(3),
+                    parent_table: r.get(4),
                 })
                 .collect())
         }

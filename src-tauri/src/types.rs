@@ -44,6 +44,7 @@ pub struct TableInfo {
     pub name: String,
     pub table_type: String,
     pub row_count_estimate: Option<i64>,
+    pub parent_table: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

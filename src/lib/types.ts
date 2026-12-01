@@ -32,6 +32,7 @@ export interface TableInfo {
   name: string;
   table_type: string;
   row_count_estimate: number | null;
+  parent_table?: string | null;
 }
 
 export interface ColumnDetail {
