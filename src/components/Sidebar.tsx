@@ -25,6 +25,8 @@ import {
   DownloadSimple,
   UploadSimple,
   X,
+  Graph,
+  GitDiff,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import {
@@ -1240,6 +1242,8 @@ function SchemaPicker({
   onChange: (v: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
+  const closeCtx = useCallback(() => setCtx(null), []);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1254,6 +1258,10 @@ function SchemaPicker({
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setCtx({ x: e.clientX, y: e.clientY });
+        }}
         className="w-full flex items-center justify-between gap-3 h-7 pl-3 pr-2.5 rounded bg-panel-2 border border-line hover:border-line-strong transition-colors"
       >
         <div className="flex items-center gap-3 min-w-0">
@@ -1268,6 +1276,28 @@ function SchemaPicker({
           className={`shrink-0 text-text-3 transition-transform ${open ? "rotate-180" : ""}`}
         />
       </button>
+      {ctx && (
+        <ContextMenu x={ctx.x} y={ctx.y} onClose={closeCtx}>
+          <CtxItem
+            icon={<Graph size={14} />}
+            onClick={() => {
+              useStore.getState().addTab({ id: `erd-${value}`, type: "erd", title: `ERD: ${value}`, schema: value });
+              setCtx(null);
+            }}
+          >
+            ER Diagram
+          </CtxItem>
+          <CtxItem
+            icon={<GitDiff size={14} />}
+            onClick={() => {
+              useStore.getState().addTab({ id: "schema-diff", type: "schema-diff", title: "Schema Diff" });
+              setCtx(null);
+            }}
+          >
+            Schema Diff
+          </CtxItem>
+        </ContextMenu>
+      )}
       {open && (
         <div className="absolute z-30 left-0 right-0 mt-1 rounded border border-line bg-panel-2 shadow-[0_18px_44px_rgba(0,0,0,0.45)] overflow-hidden animate-scale-in">
           <div className="max-h-72 overflow-y-auto py-1">

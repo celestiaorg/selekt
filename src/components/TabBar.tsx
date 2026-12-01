@@ -13,6 +13,8 @@ import {
   ListBullets,
   PuzzlePiece,
   UserCircle,
+  Graph,
+  GitDiff,
 } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
@@ -24,6 +26,8 @@ const ICONS: Record<string, Icon> = {
   query: Terminal,
   chart: ChartBar,
   activity: Pulse,
+  erd: Graph,
+  "schema-diff": GitDiff,
 };
 
 const OBJECT_ICONS: Record<ObjectKind, Icon> = {

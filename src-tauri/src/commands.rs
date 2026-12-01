@@ -470,9 +470,11 @@ pub async fn get_constraints(
                         AND tc.table_schema = kcu.table_schema
                     LEFT JOIN information_schema.constraint_column_usage ccu
                         ON tc.constraint_name = ccu.constraint_name
+                        AND tc.constraint_schema = ccu.constraint_schema
                         AND tc.constraint_type = 'FOREIGN KEY'
                     LEFT JOIN pg_constraint pgc
                         ON pgc.conname = tc.constraint_name
+                        AND pgc.conrelid = format('%I.%I', tc.table_schema, tc.table_name)::regclass
                     WHERE tc.table_schema = $1 AND tc.table_name = $2
                     GROUP BY tc.constraint_name, tc.constraint_type, ccu.table_schema, ccu.table_name, pgc.oid
                     ORDER BY tc.constraint_type, tc.constraint_name
@@ -7079,4 +7081,80 @@ pub async fn read_attachment(path: String) -> Result<AttachmentFile, String> {
         bytes,
         truncated,
     })
+}
+
+// ─── Schema-wide Foreign Keys (ER diagram) ───
+
+/// All FK edges in a schema in one round trip, keyed by the referencing table.
+#[tauri::command]
+pub async fn get_schema_foreign_keys(
+    db: State<'_, SharedDbManager>,
+    connection_id: String,
+    schema: String,
+) -> Result<std::collections::HashMap<String, Vec<ForeignKeyDetail>>, String> {
+    let manager = db.lock().await;
+    let conn = manager.get_conn(&connection_id)?;
+    drop(manager);
+
+    match conn {
+        DbConn::Sqlite(c) => {
+            tokio::task::spawn_blocking(move || {
+                let mut map = std::collections::HashMap::new();
+                for t in crate::sqlite::get_tables(&c, &schema)? {
+                    if t.table_type != "BASE TABLE" {
+                        continue;
+                    }
+                    let fks = crate::sqlite::get_foreign_keys(&c, &schema, &t.name)?;
+                    if !fks.is_empty() {
+                        map.insert(t.name, fks);
+                    }
+                }
+                Ok(map)
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(client) => {
+            let rows = client
+                .query(
+                    r#"
+                    SELECT
+                        t.relname    AS table_name,
+                        att.attname  AS column_name,
+                        fn.nspname   AS foreign_schema,
+                        fc.relname   AS foreign_table,
+                        fatt.attname AS foreign_column,
+                        con.conname  AS constraint_name
+                    FROM pg_constraint con
+                    JOIN pg_class t      ON t.oid  = con.conrelid
+                    JOIN pg_namespace n  ON n.oid  = t.relnamespace
+                    JOIN pg_class fc     ON fc.oid = con.confrelid
+                    JOIN pg_namespace fn ON fn.oid = fc.relnamespace,
+                    LATERAL unnest(con.conkey)  WITH ORDINALITY AS ck(num, ord),
+                    LATERAL unnest(con.confkey) WITH ORDINALITY AS fk(num, ord)
+                    JOIN pg_attribute att  ON att.attrelid  = t.oid  AND att.attnum = ck.num
+                    JOIN pg_attribute fatt ON fatt.attrelid = fc.oid AND fatt.attnum = fk.num
+                    WHERE con.contype = 'f'
+                      AND n.nspname  = $1
+                      AND ck.ord     = fk.ord
+                    ORDER BY t.relname, con.conname, ck.ord
+                    "#,
+                    &[&schema],
+                )
+                .await
+                .map_err(pg_err_str)?;
+            let mut map: std::collections::HashMap<String, Vec<ForeignKeyDetail>> =
+                std::collections::HashMap::new();
+            for r in &rows {
+                map.entry(r.get(0)).or_default().push(ForeignKeyDetail {
+                    column_name: r.get(1),
+                    foreign_schema: r.get(2),
+                    foreign_table: r.get(3),
+                    foreign_column: r.get(4),
+                    constraint_name: r.get(5),
+                });
+            }
+            Ok(map)
+        }
+    }
 }
