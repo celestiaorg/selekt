@@ -23,8 +23,9 @@ import {
 } from "@/lib/commands";
 import type { ColumnDetail, IndexInfo, ConstraintInfo } from "@/lib/types";
 import { toast } from "sonner";
+import { highlightSql } from "@/lib/sql-highlight";
 
-type StructureTab = "columns" | "indexes" | "constraints" | "stats";
+type StructureTab = "columns" | "indexes" | "constraints" | "stats" | "policies";
 
 const PG_TYPES = [
   "integer",
@@ -335,6 +336,13 @@ export function TableStructure({
             label="Stats"
             active={tab === "stats"}
             onClick={() => setTab("stats")}
+          />
+        )}
+        {!isSqlite && (
+          <TabBtn
+            label="Policies"
+            active={tab === "policies"}
+            onClick={() => setTab("policies")}
           />
         )}
 
@@ -699,6 +707,10 @@ export function TableStructure({
         {tab === "stats" && !isSqlite && (
           <TableStats schema={schema} table={table} />
         )}
+
+        {tab === "policies" && !isSqlite && (
+          <TablePolicies schema={schema} table={table} />
+        )}
       </div>
     </div>
   );
@@ -832,6 +844,81 @@ function TableStats({ schema, table }: { schema: string; table: string }) {
             </tbody>
           </table>
         </>
+      )}
+    </div>
+  );
+}
+
+function TablePolicies({ schema, table }: { schema: string; table: string }) {
+  const connId = useStore((s) => s.activeConnectionId);
+  const [loading, setLoading] = useState(true);
+  const [rls, setRls] = useState<{ enabled: boolean; forced: boolean } | null>(null);
+  const [policies, setPolicies] = useState<(string | null)[][]>([]);
+
+  useEffect(() => {
+    if (!connId) return;
+    setLoading(true);
+    const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
+    Promise.all([
+      executeQuery(connId,
+        `SELECT c.relrowsecurity::text, c.relforcerowsecurity::text
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = ${lit(schema)} AND c.relname = ${lit(table)}`
+      ),
+      executeQuery(connId,
+        `SELECT policyname::text, permissive, array_to_string(roles, ', '), cmd, qual, with_check
+        FROM pg_policies
+        WHERE schemaname = ${lit(schema)} AND tablename = ${lit(table)}
+        ORDER BY policyname`
+      ),
+    ]).then(([rlsRes, polRes]) => {
+      const r = rlsRes.rows[0];
+      setRls(r ? { enabled: r[0] === "true", forced: r[1] === "true" } : null);
+      setPolicies(polRes.rows);
+    }).catch((e) => toast.error(String(e))).finally(() => setLoading(false));
+  }, [connId, schema, table]);
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-12">
+        <CircleNotch size={16} className="animate-spin text-accent" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="selectable">
+      <div className="grid grid-cols-2 gap-px bg-line-soft">
+        <StatCard label="Row-Level Security" value={rls ? (rls.enabled ? "Enabled" : "Disabled") : null} accent={rls && !rls.enabled && policies.length > 0 ? "warn" : undefined} />
+        <StatCard label="Forced For Owner" value={rls ? (rls.forced ? "Yes" : "No") : null} />
+      </div>
+      {policies.length === 0 ? (
+        <div className="py-8 text-center text-text-4 text-[12px] italic border-t border-line-soft">No policies defined</div>
+      ) : (
+        <table className="w-full border-collapse border-t border-line-soft">
+          <thead className="sticky top-0 z-10">
+            <tr>
+              <Th>Name</Th>
+              <Th>Type</Th>
+              <Th>Command</Th>
+              <Th>Roles</Th>
+              <Th>Using</Th>
+              <Th last>With Check</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {policies.map((p) => (
+              <tr key={p[0]} className="border-b border-line-soft hover:bg-hover transition-colors align-top">
+                <Td mono>{p[0]}</Td>
+                <Td>{p[1]}</Td>
+                <Td mono>{p[3]}</Td>
+                <Td mono>{p[2]}</Td>
+                <Td mono><pre className="whitespace-pre-wrap">{p[4] ? highlightSql(p[4]) : "-"}</pre></Td>
+                <Td last mono><pre className="whitespace-pre-wrap">{p[5] ? highlightSql(p[5]) : "-"}</pre></Td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );
