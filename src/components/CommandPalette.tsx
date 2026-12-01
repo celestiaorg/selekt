@@ -305,7 +305,7 @@ export function CommandPalette() {
             <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
             SELEKT · COMMAND
           </div>
-          <div className="flex items-center gap-4 text-text-4 text-[10px] tabular tracking-wider">
+          <div className="flex items-center gap-4 text-text-4 text-tiny tabular tracking-wider">
             <span>esc</span>
             <span>↵ run</span>
           </div>
@@ -326,7 +326,7 @@ export function CommandPalette() {
 
         <div className="overflow-y-auto max-h-[50vh] py-2">
           {results.length === 0 ? (
-            <div className="px-6 py-12 text-center text-text-3 text-[12px]">
+            <div className="px-6 py-12 text-center text-text-3 text-body">
               No matches found.
             </div>
           ) : (
@@ -426,14 +426,14 @@ function ResultRow({
     >
       {active && <span className="absolute left-0 top-0 bottom-0 w-[2px] bg-accent" />}
       {iconNode}
-      <span className="text-[13px] truncate flex-1 min-w-0">{item.label}</span>
+      <span className="text-body-lg truncate flex-1 min-w-0">{item.label}</span>
       {item.hint && (
         /[⌘⇧⌥⌃↵]/.test(item.hint) ? (
-          <kbd className="text-[11px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px shrink-0 ml-3">
+          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px shrink-0 ml-3">
             {item.hint}
           </kbd>
         ) : (
-          <span className="text-[10px] text-text-4 tracking-wider uppercase tabular shrink-0 pl-3">
+          <span className="text-tiny text-text-4 tracking-wider uppercase tabular shrink-0 pl-3">
             {item.hint}
           </span>
         )

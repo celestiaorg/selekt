@@ -13,6 +13,11 @@
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --font-display: 'JetBrains Mono', ui-monospace, monospace;
 
+  --text-tiny: 11px;
+  --text-small: 12px;
+  --text-body: 13px;
+  --text-body-lg: 14px;
+
   /* --- SURFACES ----------------------------------------------------- */
   --color-bg: #0f0e0c;
   --color-panel: #1d1b18;
@@ -29,8 +34,8 @@
   /* --- TEXT --------------------------------------------------------- */
   --color-text: #ede4d3;
   --color-text-2: #b0a692;
-  --color-text-3: #766e5c;
-  --color-text-4: #4d4639;
+  --color-text-3: #9a907a;
+  --color-text-4: #857c69;
 
   /* --- ACCENT (swapped by theme — defaults to Phosphor/amber) ------- */
   --color-accent: #f5b13d;
@@ -64,9 +69,9 @@
   --color-syntax-string: #7dba6a;
   --color-syntax-number: #d4956a;
   --color-syntax-bool: #c779b5;
-  --color-syntax-null: #6b6452;
+  --color-syntax-null: #857c69;
   --color-syntax-bracket: #a89e8a;
-  --color-syntax-punct: #6b6452;
+  --color-syntax-punct: #857c69;
 }
 
 /* --- RESET & BASE ---------------------------------------------------
@@ -199,7 +204,7 @@
   display: flex !important;
   align-items: center !important;
   gap: 4px !important;
-  font-size: 10px !important;
+  font-size: 11px !important;
   color: var(--color-text-3) !important;
   letter-spacing: 0.04em !important;
 }
@@ -232,7 +237,7 @@
   border-radius: 4px !important;
   padding: 3px 10px !important;
   font-family: var(--font-mono) !important;
-  font-size: 10px !important;
+  font-size: 11px !important;
   font-weight: 600 !important;
   color: var(--color-text-3) !important;
   cursor: pointer !important;
@@ -304,7 +309,7 @@
 .cm-editor .cm-completionDetail {
   margin-left: auto !important;
   padding-left: 16px !important;
-  font-size: 10px !important;
+  font-size: 11px !important;
   font-style: normal !important;
   letter-spacing: 0.04em;
   color: var(--color-text-4) !important;
@@ -359,7 +364,7 @@
   background: var(--color-accent);
   color: var(--color-bg);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -371,7 +376,7 @@
 .cm-ai-generate-button:hover { background: var(--color-accent-bright); }
 .cm-ai-help-info-button {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--color-text-4);
   letter-spacing: 0.04em;
 }
@@ -384,7 +389,7 @@
 }
 .cm-ai-loading-indicator {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-style: italic;
   color: var(--color-text-3);
   letter-spacing: 0.05em;
@@ -405,7 +410,7 @@
 }
 .cm-ai-cancel-button {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--color-text-3);
   border-radius: 4px;
   padding: 2px 8px;
@@ -483,7 +488,7 @@
   padding-bottom: 2px;
 }
 .cm-ai-followup-item {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-text-3);
   padding: 1px 0;
 }
@@ -498,7 +503,7 @@
 }
 .cm-ai-diff-btn {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   padding: 3px 8px;
   cursor: pointer;
@@ -525,7 +530,7 @@
   padding: 0 4px;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.15);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 /* --- TAURI window drag (components layer so utilities can override) -- */
@@ -599,7 +604,7 @@
   }
 
   .label-eyebrow {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.14em;
     text-transform: uppercase;

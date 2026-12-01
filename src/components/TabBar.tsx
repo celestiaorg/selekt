@@ -110,7 +110,7 @@ export function TabBar() {
               weight={active ? "fill" : "regular"}
               className={active ? "text-accent" : ""}
             />
-            <span className="text-[12px] max-w-[200px] truncate font-medium">
+            <span className="text-body max-w-[200px] truncate font-medium">
               <ScrambleTitle title={tab.title} />
             </span>
             <button

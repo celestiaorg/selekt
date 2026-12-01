@@ -193,10 +193,10 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between px-5 h-12 border-b border-line-soft shrink-0">
           <div className="flex items-center gap-3">
             <Table size={15} weight="duotone" className="text-info" />
-            <span className="text-[13px] font-semibold text-text">
+            <span className="text-body-lg font-semibold text-text">
               Create Table
             </span>
-            <span className="text-[11px] text-text-3">
+            <span className="text-small text-text-3">
               in {schema}
             </span>
           </div>
@@ -212,7 +212,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
         <div className="flex-1 overflow-auto p-5 space-y-5">
           {/* Table name */}
           <div>
-            <label className="block text-[10px] tracking-wider text-text-3 uppercase mb-1.5">
+            <label className="block text-tiny tracking-wider text-text-3 uppercase mb-1.5">
               Table Name
             </label>
             <input
@@ -220,7 +220,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
               value={tableName}
               onChange={(e) => setTableName(e.target.value)}
               placeholder="my_table"
-              className="w-72 font-mono text-[13px] bg-inset border border-line-soft rounded px-3 h-8 text-text placeholder:text-text-4 focus:border-accent transition-colors"
+              className="w-72 font-mono text-body-lg bg-inset border border-line-soft rounded px-3 h-8 text-text placeholder:text-text-4 focus:border-accent transition-colors"
               onKeyDown={(e) => e.key === "Enter" && submit()}
             />
           </div>
@@ -228,12 +228,12 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
           {/* Columns */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="text-[10px] tracking-wider text-text-3 uppercase">
+              <label className="text-tiny tracking-wider text-text-3 uppercase">
                 Columns
               </label>
               <button
                 onClick={addColumn}
-                className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-[11px] font-semibold hover:bg-accent-medium transition-colors"
+                className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-small font-semibold hover:bg-accent-medium transition-colors"
               >
                 <Plus size={10} weight="bold" />
                 Add
@@ -244,16 +244,16 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
               {/* Header */}
               <div className="grid grid-cols-[28px_1fr_1fr_70px_1fr_28px] gap-2 px-1">
                 <div />
-                <span className="text-[9px] tracking-wider text-text-4 uppercase">
+                <span className="text-tiny tracking-wider text-text-4 uppercase">
                   Name
                 </span>
-                <span className="text-[9px] tracking-wider text-text-4 uppercase">
+                <span className="text-tiny tracking-wider text-text-4 uppercase">
                   Type
                 </span>
-                <span className="text-[9px] tracking-wider text-text-4 uppercase">
+                <span className="text-tiny tracking-wider text-text-4 uppercase">
                   Null
                 </span>
-                <span className="text-[9px] tracking-wider text-text-4 uppercase">
+                <span className="text-tiny tracking-wider text-text-4 uppercase">
                   Default
                 </span>
                 <div />
@@ -281,7 +281,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
                       updateColumn(col.id, { name: e.target.value })
                     }
                     placeholder="column_name"
-                    className="font-mono text-[12px] bg-inset border border-line-soft rounded px-2 h-7 text-text placeholder:text-text-4 focus:border-accent transition-colors"
+                    className="font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-text placeholder:text-text-4 focus:border-accent transition-colors"
                   />
                   <MiniTypeSelect
                     value={col.type}
@@ -292,7 +292,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
                     onClick={() =>
                       updateColumn(col.id, { nullable: !col.nullable })
                     }
-                    className={`text-[10px] h-7 rounded border transition-colors ${
+                    className={`text-tiny h-7 rounded border transition-colors ${
                       col.nullable
                         ? "text-text-3 border-line-soft hover:border-line-strong"
                         : "text-bad font-semibold border-bad/30 bg-bad-soft"
@@ -306,7 +306,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
                       updateColumn(col.id, { defaultVal: e.target.value })
                     }
                     placeholder="none"
-                    className="font-mono text-[12px] bg-inset border border-line-soft rounded px-2 h-7 text-text-2 placeholder:text-text-4 focus:border-accent transition-colors"
+                    className="font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-text-2 placeholder:text-text-4 focus:border-accent transition-colors"
                   />
                   <button
                     onClick={() => removeColumn(col.id)}
@@ -323,21 +323,21 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
 
         {/* Footer */}
         <div className="flex items-center justify-between px-5 h-14 border-t border-line-soft shrink-0">
-          <span className="text-[10px] text-text-4">
+          <span className="text-tiny text-text-4">
             {columns.filter((c) => c.name.trim()).length} column
             {columns.filter((c) => c.name.trim()).length !== 1 ? "s" : ""} defined
           </span>
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
-              className="h-8 px-4 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-[12px]"
+              className="h-8 px-4 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-body"
             >
               Cancel
             </button>
             <button
               onClick={submit}
               disabled={busy}
-              className="h-8 px-5 rounded bg-accent text-bg text-[12px] font-semibold hover:bg-accent-bright transition-colors disabled:opacity-50"
+              className="h-8 px-5 rounded bg-accent text-bg text-body font-semibold hover:bg-accent-bright transition-colors disabled:opacity-50"
             >
               {busy ? (
                 <CircleNotch size={14} className="animate-spin" />
@@ -384,7 +384,7 @@ function MiniTypeSelect({
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between gap-1 font-mono text-[12px] bg-inset border border-line-soft rounded px-2 h-7 text-info hover:border-line-strong transition-colors"
+        className="w-full flex items-center justify-between gap-1 font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-info hover:border-line-strong transition-colors"
       >
         <span className="truncate">{value}</span>
         <CaretDown size={9} weight="bold" className="text-text-4 shrink-0" />
@@ -397,7 +397,7 @@ function MiniTypeSelect({
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="filter..."
-              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-[11px] text-text placeholder:text-text-4 focus:border-accent transition-colors"
+              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-small text-text placeholder:text-text-4 focus:border-accent transition-colors"
             />
           </div>
           <div className="max-h-40 overflow-y-auto py-0.5">
@@ -409,7 +409,7 @@ function MiniTypeSelect({
                   setOpen(false);
                   setFilter("");
                 }}
-                className={`w-full text-left px-3 h-6 font-mono text-[11px] transition-colors ${
+                className={`w-full text-left px-3 h-6 font-mono text-small transition-colors ${
                   t === value
                     ? "text-accent bg-accent-soft"
                     : "text-text-2 hover:bg-hover"
@@ -430,7 +430,7 @@ function MiniTypeSelect({
                 }
               }}
               placeholder="custom type..."
-              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-[11px] text-accent placeholder:text-text-4 focus:border-accent transition-colors"
+              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-small text-accent placeholder:text-text-4 focus:border-accent transition-colors"
             />
           </div>
         </div>

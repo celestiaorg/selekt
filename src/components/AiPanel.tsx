@@ -696,7 +696,7 @@ export function AiPanel() {
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-accent-soft/80 backdrop-blur-[2px] pointer-events-none">
           <div className="flex flex-col items-center gap-2 px-6 py-5 rounded-lg border-2 border-dashed border-accent">
             <Paperclip size={22} weight="bold" className="text-accent" />
-            <p className="text-[12px] font-semibold text-accent tracking-wide">Drop files to attach</p>
+            <p className="text-body font-semibold text-accent tracking-wide">Drop files to attach</p>
           </div>
         </div>
       )}
@@ -710,7 +710,7 @@ export function AiPanel() {
           {messages.length > 0 && (
             <button
               onClick={handleClearChat}
-              className="flex items-center gap-1.5 text-text-4 hover:text-accent transition-colors text-[10px] tracking-wider"
+              className="flex items-center gap-1.5 text-text-4 hover:text-accent transition-colors text-tiny tracking-wider"
               title="New chat"
             >
               <ArrowUUpLeft size={10} />
@@ -733,7 +733,7 @@ export function AiPanel() {
             <button
               key={action.label}
               onClick={() => askAI(action.prompt)}
-              className="w-full flex items-center gap-2.5 px-2.5 h-7 rounded text-left text-[12px] text-text-3 hover:text-text hover:bg-hover transition-colors"
+              className="w-full flex items-center gap-2.5 px-2.5 h-7 rounded text-left text-body text-text-3 hover:text-text hover:bg-hover transition-colors"
             >
               <Sparkle size={10} weight="fill" className="text-accent shrink-0" />
               <span className="truncate">{action.label}</span>
@@ -748,7 +748,7 @@ export function AiPanel() {
           {messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-text-4 gap-3 px-6">
               <AiIcon size={20} weight="fill" className="text-accent/40" />
-              <p className="text-[11px] text-center leading-relaxed">
+              <p className="text-small text-center leading-relaxed">
                 Ask about your database, write queries, debug errors.
               </p>
             </div>
@@ -778,7 +778,7 @@ export function AiPanel() {
                 );
               })}
               {busy && messages[messages.length - 1]?.blocks.length === 0 && !messages[messages.length - 1]?.thinking && (
-                <div className="flex items-center gap-2 text-text-3 text-[12px] pl-4">
+                <div className="flex items-center gap-2 text-text-3 text-body pl-4">
                   <CircleNotch size={12} className="animate-spin text-accent" />
                   <span>thinking</span>
                 </div>
@@ -798,7 +798,7 @@ export function AiPanel() {
         {showJumpBtn && messages.length > 0 && (
           <button
             onClick={scrollToBottom}
-            className="absolute bottom-3 left-4 z-30 flex items-center gap-1.5 h-7 px-3.5 rounded bg-accent text-bg text-[10px] font-bold tracking-wider shadow-[0_4px_16px_rgba(0,0,0,0.4)] hover:bg-accent-bright transition-colors"
+            className="absolute bottom-3 left-4 z-30 flex items-center gap-1.5 h-7 px-3.5 rounded bg-accent text-bg text-tiny font-bold tracking-wider shadow-[0_4px_16px_rgba(0,0,0,0.4)] hover:bg-accent-bright transition-colors"
           >
             <CaretDown size={10} weight="bold" />
             LATEST
@@ -813,7 +813,7 @@ export function AiPanel() {
             {attachments.map((a) => (
               <div
                 key={a.path}
-                className="group/att flex items-center gap-1.5 h-6 pl-2 pr-1 rounded border border-line-soft bg-panel text-[11px] text-text-2 max-w-[200px]"
+                className="group/att flex items-center gap-1.5 h-6 pl-2 pr-1 rounded border border-line-soft bg-panel text-small text-text-2 max-w-[200px]"
                 title={`${a.name} · ${formatBytes(a.bytes)}${a.truncated ? " (truncated)" : ""}`}
               >
                 <FileText size={11} weight="duotone" className="text-accent shrink-0" />
@@ -845,7 +845,7 @@ export function AiPanel() {
             onKeyDown={onKeyDown}
             placeholder="Ask anything, or drop files..."
             rows={1}
-            className="flex-1 min-h-[28px] max-h-[120px] resize-none bg-transparent border-0 outline-none text-[13px] text-text placeholder:text-text-4 caret-accent leading-relaxed"
+            className="flex-1 min-h-[28px] max-h-[120px] resize-none bg-transparent border-0 outline-none text-body-lg text-text placeholder:text-text-4 caret-accent leading-relaxed"
             style={{ fieldSizing: "content" } as React.CSSProperties}
             spellCheck={false}
           />
@@ -861,7 +861,7 @@ export function AiPanel() {
             )}
           </button>
         </div>
-        <div className="flex items-center justify-between px-3 pb-2 text-text-4 text-[10px] tracking-wider">
+        <div className="flex items-center justify-between px-3 pb-2 text-text-4 text-tiny tracking-wider">
           <span>
             {settings.provider === "openai"
               ? "OPENAI"
@@ -945,7 +945,7 @@ function ConversationEntry({
           </div>
         )}
         <div data-user-msg className="sticky top-0 z-10 -mx-4 px-4 py-2.5 bg-panel">
-          <div className="text-[12px] text-accent flex gap-2.5 leading-relaxed selectable">
+          <div className="text-body text-accent flex gap-2.5 leading-relaxed selectable">
             <span className="text-accent/60 shrink-0 mt-px">›</span>
             <span className="break-words">{userText}</span>
           </div>
@@ -954,7 +954,7 @@ function ConversationEntry({
               {message.attachments.map((a, ai) => (
                 <div
                   key={ai}
-                  className="flex items-center gap-1.5 h-5.5 px-2 rounded border border-line-soft bg-inset text-[10px] text-text-3 max-w-[180px]"
+                  className="flex items-center gap-1.5 h-5.5 px-2 rounded border border-line-soft bg-inset text-tiny text-text-3 max-w-[180px]"
                   title={`${a.name}${a.truncated ? " (truncated)" : ""}`}
                 >
                   <FileText size={10} weight="duotone" className="text-accent/70 shrink-0" />
@@ -982,7 +982,7 @@ function ConversationEntry({
         if (block.type === "text") {
           const isLastText = streaming && bi === blocks.length - 1;
           return (
-            <div key={bi} className="font-sans text-[12px] text-text-2 leading-[1.65] break-words">
+            <div key={bi} className="font-sans text-body text-text-2 leading-[1.65] break-words">
               {isLastText ? <StreamingText text={block.text} /> : <Fmt content={block.text} />}
             </div>
           );
@@ -1002,7 +1002,7 @@ function ConversationEntry({
         return null;
       })}
       {thinking && (
-        <div className="flex items-center gap-2 text-[11px] text-text-4 py-1">
+        <div className="flex items-center gap-2 text-small text-text-4 py-1">
           <CircleNotch size={11} className="animate-spin text-accent/60" />
           <span>Analyzing results&#x2026;</span>
         </div>
@@ -1029,7 +1029,7 @@ function ConversationEntry({
                   });
                 }
               }}
-              className="flex items-center gap-1 px-2 h-5.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-[10px] tracking-wider uppercase"
+              className="flex items-center gap-1 px-2 h-5.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-tiny tracking-wider uppercase"
               title="Open in tab"
             >
               <ArrowsOut size={10} /> Expand
@@ -1043,7 +1043,7 @@ function ConversationEntry({
       {onContinue && (
         <button
           onClick={onContinue}
-          className="flex items-center gap-2 h-8 px-4 rounded border border-accent/30 bg-accent-soft text-accent text-[11px] font-semibold tracking-wider hover:bg-accent-medium transition-colors"
+          className="flex items-center gap-2 h-8 px-4 rounded border border-accent/30 bg-accent-soft text-accent text-small font-semibold tracking-wider hover:bg-accent-medium transition-colors"
         >
           <Play size={10} weight="fill" /> Continue
         </button>
@@ -1134,7 +1134,7 @@ function ToolCallBlock({
     <div className="rounded border border-line-soft bg-inset/50 overflow-hidden">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center gap-2 px-2.5 h-7 text-left text-[11px] text-text-3 hover:text-text hover:bg-hover/50 transition-colors"
+        className="w-full flex items-center gap-2 px-2.5 h-7 text-left text-small text-text-3 hover:text-text hover:bg-hover/50 transition-colors"
       >
         <Database size={10} className="text-info shrink-0" />
         <span className="truncate flex-1">
@@ -1147,7 +1147,7 @@ function ToolCallBlock({
         <div className="border-t border-line-soft">
           {querySql ? (
             <div className="relative group/sql">
-              <pre className="selectable px-2.5 py-2 font-mono text-[10px] text-text leading-relaxed whitespace-pre-wrap overflow-x-auto">
+              <pre className="selectable px-2.5 py-2 font-mono text-tiny text-text leading-relaxed whitespace-pre-wrap overflow-x-auto">
                 {highlightSql(querySql)}
               </pre>
               <button
@@ -1159,13 +1159,13 @@ function ToolCallBlock({
               </button>
             </div>
           ) : (
-            <pre className="selectable px-2.5 py-2 font-mono text-[10px] text-text-3 leading-relaxed whitespace-pre-wrap">
+            <pre className="selectable px-2.5 py-2 font-mono text-tiny text-text-3 leading-relaxed whitespace-pre-wrap">
               {input}
             </pre>
           )}
           {result && (
             <div className="relative group/res">
-              <pre className="selectable px-2.5 py-2 font-mono text-[10px] text-ok/80 leading-relaxed whitespace-pre-wrap border-t border-line-soft">
+              <pre className="selectable px-2.5 py-2 font-mono text-tiny text-ok/80 leading-relaxed whitespace-pre-wrap border-t border-line-soft">
                 {result.summary}
               </pre>
               <button
@@ -1264,7 +1264,7 @@ function Fmt({ content }: { content: string }) {
         components={{
           pre({ children }) {
             return (
-              <pre className="my-2 p-2.5 rounded border border-line bg-inset font-mono text-[11px] overflow-x-auto leading-relaxed text-text">
+              <pre className="my-2 p-2.5 rounded border border-line bg-inset font-mono text-small overflow-x-auto leading-relaxed text-text">
                 {children}
               </pre>
             );
@@ -1273,7 +1273,7 @@ function Fmt({ content }: { content: string }) {
             const isBlock = className?.startsWith("language-");
             if (isBlock) return <code>{children}</code>;
             return (
-              <code className="px-[4px] py-[1px] mx-[1px] rounded bg-accent-soft text-accent font-mono text-[11px]">
+              <code className="px-[4px] py-[1px] mx-[1px] rounded bg-accent-soft text-accent font-mono text-small">
                 {children}
               </code>
             );
@@ -1337,13 +1337,13 @@ function ChatMinimap({
               <button
                 key={m.id}
                 onClick={() => { jumpTo(i); setHovered(false); }}
-                className={`w-full text-left px-2.5 py-1.5 text-[11px] leading-snug transition-colors flex items-start gap-2 ${
+                className={`w-full text-left px-2.5 py-1.5 text-small leading-snug transition-colors flex items-start gap-2 ${
                   i === activeIdx
                     ? "text-accent bg-accent-soft"
                     : "text-text-2 hover:text-text hover:bg-hover"
                 }`}
               >
-                <span className="shrink-0 text-[10px] text-text-4 tabular w-4 text-right mt-px">{i + 1}</span>
+                <span className="shrink-0 text-tiny text-text-4 tabular w-4 text-right mt-px">{i + 1}</span>
                 <span className="line-clamp-2 break-words">{getBlockText(m)}</span>
               </button>
             ))}

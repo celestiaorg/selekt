@@ -29,6 +29,7 @@ fn create_new_window(app: &tauri::AppHandle) {
         .min_inner_size(900.0, 600.0)
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
+        .zoom_hotkeys_enabled(true)
         .build();
 }
 

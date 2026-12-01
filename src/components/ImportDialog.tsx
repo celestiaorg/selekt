@@ -83,7 +83,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
         <div className="flex items-center justify-between px-5 py-4 border-b border-line-soft">
           <div>
             <h2 className="text-[14px] font-semibold text-text">Import Data</h2>
-            <p className="text-[11px] text-text-3 mt-0.5">
+            <p className="text-small text-text-3 mt-0.5">
               into <span className="text-accent font-medium">{schema}.{table}</span>
             </p>
           </div>
@@ -105,11 +105,11 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
                 value={filePath}
                 onChange={(e) => setFilePath(e.target.value)}
                 placeholder="Select a file..."
-                className="flex-1 h-9 px-3 rounded bg-inset border border-line-soft font-mono text-[12px] text-text placeholder:text-text-4 focus:border-accent transition-colors"
+                className="flex-1 h-9 px-3 rounded bg-inset border border-line-soft font-mono text-body text-text placeholder:text-text-4 focus:border-accent transition-colors"
               />
               <button
                 onClick={handleBrowse}
-                className="shrink-0 flex items-center gap-1.5 h-9 px-3 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-[10px] tracking-wider uppercase font-semibold transition-all"
+                className="shrink-0 flex items-center gap-1.5 h-9 px-3 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-tiny tracking-wider uppercase font-semibold transition-all"
               >
                 Browse
               </button>
@@ -122,7 +122,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 onClick={() => setFormat("csv")}
-                className={`flex items-center justify-center gap-2 h-9 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                className={`flex items-center justify-center gap-2 h-9 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                   format === "csv"
                     ? "bg-accent-soft text-accent border-accent/30"
                     : "bg-inset text-text-3 border-line-soft hover:border-line-strong hover:text-text"
@@ -133,7 +133,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
               </button>
               <button
                 onClick={() => setFormat("json")}
-                className={`flex items-center justify-center gap-2 h-9 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                className={`flex items-center justify-center gap-2 h-9 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                   format === "json"
                     ? "bg-accent-soft text-accent border-accent/30"
                     : "bg-inset text-text-3 border-line-soft hover:border-line-strong hover:text-text"
@@ -153,7 +153,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
                 <select
                   value={delimiter}
                   onChange={(e) => setDelimiter(e.target.value)}
-                  className="w-full h-9 px-3 rounded bg-inset border border-line-soft text-[12px] text-text focus:border-accent transition-colors"
+                  className="w-full h-9 px-3 rounded bg-inset border border-line-soft text-body text-text focus:border-accent transition-colors"
                 >
                   <option value=",">Comma (,)</option>
                   <option value="	">Tab (\t)</option>
@@ -165,7 +165,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
                 <label className="label-eyebrow text-text-3 mb-1.5 block">Header Row</label>
                 <button
                   onClick={() => setHasHeader(!hasHeader)}
-                  className={`w-full h-9 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                  className={`w-full h-9 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                     hasHeader
                       ? "bg-accent-soft text-accent border-accent/30"
                       : "bg-inset text-text-3 border-line-soft hover:border-line-strong"
@@ -183,7 +183,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 onClick={() => setOnConflict("error")}
-                className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                className={`h-8 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                   onConflict === "error"
                     ? "bg-accent-soft text-accent border-accent/30"
                     : "bg-inset text-text-3 border-line-soft hover:border-line-strong"
@@ -193,7 +193,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
               </button>
               <button
                 onClick={() => setOnConflict("skip")}
-                className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                className={`h-8 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                   onConflict === "skip"
                     ? "bg-accent-soft text-accent border-accent/30"
                     : "bg-inset text-text-3 border-line-soft hover:border-line-strong"
@@ -216,7 +216,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
               ) : (
                 <CheckCircle size={14} weight="fill" className="text-ok shrink-0 mt-0.5" />
               )}
-              <div className="min-w-0 text-[11px]">
+              <div className="min-w-0 text-small">
                 <div className="font-semibold text-text mb-1">
                   {result.rows_imported} rows imported
                   {result.rows_skipped > 0 && `, ${result.rows_skipped} skipped`}
@@ -240,7 +240,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-line-soft">
           <button
             onClick={onClose}
-            className="h-8 px-4 rounded border border-line-soft bg-panel hover:bg-hover text-text-2 text-[10px] tracking-wider uppercase font-semibold transition-all"
+            className="h-8 px-4 rounded border border-line-soft bg-panel hover:bg-hover text-text-2 text-tiny tracking-wider uppercase font-semibold transition-all"
           >
             {result ? "Close" : "Cancel"}
           </button>
@@ -248,7 +248,7 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
             <button
               onClick={handleImport}
               disabled={importing || !filePath}
-              className="flex items-center gap-2 h-8 px-4 rounded bg-accent text-bg text-[10px] font-bold tracking-wider uppercase transition-all disabled:opacity-25 disabled:cursor-not-allowed hover:bg-accent-bright"
+              className="flex items-center gap-2 h-8 px-4 rounded bg-accent text-bg text-tiny font-bold tracking-wider uppercase transition-all disabled:opacity-25 disabled:cursor-not-allowed hover:bg-accent-bright"
             >
               {importing ? (
                 <CircleNotch size={12} className="animate-spin" />

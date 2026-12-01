@@ -272,7 +272,7 @@ export function ConnectionForm({
           <button
             onClick={onCancel}
             type="button"
-            className="no-drag group flex items-center gap-2 text-text-3 hover:text-accent mb-6 transition-colors text-[11px] tracking-wider uppercase"
+            className="no-drag group flex items-center gap-2 text-text-3 hover:text-accent mb-6 transition-colors text-small tracking-wider uppercase"
           >
             <ArrowLeft
               size={11}
@@ -297,7 +297,7 @@ export function ConnectionForm({
                 </>
               )}
             </h2>
-            <p className="text-[12px] text-text-3 mt-1.5">
+            <p className="text-body text-text-3 mt-1.5">
               Credentials stored locally only.
             </p>
           </div>
@@ -314,7 +314,7 @@ export function ConnectionForm({
                     key={opt.value}
                     type="button"
                     onClick={() => setDbType(opt.value)}
-                    className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                    className={`h-8 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                       dbType === opt.value
                         ? "bg-accent-soft text-accent border-accent/30"
                         : "bg-inset text-text-3 border-line-soft hover:border-line-strong hover:text-text"
@@ -377,7 +377,7 @@ export function ConnectionForm({
                     <button
                       type="button"
                       onClick={handleBrowse}
-                      className="shrink-0 flex items-center gap-1.5 h-9 px-3 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-[10px] tracking-wider uppercase font-semibold transition-all"
+                      className="shrink-0 flex items-center gap-1.5 h-9 px-3 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-tiny tracking-wider uppercase font-semibold transition-all"
                     >
                       <FolderOpen size={13} weight="bold" />
                       Browse
@@ -470,7 +470,7 @@ export function ConnectionForm({
                         key={opt.value}
                         type="button"
                         onClick={() => setSslMode(opt.value)}
-                        className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                        className={`h-8 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                           sslMode === opt.value
                             ? "bg-accent-soft text-accent border-accent/30"
                             : "bg-inset text-text-3 border-line-soft hover:border-line-strong hover:text-text"
@@ -492,10 +492,10 @@ export function ConnectionForm({
                     }`}
                   >
                     <ShieldCheck size={14} weight="duotone" className={sshEnabled ? "text-accent" : "text-text-3"} />
-                    <span className={`text-[11px] tracking-wider uppercase font-semibold ${sshEnabled ? "text-accent" : "text-text-3"}`}>
+                    <span className={`text-small tracking-wider uppercase font-semibold ${sshEnabled ? "text-accent" : "text-text-3"}`}>
                       SSH Tunnel
                     </span>
-                    <span className={`ml-auto text-[9px] tracking-wider uppercase font-semibold px-2 py-0.5 rounded ${
+                    <span className={`ml-auto text-tiny tracking-wider uppercase font-semibold px-2 py-0.5 rounded ${
                       sshEnabled ? "bg-accent/20 text-accent" : "bg-panel-2 text-text-4"
                     }`}>
                       {sshEnabled ? "ON" : "OFF"}
@@ -539,7 +539,7 @@ export function ConnectionForm({
                           <button
                             type="button"
                             onClick={() => setSshAuthMethod("key")}
-                            className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                            className={`h-8 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                               sshAuthMethod === "key"
                                 ? "bg-accent-soft text-accent border-accent/30"
                                 : "bg-inset text-text-3 border-line-soft hover:border-line-strong"
@@ -550,7 +550,7 @@ export function ConnectionForm({
                           <button
                             type="button"
                             onClick={() => setSshAuthMethod("password")}
-                            className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                            className={`h-8 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                               sshAuthMethod === "password"
                                 ? "bg-accent-soft text-accent border-accent/30"
                                 : "bg-inset text-text-3 border-line-soft hover:border-line-strong"
@@ -591,10 +591,10 @@ export function ConnectionForm({
                   className="text-ok shrink-0 mt-0.5"
                 />
                 <div className="min-w-0">
-                  <div className="text-[10px] tracking-wider uppercase font-semibold text-ok mb-1">
+                  <div className="text-tiny tracking-wider uppercase font-semibold text-ok mb-1">
                     Connection successful
                   </div>
-                  <div className="font-mono text-[11px] text-ok/80 break-all leading-relaxed">
+                  <div className="font-mono text-small text-ok/80 break-all leading-relaxed">
                     {testResult}
                   </div>
                 </div>
@@ -608,10 +608,10 @@ export function ConnectionForm({
                   className="text-bad shrink-0 mt-0.5"
                 />
                 <div className="min-w-0">
-                  <div className="text-[10px] tracking-wider uppercase font-semibold text-bad mb-1">
+                  <div className="text-tiny tracking-wider uppercase font-semibold text-bad mb-1">
                     Connection failed
                   </div>
-                  <div className="font-mono text-[11px] text-bad/80 break-all leading-relaxed">
+                  <div className="font-mono text-small text-bad/80 break-all leading-relaxed">
                     {testError}
                   </div>
                 </div>
@@ -624,7 +624,7 @@ export function ConnectionForm({
                 onClick={handleSaveAndConnect}
                 disabled={connecting || !isValid}
                 type="button"
-                className="w-full flex items-center justify-center gap-2 h-10 rounded bg-accent text-bg text-[11px] font-bold tracking-wider uppercase transition-all disabled:opacity-25 disabled:cursor-not-allowed active:scale-[0.99] hover:bg-accent-bright"
+                className="w-full flex items-center justify-center gap-2 h-10 rounded bg-accent text-bg text-small font-bold tracking-wider uppercase transition-all disabled:opacity-25 disabled:cursor-not-allowed active:scale-[0.99] hover:bg-accent-bright"
               >
                 {connecting ? (
                   <CircleNotch size={13} className="animate-spin" />
@@ -639,7 +639,7 @@ export function ConnectionForm({
                   onClick={handleTest}
                   disabled={testing || !isValid}
                   type="button"
-                  className="flex items-center justify-center gap-2 h-9 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-[10px] tracking-wider uppercase font-semibold transition-all disabled:opacity-25 disabled:cursor-not-allowed"
+                  className="flex items-center justify-center gap-2 h-9 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-tiny tracking-wider uppercase font-semibold transition-all disabled:opacity-25 disabled:cursor-not-allowed"
                 >
                   {testing ? (
                     <CircleNotch size={11} className="animate-spin" />
@@ -652,7 +652,7 @@ export function ConnectionForm({
                   onClick={handleSave}
                   disabled={saving || !isValid}
                   type="button"
-                  className="flex items-center justify-center gap-2 h-9 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-[10px] tracking-wider uppercase font-semibold transition-all disabled:opacity-25 disabled:cursor-not-allowed"
+                  className="flex items-center justify-center gap-2 h-9 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-tiny tracking-wider uppercase font-semibold transition-all disabled:opacity-25 disabled:cursor-not-allowed"
                 >
                   {saving ? (
                     <CircleNotch size={11} className="animate-spin" />
@@ -663,7 +663,7 @@ export function ConnectionForm({
                 </button>
               </div>
 
-              <div className="text-center text-[10px] text-text-4 mt-1 tracking-wider">
+              <div className="text-center text-tiny text-text-4 mt-1 tracking-wider">
                 ↵ TEST · ⌘↵ SAVE & CONNECT
               </div>
             </div>
@@ -679,7 +679,7 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 }
 
 function inputCls(error: string | null) {
-  return `w-full h-9 px-3 rounded bg-inset border font-mono text-[12px] text-text placeholder:text-text-4 transition-colors focus:bg-bg ${
+  return `w-full h-9 px-3 rounded bg-inset border font-mono text-body text-text placeholder:text-text-4 transition-colors focus:bg-bg ${
     error
       ? "border-bad/50 focus:border-bad"
       : "border-line-soft focus:border-accent"
@@ -705,7 +705,7 @@ function FormField({
           {required && <span className="text-accent ml-1">*</span>}
         </FieldLabel>
         {error && (
-          <span className="text-[10px] text-bad">{error}</span>
+          <span className="text-tiny text-bad">{error}</span>
         )}
       </div>
       {children}

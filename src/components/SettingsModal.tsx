@@ -90,7 +90,7 @@ export function SettingsModal() {
             {/* Divider */}
             <div className="flex items-center gap-3 my-4">
               <div className="flex-1 border-t border-line-strong/50" />
-              <span className="text-[10px] tracking-wider uppercase text-text-3 font-medium">or use an API key</span>
+              <span className="text-tiny tracking-wider uppercase text-text-3 font-medium">or use an API key</span>
               <div className="flex-1 border-t border-line-strong/50" />
             </div>
 
@@ -108,7 +108,7 @@ export function SettingsModal() {
                   key={o.value}
                   type="button"
                   onClick={() => setS({ ...s, provider: o.value })}
-                  className={`h-8 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+                  className={`h-8 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                     s.provider === o.value
                       ? "bg-accent-soft text-accent border-accent/30"
                       : "bg-inset text-text-3 border-line-soft hover:border-line-strong hover:text-text"
@@ -204,8 +204,8 @@ export function SettingsModal() {
             <div className="label-eyebrow text-text-3 mb-3">Editor</div>
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <div className="text-[12px] text-text font-medium">Auto-run generated queries</div>
-                <p className="text-[11px] text-text-3 mt-0.5">Execute read-only queries from the Generate bar automatically</p>
+                <div className="text-body text-text font-medium">Auto-run generated queries</div>
+                <p className="text-small text-text-3 mt-0.5">Execute read-only queries from the Generate bar automatically</p>
               </div>
               <button
                 type="button"
@@ -225,7 +225,7 @@ export function SettingsModal() {
 
           <section className="pt-2 border-t border-line-strong/50">
             <div className="label-eyebrow text-text-3 mb-2">About</div>
-            <p className="text-[12px] text-text-2 leading-relaxed">
+            <p className="text-body text-text-2 leading-relaxed">
               Selekt is a local-first database client for PostgreSQL and SQLite. Your credentials,
               queries, and AI settings never leave this machine. AI requests
               are sent directly from your device to your chosen provider.
@@ -237,13 +237,13 @@ export function SettingsModal() {
         <div className="shrink-0 flex items-center justify-end gap-2 px-5 h-14 border-t border-line-strong/50 bg-inset">
           <button
             onClick={() => setSettingsOpen(false)}
-            className="h-8 px-3 rounded text-[10px] tracking-wider uppercase font-semibold text-text-3 hover:text-text hover:bg-hover transition-colors"
+            className="h-8 px-3 rounded text-tiny tracking-wider uppercase font-semibold text-text-3 hover:text-text hover:bg-hover transition-colors"
           >
             Cancel
           </button>
           <button
             onClick={save}
-            className="h-8 px-4 rounded bg-accent text-bg text-[10px] tracking-wider uppercase font-bold transition-colors hover:bg-accent-bright"
+            className="h-8 px-4 rounded bg-accent text-bg text-tiny tracking-wider uppercase font-bold transition-colors hover:bg-accent-bright"
           >
             Save Settings
           </button>
@@ -294,42 +294,42 @@ function ClaudeCodeOption({
       <div className={`flex items-center justify-between gap-3 ${!available && status !== "checking" ? "opacity-70" : ""}`}>
         <div className="min-w-0">
           <div className="flex items-center gap-2.5">
-            <span className="text-[13px] font-semibold text-text">Claude Code</span>
+            <span className="text-body-lg font-semibold text-text">Claude Code</span>
             {available && (
-              <span className="text-[10px] tracking-wider uppercase font-semibold text-green-400">Ready</span>
+              <span className="text-tiny tracking-wider uppercase font-semibold text-green-400">Ready</span>
             )}
           </div>
 
           {status === "checking" && (
-            <p className="text-[12px] text-text-2 mt-1">Checking installation...</p>
+            <p className="text-body text-text-2 mt-1">Checking installation...</p>
           )}
           {status === "ready" && (
-            <p className="text-[12px] text-text-2 mt-1">
+            <p className="text-body text-text-2 mt-1">
               {email ? `Signed in as ${email}` : "Uses your Claude subscription"} — no API key needed
             </p>
           )}
           {status === "not-installed" && (
             <div className="mt-1.5">
-              <p className="text-[12px] text-text-2">Not installed</p>
+              <p className="text-body text-text-2">Not installed</p>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   shellOpen("https://code.claude.com/docs/en/quickstart");
                 }}
-                className="inline-flex items-center gap-1.5 text-[12px] text-accent hover:text-accent-bright transition-colors mt-1 opacity-100"
+                className="inline-flex items-center gap-1.5 text-body text-accent hover:text-accent-bright transition-colors mt-1 opacity-100"
               >
                 Install Claude Code <ArrowSquareOut size={12} />
               </button>
             </div>
           )}
           {status === "not-authed" && (
-            <p className="text-[12px] text-text-2 mt-1">
-              Run <code className="px-1.5 py-0.5 bg-bg rounded font-mono text-[11px]">claude auth login</code> in your terminal
+            <p className="text-body text-text-2 mt-1">
+              Run <code className="px-1.5 py-0.5 bg-bg rounded font-mono text-small">claude auth login</code> in your terminal
             </p>
           )}
           {status === "error" && (
-            <p className="text-[12px] text-text-2 mt-1">Could not detect Claude Code</p>
+            <p className="text-body text-text-2 mt-1">Could not detect Claude Code</p>
           )}
         </div>
 
@@ -384,10 +384,10 @@ function ModelSelect({
 }
 
 const inp =
-  "w-full h-9 px-3 rounded bg-inset border border-line-soft font-mono text-[12px] text-text placeholder:text-text-4 focus:border-accent focus:bg-bg transition-colors";
+  "w-full h-9 px-3 rounded bg-inset border border-line-soft font-mono text-body text-text placeholder:text-text-4 focus:border-accent focus:bg-bg transition-colors";
 
 const sel =
-  "w-full h-9 px-3 rounded bg-inset border border-line-soft text-[12px] text-text focus:border-accent focus:bg-bg transition-colors appearance-none cursor-pointer";
+  "w-full h-9 px-3 rounded bg-inset border border-line-soft text-body text-text focus:border-accent focus:bg-bg transition-colors appearance-none cursor-pointer";
 
 function ThemePicker({
   value,
@@ -416,7 +416,7 @@ function ThemePicker({
               style={{ backgroundColor: theme.colors.accent }}
             />
             <span
-              className={`text-[9px] tracking-wider uppercase font-semibold transition-colors ${
+              className={`text-tiny tracking-wider uppercase font-semibold transition-colors ${
                 active ? "text-accent" : "text-text-3 group-hover:text-text-2"
               }`}
             >
@@ -443,7 +443,7 @@ function Field({
       <div className="label-eyebrow text-text-3 mb-1.5">{label}</div>
       {children}
       {hint && (
-        <p className="mt-1 text-[10px] text-text-4 italic">{hint}</p>
+        <p className="mt-1 text-tiny text-text-4 italic">{hint}</p>
       )}
     </div>
   );

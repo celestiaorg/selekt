@@ -99,7 +99,7 @@ function NlLoadingStatus() {
   return (
     <span className="flex items-center gap-2 shrink-0">
       <CircleNotch size={12} className="animate-spin text-accent" />
-      <span className="text-[11px] text-accent/70 font-mono tracking-wide animate-fade-in" key={text}>
+      <span className="text-small text-accent/70 font-mono tracking-wide animate-fade-in" key={text}>
         {text}
       </span>
     </span>
@@ -477,7 +477,7 @@ export function SQLEditor() {
         <button
           onClick={run}
           disabled={busy || !text.trim()}
-          className="flex items-center gap-2 h-7 px-4 rounded bg-accent text-bg text-[11px] font-bold tracking-wider transition-all disabled:opacity-25 active:scale-[0.97] hover:bg-accent-bright"
+          className="flex items-center gap-2 h-7 px-4 rounded bg-accent text-bg text-small font-bold tracking-wider transition-all disabled:opacity-25 active:scale-[0.97] hover:bg-accent-bright"
         >
           {busy ? (
             <CircleNotch size={12} className="animate-spin" />
@@ -489,7 +489,7 @@ export function SQLEditor() {
         <button
           onClick={() => runExplain(true)}
           disabled={explaining || busy || !text.trim()}
-          className="flex items-center gap-2 h-7 px-3 rounded border border-line-soft text-text-3 hover:text-accent hover:border-accent/30 hover:bg-accent-soft text-[10px] font-bold tracking-wider transition-all disabled:opacity-25"
+          className="flex items-center gap-2 h-7 px-3 rounded border border-line-soft text-text-3 hover:text-accent hover:border-accent/30 hover:bg-accent-soft text-tiny font-bold tracking-wider transition-all disabled:opacity-25"
           title="Explain Analyze"
         >
           {explaining ? (
@@ -499,7 +499,7 @@ export function SQLEditor() {
           )}
           EXPLAIN
         </button>
-        <kbd className="text-[11px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">
+        <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">
           ⌘↵
         </kbd>
 
@@ -507,7 +507,7 @@ export function SQLEditor() {
 
         <button
           onClick={() => useStore.getState().toggleHistory()}
-          className="group flex items-center gap-2 h-7 px-3 rounded text-text-3 hover:text-text hover:bg-hover transition-all text-[11px]"
+          className="group flex items-center gap-2 h-7 px-3 rounded text-text-3 hover:text-text hover:bg-hover transition-all text-small"
           title="Query History (⌘Y)"
         >
           <ClockCounterClockwise size={12} /> History
@@ -515,7 +515,7 @@ export function SQLEditor() {
 
         <button
           onClick={openNlBar}
-          className={`group flex items-center gap-2 h-7 px-3 rounded transition-all text-[11px] ${
+          className={`group flex items-center gap-2 h-7 px-3 rounded transition-all text-small ${
             nlOpen
               ? "text-accent bg-accent-soft"
               : "text-text-3 hover:text-accent hover:bg-accent-soft"
@@ -523,18 +523,18 @@ export function SQLEditor() {
           title="Generate SQL from natural language (⌘I)"
         >
           <Translate size={12} weight="fill" /> Generate
-          <kbd className="text-[11px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px group-hover:text-accent group-hover:border-accent/30 transition-colors">
+          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px group-hover:text-accent group-hover:border-accent/30 transition-colors">
             ⌘I
           </kbd>
         </button>
 
         <button
           onClick={() => setAiPanelOpen(true)}
-          className="group flex items-center gap-2 h-7 px-3 rounded text-text-3 hover:text-accent hover:bg-accent-soft transition-all text-[11px]"
+          className="group flex items-center gap-2 h-7 px-3 rounded text-text-3 hover:text-accent hover:bg-accent-soft transition-all text-small"
           title="Open AI panel"
         >
           <AiIcon size={12} weight="fill" /> Ask AI
-          <kbd className="text-[11px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px group-hover:text-accent group-hover:border-accent/30 transition-colors">
+          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px group-hover:text-accent group-hover:border-accent/30 transition-colors">
             ⌘L
           </kbd>
         </button>
@@ -562,7 +562,7 @@ export function SQLEditor() {
                   }}
                   placeholder={text.trim() ? "Describe how to change this query..." : "Describe the query you want..."}
                   disabled={nlLoading}
-                  className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[13px] text-text placeholder:text-text-4 caret-accent font-mono disabled:opacity-40"
+                  className="flex-1 min-w-0 bg-transparent border-0 outline-none text-body-lg text-text placeholder:text-text-4 caret-accent font-mono disabled:opacity-40"
                   autoComplete="off"
                   spellCheck
                 />
@@ -571,7 +571,7 @@ export function SQLEditor() {
                 ) : nlInput.trim() ? (
                   <button
                     onClick={submitNl}
-                    className="shrink-0 flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent text-bg text-[10px] font-bold tracking-wider hover:bg-accent-bright transition-colors"
+                    className="shrink-0 flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent text-bg text-tiny font-bold tracking-wider hover:bg-accent-bright transition-colors"
                   >
                     <ArrowRight size={10} weight="bold" /> GENERATE
                   </button>
@@ -586,7 +586,7 @@ export function SQLEditor() {
               </div>
               {nlExplanation && (
                 <div className="px-5 pb-2.5 -mt-1">
-                  <p className="text-[11px] text-accent/70 leading-relaxed">
+                  <p className="text-small text-accent/70 leading-relaxed">
                     {nlExplanation}
                   </p>
                 </div>
@@ -617,11 +617,11 @@ export function SQLEditor() {
             {(result || error) && (
               <div className="shrink-0 flex items-center gap-4 px-5 h-9 border-b border-line-soft bg-panel">
                 {error ? (
-                  <span className="flex items-center gap-2 text-bad text-[11px] tracking-wider font-semibold uppercase">
+                  <span className="flex items-center gap-2 text-bad text-small tracking-wider font-semibold uppercase">
                     <XCircle size={12} weight="fill" /> Error
                   </span>
                 ) : result?.is_mutation ? (
-                  <span className="flex items-center gap-2 text-ok text-[11px] tracking-wider font-semibold uppercase">
+                  <span className="flex items-center gap-2 text-ok text-small tracking-wider font-semibold uppercase">
                     <CheckCircle size={12} weight="fill" />
                     {result.affected_rows ?? 0} rows affected
                   </span>
@@ -636,7 +636,7 @@ export function SQLEditor() {
                 )}
                 {result && (
                   <div className="ml-auto flex items-center gap-1">
-                    <span className="font-mono text-[10px] text-text-4 tabular tracking-wider mr-2">
+                    <span className="font-mono text-tiny text-text-4 tabular tracking-wider mr-2">
                       {result.execution_time_ms}MS
                     </span>
                     {!result.is_mutation && result.columns.length > 0 && result.row_count > 0 && (
@@ -644,7 +644,7 @@ export function SQLEditor() {
                         <div className="relative">
                           <button
                             onClick={() => setCopyMenuOpen((v) => !v)}
-                            className={`group flex items-center gap-2 h-7 px-3 rounded transition-all text-[11px] ${
+                            className={`group flex items-center gap-2 h-7 px-3 rounded transition-all text-small ${
                               copyMenuOpen
                                 ? "text-text bg-hover"
                                 : "text-text-3 hover:text-text hover:bg-hover"
@@ -666,7 +666,7 @@ export function SQLEditor() {
                                   <button
                                     key={fmt}
                                     onClick={() => copyResults(fmt)}
-                                    className="w-full text-left px-3 py-1.5 text-[11px] text-text-2 hover:text-text hover:bg-hover transition-colors"
+                                    className="w-full text-left px-3 py-1.5 text-small text-text-2 hover:text-text hover:bg-hover transition-colors"
                                   >
                                     {lbl}
                                   </button>
@@ -677,7 +677,7 @@ export function SQLEditor() {
                         </div>
                         <button
                           onClick={() => setShowExport(true)}
-                          className="group flex items-center gap-2 h-7 px-3 rounded text-text-3 hover:text-text hover:bg-hover transition-all text-[11px]"
+                          className="group flex items-center gap-2 h-7 px-3 rounded text-text-3 hover:text-text hover:bg-hover transition-all text-small"
                           title="Export results to file"
                         >
                           <DownloadSimple size={12} /> Export
@@ -693,7 +693,7 @@ export function SQLEditor() {
               {error ? (
                 <div className="h-full overflow-auto p-5 space-y-3">
                   <div className="border-l-2 border-bad pl-4 py-1">
-                    <pre className="selectable font-mono text-[12px] text-bad whitespace-pre-wrap leading-relaxed">
+                    <pre className="selectable font-mono text-body text-bad whitespace-pre-wrap leading-relaxed">
                       {error}
                     </pre>
                   </div>
@@ -701,7 +701,7 @@ export function SQLEditor() {
                     <div className="flex items-start gap-3 px-4 py-3 rounded border border-accent/20 bg-accent-faint animate-fade-in">
                       <Sparkle size={14} weight="fill" className="text-accent shrink-0 mt-0.5" />
                       <div className="flex-1 min-w-0">
-                        <p className="text-[12px] text-text-2 leading-relaxed">
+                        <p className="text-body text-text-2 leading-relaxed">
                           {suggestedFix.explanation}
                         </p>
                       </div>
@@ -710,7 +710,7 @@ export function SQLEditor() {
                           onClick={() => {
                             setAiPanelOpen(true);
                           }}
-                          className="text-[10px] tracking-wider uppercase text-text-3 hover:text-accent transition-colors px-2 h-6 rounded hover:bg-accent-soft"
+                          className="text-tiny tracking-wider uppercase text-text-3 hover:text-accent transition-colors px-2 h-6 rounded hover:bg-accent-soft"
                         >
                           Ask AI
                         </button>
@@ -720,7 +720,7 @@ export function SQLEditor() {
                             setSuggestedFix(null);
                             setError(null);
                           }}
-                          className="text-[10px] tracking-wider uppercase font-semibold text-bg bg-accent hover:bg-accent-bright transition-colors px-3 h-6 rounded"
+                          className="text-tiny tracking-wider uppercase font-semibold text-bg bg-accent hover:bg-accent-bright transition-colors px-3 h-6 rounded"
                         >
                           Apply fix
                         </button>
@@ -745,10 +745,10 @@ export function SQLEditor() {
                                   } border-line-soft whitespace-nowrap min-w-[160px]`}
                                 >
                                   <div className="flex items-baseline gap-3 pr-4">
-                                    <span className="font-mono font-semibold text-[12px] text-text">
+                                    <span className="font-mono font-semibold text-body text-text">
                                       {c.name}
                                     </span>
-                                    <span className="font-mono text-[10px] text-text-3 lowercase tracking-wider">
+                                    <span className="font-mono text-tiny text-text-3 lowercase tracking-wider">
                                       {c.type_name}
                                     </span>
                                   </div>
@@ -785,7 +785,7 @@ export function SQLEditor() {
                                     title={cell ?? "NULL"}
                                   >
                                     <span
-                                      className={`block max-w-[340px] truncate font-mono text-[12px] pr-8 ${
+                                      className={`block max-w-[340px] truncate font-mono text-body pr-8 ${
                                         cell === null ? "text-text-4 italic" : "text-text"
                                       }`}
                                     >
@@ -860,18 +860,18 @@ export function SQLEditor() {
                   onClose={() => setPlanResult(null)}
                 />
               ) : result?.is_mutation ? (
-                <div className="flex items-center justify-center h-full text-ok gap-2 text-[12px]">
+                <div className="flex items-center justify-center h-full text-ok gap-2 text-body">
                   <CheckCircle size={16} weight="fill" /> Query executed
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center h-full text-text-3 gap-3 text-[11px] tracking-wider uppercase">
+                <div className="flex flex-col items-center justify-center h-full text-text-3 gap-3 text-small tracking-wider uppercase">
                   {busy ? (
                     <>
                       <CircleNotch size={16} className="animate-spin text-accent" />
                       <span>Running</span>
                     </>
                   ) : (
-                    <span>Press <kbd className="text-[12px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">⌘↵</kbd> to run</span>
+                    <span>Press <kbd className="text-body text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">⌘↵</kbd> to run</span>
                   )}
                 </div>
               )}

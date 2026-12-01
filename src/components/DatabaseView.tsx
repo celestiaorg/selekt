@@ -61,24 +61,24 @@ export function DatabaseView() {
       const addTab = useStore.getState().addTab;
       return (
         <div className="h-full flex flex-col items-center justify-center gap-4 text-text-3">
-          <span className="text-[10px] tracking-widest uppercase text-accent/70">
+          <span className="text-tiny tracking-widest uppercase text-accent/70">
             SELEKT · READY
           </span>
-          <p className="text-[12px] text-text-3">
+          <p className="text-body text-text-3">
             Pick an object from the sidebar, or press{" "}
             <kbd
               onClick={() => setCommandOpen(true)}
-              className="cursor-pointer text-[12px] text-accent bg-accent-soft border border-accent/30 rounded px-1.5 py-px hover:bg-accent-medium transition-colors"
+              className="cursor-pointer text-body text-accent bg-accent-soft border border-accent/30 rounded px-1.5 py-px hover:bg-accent-medium transition-colors"
             >
               ⌘P
             </kbd>
           </p>
           <button
             onClick={() => addTab({ id: `query-${Date.now()}`, type: "query", title: "SQL Query" })}
-            className="mt-2 flex items-center gap-2 h-8 px-4 rounded border border-line hover:border-accent bg-panel hover:bg-accent-soft text-[11px] text-text-3 hover:text-accent transition-all"
+            className="mt-2 flex items-center gap-2 h-8 px-4 rounded border border-line hover:border-accent bg-panel hover:bg-accent-soft text-small text-text-3 hover:text-accent transition-all"
           >
             New SQL Editor
-            <kbd className="text-[11px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">⌘T</kbd>
+            <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">⌘T</kbd>
           </button>
         </div>
       );
@@ -108,7 +108,7 @@ export function DatabaseView() {
         return activeTab.chartData ? (
           <div className="h-full flex flex-col bg-inset">
             <div className="shrink-0 flex items-center px-4 h-9 border-b border-line-soft">
-              <span className="text-[12px] text-text-2 font-medium">{activeTab.title}</span>
+              <span className="text-body text-text-2 font-medium">{activeTab.title}</span>
             </div>
             <div className="flex-1 min-h-0 p-4">
               <AiChart spec={activeTab.chartData} height={undefined} />

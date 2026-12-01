@@ -194,7 +194,7 @@ export function QueryHistory() {
           <div className="flex items-center gap-3">
             <span className="label-eyebrow text-accent/80">QUERY LIBRARY</span>
             {conn && (
-              <span className="font-mono text-[10px] text-text-4 truncate">
+              <span className="font-mono text-tiny text-text-4 truncate">
                 {conn.name}
               </span>
             )}
@@ -228,7 +228,7 @@ export function QueryHistory() {
             {tab === "history" && history.length > 0 && (
               <button
                 onClick={handleClearHistory}
-                className="text-[10px] tracking-wider uppercase text-text-4 hover:text-bad transition-colors px-2 h-6 rounded hover:bg-bad-soft"
+                className="text-tiny tracking-wider uppercase text-text-4 hover:text-bad transition-colors px-2 h-6 rounded hover:bg-bad-soft"
               >
                 Clear all
               </button>
@@ -251,7 +251,7 @@ export function QueryHistory() {
                 value={search}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder="Search history..."
-                className="w-full h-7 pl-8 pr-3 rounded bg-inset border border-line-soft font-mono text-[12px] text-text placeholder:text-text-4 focus:border-line-strong transition-colors"
+                className="w-full h-7 pl-8 pr-3 rounded bg-inset border border-line-soft font-mono text-body text-text placeholder:text-text-4 focus:border-line-strong transition-colors"
               />
             </div>
           </div>
@@ -333,7 +333,7 @@ function TabBtn({
   return (
     <button
       onClick={onClick}
-      className={`flex items-center gap-2 h-10 px-4 text-[11px] tracking-wider uppercase font-semibold border-b-2 transition-colors ${
+      className={`flex items-center gap-2 h-10 px-4 text-small tracking-wider uppercase font-semibold border-b-2 transition-colors ${
         active
           ? "text-accent border-accent"
           : "text-text-3 border-transparent hover:text-text-2"
@@ -342,7 +342,7 @@ function TabBtn({
       {icon}
       {label}
       <span
-        className={`ml-1 tabular text-[10px] font-normal ${
+        className={`ml-1 tabular text-tiny font-normal ${
           active ? "text-accent/70" : "text-text-4"
         }`}
       >
@@ -391,21 +391,21 @@ function HistoryEntry({
           ) : (
             <CheckCircle size={11} weight="fill" className="text-ok shrink-0" />
           )}
-          <span className="font-mono text-[10px] text-text-4 tabular tracking-wider">
+          <span className="font-mono text-tiny text-text-4 tabular tracking-wider">
             {formatTimestamp(entry.created_at)}
           </span>
           {!entry.is_error && (
             <>
-              <span className="font-mono text-[10px] text-text-4 tabular">
+              <span className="font-mono text-tiny text-text-4 tabular">
                 {entry.row_count} rows
               </span>
-              <span className="font-mono text-[10px] text-text-4 tabular">
+              <span className="font-mono text-tiny text-text-4 tabular">
                 {entry.execution_time_ms}ms
               </span>
             </>
           )}
           {entry.database && (
-            <span className="font-mono text-[10px] text-text-4 truncate ml-auto">
+            <span className="font-mono text-tiny text-text-4 truncate ml-auto">
               {entry.database}
             </span>
           )}
@@ -416,13 +416,13 @@ function HistoryEntry({
           onClick={onLoad}
           className="w-full text-left"
         >
-          <pre className="font-mono text-[12px] text-text leading-relaxed whitespace-pre-wrap break-all">
+          <pre className="font-mono text-body text-text leading-relaxed whitespace-pre-wrap break-all">
             {highlightSql(expanded ? entry.sql : preview)}
           </pre>
         </button>
 
         {entry.is_error && entry.error_message && (
-          <div className="mt-1.5 font-mono text-[11px] text-bad/80 truncate">
+          <div className="mt-1.5 font-mono text-small text-bad/80 truncate">
             {entry.error_message}
           </div>
         )}
@@ -440,11 +440,11 @@ function HistoryEntry({
                 if (e.key === "Escape") onSaveCancel();
               }}
               placeholder="Query name..."
-              className="flex-1 min-w-0 font-mono text-[12px] bg-inset border border-accent/50 rounded px-2 h-6 text-text placeholder:text-text-4 focus:border-accent transition-colors"
+              className="flex-1 min-w-0 font-mono text-body bg-inset border border-accent/50 rounded px-2 h-6 text-text placeholder:text-text-4 focus:border-accent transition-colors"
             />
             <button
               onClick={onSaveCommit}
-              className="h-6 px-2.5 rounded bg-accent text-bg text-[10px] font-bold tracking-wider hover:bg-accent-bright transition-colors"
+              className="h-6 px-2.5 rounded bg-accent text-bg text-tiny font-bold tracking-wider hover:bg-accent-bright transition-colors"
             >
               Save
             </button>
@@ -544,7 +544,7 @@ function SavedEntry({
                   if (e.key === "Enter") save();
                   if (e.key === "Escape") setEditing(false);
                 }}
-                className="flex-1 min-w-0 font-mono text-[12px] bg-inset border border-accent/50 rounded px-1.5 h-5.5 text-text focus:border-accent transition-colors"
+                className="flex-1 min-w-0 font-mono text-body bg-inset border border-accent/50 rounded px-1.5 h-5.5 text-text focus:border-accent transition-colors"
               />
               <button onClick={save} className="p-0.5 text-ok hover:bg-ok-soft rounded">
                 <Check size={11} weight="bold" />
@@ -557,18 +557,18 @@ function SavedEntry({
               </button>
             </div>
           ) : (
-            <span className="text-[12px] font-semibold text-text truncate flex-1 min-w-0">
+            <span className="text-body font-semibold text-text truncate flex-1 min-w-0">
               {entry.name}
             </span>
           )}
-          <span className="font-mono text-[10px] text-text-4 tabular tracking-wider shrink-0">
+          <span className="font-mono text-tiny text-text-4 tabular tracking-wider shrink-0">
             {formatTimestamp(entry.updated_at)}
           </span>
         </div>
 
         {/* SQL preview */}
         <button onClick={onLoad} className="w-full text-left">
-          <pre className="font-mono text-[12px] text-text-2 leading-relaxed whitespace-pre-wrap break-all">
+          <pre className="font-mono text-body text-text-2 leading-relaxed whitespace-pre-wrap break-all">
             {highlightSql(preview)}
           </pre>
         </button>
@@ -644,11 +644,11 @@ function SaveCurrentButton({
             if (e.key === "Escape") { setNaming(false); setName(""); }
           }}
           placeholder="Query name..."
-          className="w-36 font-mono text-[11px] bg-inset border border-accent/50 rounded px-2 h-6 text-text placeholder:text-text-4 focus:border-accent transition-colors"
+          className="w-36 font-mono text-small bg-inset border border-accent/50 rounded px-2 h-6 text-text placeholder:text-text-4 focus:border-accent transition-colors"
         />
         <button
           onClick={commit}
-          className="h-6 px-2 rounded bg-accent text-bg text-[10px] font-bold tracking-wider hover:bg-accent-bright transition-colors"
+          className="h-6 px-2 rounded bg-accent text-bg text-tiny font-bold tracking-wider hover:bg-accent-bright transition-colors"
         >
           Save
         </button>
@@ -672,7 +672,7 @@ function SaveCurrentButton({
         setName(sqlPreview(queryText.trim(), 40));
         setNaming(true);
       }}
-      className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-[10px] font-semibold tracking-wider uppercase hover:bg-accent-medium transition-colors"
+      className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-tiny font-semibold tracking-wider uppercase hover:bg-accent-medium transition-colors"
     >
       <Plus size={10} weight="bold" />
       Save Current
@@ -695,7 +695,7 @@ function SmBtn({
         e.stopPropagation();
         onClick();
       }}
-      className={`flex items-center gap-1 h-5.5 px-2 rounded text-[10px] tracking-wider uppercase transition-colors ${
+      className={`flex items-center gap-1 h-5.5 px-2 rounded text-tiny tracking-wider uppercase transition-colors ${
         danger
           ? "text-text-4 hover:text-bad hover:bg-bad-soft"
           : "text-text-3 hover:text-accent hover:bg-accent-soft"
@@ -710,8 +710,8 @@ function EmptyState({ label, sub }: { label: string; sub: string }) {
   return (
     <div className="flex flex-col items-center justify-center h-full text-text-3 gap-2 py-20">
       <ClockCounterClockwise size={24} className="text-text-4 mb-2" />
-      <span className="text-[12px] font-semibold">{label}</span>
-      <span className="text-[11px] text-text-4">{sub}</span>
+      <span className="text-body font-semibold">{label}</span>
+      <span className="text-small text-text-4">{sub}</span>
     </div>
   );
 }

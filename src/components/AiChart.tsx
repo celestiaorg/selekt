@@ -55,7 +55,7 @@ function ChartTooltip({ active, payload, label }: {
       }}
     >
       {label && (
-        <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--color-text-2)", marginBottom: 4 }}>
+        <div style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--color-text-2)", marginBottom: 4 }}>
           {label}
         </div>
       )}
@@ -102,7 +102,7 @@ export function AiChart({
   };
 
   const axisProps = {
-    tick: { fill: "var(--color-text-3)", fontSize: 10, fontFamily: "var(--font-mono)" },
+    tick: { fill: "var(--color-text-3)", fontSize: 11, fontFamily: "var(--font-mono)" },
     axisLine: false as const,
     tickLine: false as const,
   };
@@ -123,7 +123,7 @@ export function AiChart({
   };
 
   const legendStyle = {
-    wrapperStyle: { fontSize: 10, fontFamily: "var(--font-mono)", paddingTop: 8 },
+    wrapperStyle: { fontSize: 11, fontFamily: "var(--font-mono)", paddingTop: 8 },
   };
 
   return (
@@ -212,7 +212,7 @@ export function AiChart({
                     y={y}
                     textAnchor={x > Number(cx) ? "start" : "end"}
                     dominantBaseline="central"
-                    style={{ fontSize: 10, fontFamily: "var(--font-mono)", fill: "var(--color-text-3)" }}
+                    style={{ fontSize: 11, fontFamily: "var(--font-mono)", fill: "var(--color-text-3)" }}
                   >
                     {`${name ?? ""} ${((percent ?? 0) * 100).toFixed(0)}%`}
                   </text>

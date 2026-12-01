@@ -357,7 +357,7 @@ export function TableStructure({
           {tab === "columns" && (
             <button
               onClick={() => setAddColOpen(true)}
-              className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-[11px] font-semibold hover:bg-accent-medium transition-colors"
+              className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-small font-semibold hover:bg-accent-medium transition-colors"
             >
               <Plus size={11} weight="bold" />
               Column
@@ -366,7 +366,7 @@ export function TableStructure({
           {tab === "indexes" && (
             <button
               onClick={() => setAddIdxOpen(true)}
-              className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-[11px] font-semibold hover:bg-accent-medium transition-colors"
+              className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-small font-semibold hover:bg-accent-medium transition-colors"
             >
               <Plus size={11} weight="bold" />
               Index
@@ -375,7 +375,7 @@ export function TableStructure({
           {tab === "constraints" && (
             <button
               onClick={() => setAddConOpen(true)}
-              className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-[11px] font-semibold hover:bg-accent-medium transition-colors"
+              className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-small font-semibold hover:bg-accent-medium transition-colors"
             >
               <Plus size={11} weight="bold" />
               Constraint
@@ -383,7 +383,7 @@ export function TableStructure({
           )}
         </div>
 
-        <span className="font-mono text-[10px] tracking-wider text-text-4 tabular truncate pl-4">
+        <span className="font-mono text-tiny tracking-wider text-text-4 tabular truncate pl-4">
           {schema}.{table}
         </span>
       </div>
@@ -410,14 +410,14 @@ export function TableStructure({
                       key={c.name}
                       className="border-b border-line-soft bg-accent-soft/20"
                     >
-                      <Td align="right" className="text-text-4 tabular text-[10px]">
+                      <Td align="right" className="text-text-4 tabular text-tiny">
                         {c.ordinal_position}
                       </Td>
                       <Td>
                         <input
                           value={editColName}
                           onChange={(e) => setEditColName(e.target.value)}
-                          className="w-full font-mono text-[12px] bg-inset border border-line-soft rounded px-2 h-7 text-text focus:border-accent transition-colors"
+                          className="w-full font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-text focus:border-accent transition-colors"
                         />
                       </Td>
                       <Td>
@@ -430,7 +430,7 @@ export function TableStructure({
                       <Td>
                         <button
                           onClick={() => setEditColNullable(!editColNullable)}
-                          className={`font-mono text-[11px] px-2 py-0.5 rounded border transition-colors ${
+                          className={`font-mono text-small px-2 py-0.5 rounded border transition-colors ${
                             editColNullable
                               ? "text-text-3 border-line-soft hover:border-line-strong"
                               : "text-bad font-semibold border-bad/30 bg-bad-soft"
@@ -444,7 +444,7 @@ export function TableStructure({
                           value={editColDefault}
                           onChange={(e) => setEditColDefault(e.target.value)}
                           placeholder="none"
-                          className="w-full font-mono text-[12px] bg-inset border border-line-soft rounded px-2 h-7 text-text placeholder:text-text-4 focus:border-accent transition-colors"
+                          className="w-full font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-text placeholder:text-text-4 focus:border-accent transition-colors"
                         />
                       </Td>
                       <Td last className="text-center">
@@ -471,7 +471,7 @@ export function TableStructure({
                       key={c.name}
                       className="border-b border-line-soft hover:bg-accent-soft/40 transition-colors group"
                     >
-                      <Td align="right" className="text-text-4 tabular text-[10px]">
+                      <Td align="right" className="text-text-4 tabular text-tiny">
                         {c.ordinal_position}
                       </Td>
                       <Td className="font-mono">
@@ -502,11 +502,11 @@ export function TableStructure({
                       </Td>
                       <Td>
                         {c.nullable ? (
-                          <span className="font-mono text-[11px] text-text-3">
+                          <span className="font-mono text-small text-text-3">
                             yes
                           </span>
                         ) : (
-                          <span className="font-mono text-[10px] tracking-wider font-semibold text-bad uppercase">
+                          <span className="font-mono text-tiny tracking-wider font-semibold text-bad uppercase">
                             Not Null
                           </span>
                         )}
@@ -585,21 +585,21 @@ export function TableStructure({
                       <span className="text-text">{ix.name}</span>
                     </Td>
                     <Td className="font-mono text-info">{ix.columns}</Td>
-                    <Td className="font-mono text-[10px] tracking-wider uppercase text-text-2">
+                    <Td className="font-mono text-tiny tracking-wider uppercase text-text-2">
                       {ix.index_type}
                     </Td>
                     <Td>
                       {ix.is_unique ? (
-                        <span className="font-mono text-[10px] tracking-wider font-semibold text-ok uppercase">
+                        <span className="font-mono text-tiny tracking-wider font-semibold text-ok uppercase">
                           Yes
                         </span>
                       ) : (
-                        <span className="font-mono text-[11px] text-text-4">
+                        <span className="font-mono text-small text-text-4">
                           no
                         </span>
                       )}
                     </Td>
-                    <Td className="font-mono text-text-2 max-w-xs truncate text-[11px]">
+                    <Td className="font-mono text-text-2 max-w-xs truncate text-small">
                       {ix.definition}
                     </Td>
                     <Td last className="text-center">
@@ -657,7 +657,7 @@ export function TableStructure({
                       <ConstraintPill type={k.constraint_type} />
                     </Td>
                     <Td className="font-mono text-info">{k.columns}</Td>
-                    <Td className="font-mono text-text-2 max-w-md truncate text-[11px]">
+                    <Td className="font-mono text-text-2 max-w-md truncate text-small">
                       {k.foreign_table ? (
                         <span>
                           <span className="text-text-3">&rarr; </span>
@@ -893,7 +893,7 @@ function TablePolicies({ schema, table }: { schema: string; table: string }) {
         <StatCard label="Forced For Owner" value={rls ? (rls.forced ? "Yes" : "No") : null} />
       </div>
       {policies.length === 0 ? (
-        <div className="py-8 text-center text-text-4 text-[12px] italic border-t border-line-soft">No policies defined</div>
+        <div className="py-8 text-center text-text-4 text-body italic border-t border-line-soft">No policies defined</div>
       ) : (
         <table className="w-full border-collapse border-t border-line-soft">
           <thead className="sticky top-0 z-10">
@@ -927,8 +927,8 @@ function TablePolicies({ schema, table }: { schema: string; table: string }) {
 function StatCard({ label, value, accent, small }: { label: string; value: string | null | undefined; accent?: "bad" | "warn"; small?: boolean }) {
   return (
     <div className="bg-panel px-4 py-3">
-      <div className="text-[9px] tracking-wider uppercase text-text-4 font-semibold mb-1">{label}</div>
-      <div className={`font-mono tabular ${small ? "text-[11px]" : "text-[14px] font-semibold"} ${
+      <div className="text-tiny tracking-wider uppercase text-text-4 font-semibold mb-1">{label}</div>
+      <div className={`font-mono tabular ${small ? "text-small" : "text-[14px] font-semibold"} ${
         accent === "bad" ? "text-bad" : accent === "warn" ? "text-warning" : "text-text"
       }`}>
         {value ?? "-"}
@@ -978,7 +978,7 @@ function AddColumnForm({
     <div ref={ref} className="border-t border-line-soft bg-panel p-4 animate-fade-in">
       <div className="flex items-center gap-2 mb-3">
         <Plus size={12} weight="bold" className="text-accent" />
-        <span className="text-[12px] font-semibold text-text">
+        <span className="text-body font-semibold text-text">
           Add Column
         </span>
       </div>
@@ -999,7 +999,7 @@ function AddColumnForm({
         <FieldGroup label="Nullable">
           <button
             onClick={() => setNullable(!nullable)}
-            className={`text-[11px] px-3 h-7 rounded border transition-colors ${
+            className={`text-small px-3 h-7 rounded border transition-colors ${
               nullable
                 ? "text-text-3 border-line-soft hover:border-line-strong"
                 : "text-bad font-semibold border-bad/30 bg-bad-soft"
@@ -1020,13 +1020,13 @@ function AddColumnForm({
         <div className="flex items-center gap-2">
           <button
             onClick={submit}
-            className="h-7 px-3 rounded bg-accent text-bg text-[11px] font-semibold hover:bg-accent-bright transition-colors"
+            className="h-7 px-3 rounded bg-accent text-bg text-small font-semibold hover:bg-accent-bright transition-colors"
           >
             Add
           </button>
           <button
             onClick={() => onDone("", "")}
-            className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-[11px]"
+            className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-small"
           >
             Cancel
           </button>
@@ -1085,7 +1085,7 @@ function AddIndexForm({
     <div ref={ref} className="border-t border-line-soft bg-panel p-4 animate-fade-in">
       <div className="flex items-center gap-2 mb-3">
         <Plus size={12} weight="bold" className="text-accent" />
-        <span className="text-[12px] font-semibold text-text">
+        <span className="text-body font-semibold text-text">
           Add Index
         </span>
       </div>
@@ -1105,7 +1105,7 @@ function AddIndexForm({
               <button
                 key={c.name}
                 onClick={() => toggleCol(c.name)}
-                className={`px-2 py-0.5 rounded border font-mono text-[11px] transition-colors ${
+                className={`px-2 py-0.5 rounded border font-mono text-small transition-colors ${
                   selectedCols.includes(c.name)
                     ? "text-accent border-accent/40 bg-accent-soft font-semibold"
                     : "text-text-3 border-line-soft hover:border-line-strong"
@@ -1134,7 +1134,7 @@ function AddIndexForm({
         <FieldGroup label="Unique">
           <button
             onClick={() => setUnique(!unique)}
-            className={`text-[11px] px-3 h-7 rounded border transition-colors ${
+            className={`text-small px-3 h-7 rounded border transition-colors ${
               unique
                 ? "text-ok font-semibold border-ok/30 bg-ok-soft"
                 : "text-text-3 border-line-soft hover:border-line-strong"
@@ -1146,13 +1146,13 @@ function AddIndexForm({
         <div className="flex items-center gap-2">
           <button
             onClick={submit}
-            className="h-7 px-3 rounded bg-accent text-bg text-[11px] font-semibold hover:bg-accent-bright transition-colors"
+            className="h-7 px-3 rounded bg-accent text-bg text-small font-semibold hover:bg-accent-bright transition-colors"
           >
             Create
           </button>
           <button
             onClick={() => onDone("", "")}
-            className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-[11px]"
+            className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-small"
           >
             Cancel
           </button>
@@ -1240,7 +1240,7 @@ function AddConstraintForm({
     <div ref={ref} className="border-t border-line-soft bg-panel p-4 animate-fade-in">
       <div className="flex items-center gap-2 mb-3">
         <Plus size={12} weight="bold" className="text-accent" />
-        <span className="text-[12px] font-semibold text-text">
+        <span className="text-body font-semibold text-text">
           Add Constraint
         </span>
       </div>
@@ -1252,7 +1252,7 @@ function AddConstraintForm({
                 <button
                   key={t}
                   onClick={() => setConType(t)}
-                  className={`px-2.5 h-7 rounded border text-[11px] transition-colors ${
+                  className={`px-2.5 h-7 rounded border text-small transition-colors ${
                     conType === t
                       ? "text-accent border-accent/40 bg-accent-soft font-semibold"
                       : "text-text-3 border-line-soft hover:border-line-strong"
@@ -1280,7 +1280,7 @@ function AddConstraintForm({
                 <button
                   key={c.name}
                   onClick={() => toggleCol(c.name)}
-                  className={`px-2 py-0.5 rounded border font-mono text-[11px] transition-colors ${
+                  className={`px-2 py-0.5 rounded border font-mono text-small transition-colors ${
                     selectedCols.includes(c.name)
                       ? "text-accent border-accent/40 bg-accent-soft font-semibold"
                       : "text-text-3 border-line-soft hover:border-line-strong"
@@ -1353,13 +1353,13 @@ function AddConstraintForm({
         <div className="flex items-center gap-2 pt-1">
           <button
             onClick={submit}
-            className="h-7 px-3 rounded bg-accent text-bg text-[11px] font-semibold hover:bg-accent-bright transition-colors"
+            className="h-7 px-3 rounded bg-accent text-bg text-small font-semibold hover:bg-accent-bright transition-colors"
           >
             Add
           </button>
           <button
             onClick={() => onDone("", "")}
-            className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-[11px]"
+            className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-small"
           >
             Cancel
           </button>
@@ -1403,7 +1403,7 @@ function TypeSelect({
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between gap-2 font-mono text-[12px] bg-inset border border-line-soft rounded px-2 h-7 text-info hover:border-line-strong transition-colors"
+        className="w-full flex items-center justify-between gap-2 font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-info hover:border-line-strong transition-colors"
       >
         <span className="truncate">{value || "select type"}</span>
         <CaretDown size={10} weight="bold" className="text-text-4 shrink-0" />
@@ -1416,7 +1416,7 @@ function TypeSelect({
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="filter types..."
-              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-[11px] text-text placeholder:text-text-4 focus:border-accent transition-colors"
+              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-small text-text placeholder:text-text-4 focus:border-accent transition-colors"
             />
           </div>
           <div className="max-h-48 overflow-y-auto py-0.5">
@@ -1428,7 +1428,7 @@ function TypeSelect({
                   setOpen(false);
                   setFilter("");
                 }}
-                className={`w-full text-left px-3 h-6 font-mono text-[11px] transition-colors ${
+                className={`w-full text-left px-3 h-6 font-mono text-small transition-colors ${
                   t === value
                     ? "text-accent bg-accent-soft"
                     : "text-text-2 hover:bg-hover"
@@ -1438,7 +1438,7 @@ function TypeSelect({
               </button>
             ))}
             {filtered.length === 0 && (
-              <div className="px-3 py-2 text-text-4 text-[11px] italic">
+              <div className="px-3 py-2 text-text-4 text-small italic">
                 No match &mdash; type it directly
               </div>
             )}
@@ -1454,7 +1454,7 @@ function TypeSelect({
                 }
               }}
               placeholder="or type custom..."
-              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-[11px] text-accent placeholder:text-text-4 focus:border-accent transition-colors"
+              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-small text-accent placeholder:text-text-4 focus:border-accent transition-colors"
             />
           </div>
         </div>
@@ -1472,7 +1472,7 @@ function FieldGroup({
 }) {
   return (
     <div>
-      <label className="block text-[10px] tracking-wider text-text-3 uppercase mb-1">
+      <label className="block text-tiny tracking-wider text-text-3 uppercase mb-1">
         {label}
       </label>
       {children}
@@ -1494,7 +1494,7 @@ function TabBtn({
   return (
     <button
       onClick={onClick}
-      className={`relative h-10 px-4 flex items-center gap-2 text-[12px] transition-colors ${
+      className={`relative h-10 px-4 flex items-center gap-2 text-body transition-colors ${
         active ? "text-text" : "text-text-3 hover:text-text-2"
       }`}
     >
@@ -1504,7 +1504,7 @@ function TabBtn({
       <span>{label}</span>
       {count !== undefined && (
       <span
-        className={`tabular text-[10px] ${
+        className={`tabular text-tiny ${
           active ? "text-accent" : "text-text-4"
         }`}
       >
@@ -1526,7 +1526,7 @@ function ConstraintPill({ type }: { type: string }) {
           : "text-type-bool bg-type-bool/10 border-type-bool/25";
   return (
     <span
-      className={`inline-block px-2 py-[2px] rounded border text-[9px] tracking-wider font-semibold uppercase ${styles}`}
+      className={`inline-block px-2 py-[2px] rounded border text-tiny tracking-wider font-semibold uppercase ${styles}`}
     >
       {type}
     </span>
@@ -1546,7 +1546,7 @@ function Th({
 }) {
   return (
     <th
-      className={`px-6 h-9 font-mono font-semibold text-[12px] text-text bg-panel border-b ${
+      className={`px-6 h-9 font-mono font-semibold text-body text-text bg-panel border-b ${
         last ? "" : "border-r"
       } border-line-soft ${align === "right" ? "text-right" : "text-left"} ${w || ""}`}
     >

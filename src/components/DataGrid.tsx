@@ -925,19 +925,19 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
         )}
 
         {!hasPk && columnDetails.length > 0 && (
-          <span className="flex items-center gap-1.5 text-[10px] text-text-4 tracking-wider">
+          <span className="flex items-center gap-1.5 text-tiny text-text-4 tracking-wider">
             <Warning size={11} className="text-warn" />
             NO PK &mdash; READ-ONLY
           </span>
         )}
 
         <div className="ml-4 flex items-baseline gap-2 label-eyebrow text-text-3">
-          <span className="text-text font-mono text-[12px] tabular font-semibold tracking-normal">
+          <span className="text-text font-mono text-body tabular font-semibold tracking-normal">
             {displayTotal.toLocaleString()}
           </span>
           <span>ROWS</span>
           {isNlActive && (
-            <span className="text-accent text-[9px] font-semibold tracking-wider ml-1">
+            <span className="text-accent text-tiny font-semibold tracking-wider ml-1">
               AI FILTER
             </span>
           )}
@@ -951,11 +951,11 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
             />
           )}
           {displayData && (
-            <span className="font-mono text-[10px] text-text-4 tabular tracking-wider shrink-0">
+            <span className="font-mono text-tiny text-text-4 tabular tracking-wider shrink-0">
               {displayData.execution_time_ms}MS
             </span>
           )}
-          <span className="font-mono text-[10px] text-text-4 tabular tracking-wider truncate">
+          <span className="font-mono text-tiny text-text-4 tabular tracking-wider truncate">
             {isSqlite ? table : `${schema}.${table}`}
           </span>
         </div>
@@ -964,7 +964,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
       {showFilter && (
         <div className="shrink-0 border-b border-line-soft bg-panel relative z-20">
           <div className="flex items-center gap-3 px-5 h-9">
-            <span className="font-semibold text-accent text-[11px] tracking-wider shrink-0">
+            <span className="font-semibold text-accent text-small tracking-wider shrink-0">
               {hasAi ? "FILTER" : "WHERE"}
             </span>
 
@@ -978,13 +978,13 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
                   ? "status = 'active' \u00b7 or \u00b7 users who signed up this month"
                   : isSqlite ? "name LIKE '%john%' AND age > 25" : "name ILIKE '%john%' AND age > 25"
               }
-              className="flex-1 min-w-0 h-7 px-3 rounded bg-inset border border-line-soft font-mono text-[12px] text-text focus:border-line-strong focus:bg-bg transition-colors placeholder:text-text-4"
+              className="flex-1 min-w-0 h-7 px-3 rounded bg-inset border border-line-soft font-mono text-body text-text focus:border-line-strong focus:bg-bg transition-colors placeholder:text-text-4"
             />
 
             <button
               onClick={applyFilter}
               disabled={nlLoading}
-              className="shrink-0 h-7 px-3 rounded bg-accent text-bg text-[10px] font-bold tracking-wider hover:bg-accent-bright transition-colors disabled:opacity-40"
+              className="shrink-0 h-7 px-3 rounded bg-accent text-bg text-tiny font-bold tracking-wider hover:bg-accent-bright transition-colors disabled:opacity-40"
             >
               {nlLoading ? (
                 <CircleNotch size={12} className="animate-spin" />
@@ -1001,7 +1001,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
                   setOff(0);
                   setNeedsLoad(true);
                 }}
-                className="shrink-0 h-7 px-3 rounded text-text-3 text-[10px] tracking-wider hover:bg-hover hover:text-text transition-colors"
+                className="shrink-0 h-7 px-3 rounded text-text-3 text-tiny tracking-wider hover:bg-hover hover:text-text transition-colors"
               >
                 CLEAR
               </button>
@@ -1012,15 +1012,15 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
           {nlQuery && nlData && (
             <div className="flex items-center gap-2 px-5 h-8 border-t border-line-soft/50 bg-accent-soft/20">
               <AiIcon size={10} weight="fill" className="text-accent shrink-0" />
-              <span className="text-[11px] text-text-2 truncate flex-1 min-w-0">
+              <span className="text-small text-text-2 truncate flex-1 min-w-0">
                 {nlExplanation}
               </span>
-              <span className="font-mono text-[10px] text-accent tabular shrink-0">
+              <span className="font-mono text-tiny text-accent tabular shrink-0">
                 {nlData.row_count} rows
               </span>
               <button
                 onClick={() => setNlShowSql((s) => !s)}
-                className="shrink-0 flex items-center gap-1 text-[10px] text-text-3 hover:text-accent tracking-wider transition-colors"
+                className="shrink-0 flex items-center gap-1 text-tiny text-text-3 hover:text-accent tracking-wider transition-colors"
               >
                 SQL
                 <CaretDoubleRight
@@ -1033,7 +1033,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
           )}
           {nlShowSql && nlQuery && (
             <div className="relative group/nlsql px-5 py-2.5 border-t border-line-soft/50 bg-inset/50">
-              <pre className="font-mono text-[11px] whitespace-pre leading-[1.7]">
+              <pre className="font-mono text-small whitespace-pre leading-[1.7]">
                 {formatAndHighlightSql(nlQuery).map((line, i) => (
                   <div key={i}>{line}</div>
                 ))}
@@ -1052,7 +1052,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
           )}
           {nlError && (
             <div className="flex items-center gap-2 px-5 h-8 border-t border-line-soft/50 bg-bad/5">
-              <span className="text-[11px] text-bad truncate">{nlError}</span>
+              <span className="text-small text-bad truncate">{nlError}</span>
             </div>
           )}
         </div>
@@ -1148,13 +1148,13 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
           </PanelGroup>
         ) : (
           <div className="flex flex-col items-center justify-center h-full bg-bg text-text-3 gap-2">
-            <span className="text-[11px] tracking-wider uppercase">
+            <span className="text-small tracking-wider uppercase">
               {isNlActive ? "NO ROWS MATCH AI FILTER" : filter ? "NO ROWS MATCH FILTER" : "TABLE IS EMPTY"}
             </span>
             {hasPk && !filter && !isNlActive && (
               <button
                 onClick={stageInsert}
-                className="mt-2 flex items-center gap-2 h-7 px-4 rounded bg-accent text-bg text-[10px] font-bold tracking-wider hover:bg-accent-bright transition-colors"
+                className="mt-2 flex items-center gap-2 h-7 px-4 rounded bg-accent text-bg text-tiny font-bold tracking-wider hover:bg-accent-bright transition-colors"
               >
                 <Plus size={11} weight="bold" /> ADD ROW
               </button>
@@ -1168,11 +1168,11 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
         <div className="shrink-0 flex items-center gap-3 px-5 h-10 border-t border-accent/30 bg-accent-soft/30">
           <button
             onClick={discardChanges}
-            className="shrink-0 h-7 px-3 rounded border border-line-soft text-text-3 text-[10px] font-semibold tracking-wider hover:text-text hover:bg-hover transition-colors"
+            className="shrink-0 h-7 px-3 rounded border border-line-soft text-text-3 text-tiny font-semibold tracking-wider hover:text-text hover:bg-hover transition-colors"
           >
             Discard Changes
           </button>
-          <span className="flex-1 text-[11px] text-text-2 tabular">
+          <span className="flex-1 text-small text-text-2 tabular">
             {changeSummary()}
           </span>
           <button
@@ -1192,14 +1192,14 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
                 ),
               );
             }}
-            className="shrink-0 h-7 px-3 rounded border border-line-soft text-text-3 text-[10px] font-semibold tracking-wider hover:text-text hover:bg-hover transition-colors"
+            className="shrink-0 h-7 px-3 rounded border border-line-soft text-text-3 text-tiny font-semibold tracking-wider hover:text-text hover:bg-hover transition-colors"
           >
             SQL Preview
           </button>
           <button
             onClick={saveChanges}
             disabled={saving}
-            className="shrink-0 h-7 px-4 rounded bg-accent text-bg text-[10px] font-bold tracking-wider hover:bg-accent-bright transition-colors disabled:opacity-40"
+            className="shrink-0 h-7 px-4 rounded bg-accent text-bg text-tiny font-bold tracking-wider hover:bg-accent-bright transition-colors disabled:opacity-40"
           >
             {saving ? "Saving\u2026" : "Save Changes"}
           </button>
@@ -1208,7 +1208,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
 
       {/* Pagination */}
       <div className="shrink-0 flex items-center justify-between px-5 h-9 border-t border-line-soft bg-panel">
-        <span className="font-mono text-[11px] tabular text-text-3">
+        <span className="font-mono text-small tabular text-text-3">
           {isNlActive ? (
             <>
               {displayTotal.toLocaleString()}
@@ -1236,7 +1236,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
             >
               <CaretLeft size={12} weight="bold" />
             </button>
-            <span className="px-3 font-mono text-[11px] tabular text-text">
+            <span className="px-3 font-mono text-small tabular text-text">
               <span className="text-accent font-semibold">{page}</span>
               <span className="text-text-4 mx-1.5">/</span>
               <span>{pages}</span>
@@ -1506,7 +1506,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
                 </button>
               </div>
               <div className="flex-1 overflow-auto p-4">
-                <pre className="font-mono text-[12px] text-text whitespace-pre-wrap leading-relaxed">
+                <pre className="font-mono text-body text-text whitespace-pre-wrap leading-relaxed">
                   {sqlPreview}
                 </pre>
               </div>
@@ -1516,7 +1516,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
                     navigator.clipboard.writeText(sqlPreview);
                     toast.success("SQL copied");
                   }}
-                  className="h-7 px-3 rounded border border-line-soft text-text-3 text-[10px] tracking-wider font-semibold hover:text-text hover:bg-hover transition-colors"
+                  className="h-7 px-3 rounded border border-line-soft text-text-3 text-tiny tracking-wider font-semibold hover:text-text hover:bg-hover transition-colors"
                 >
                   Copy
                 </button>
@@ -1526,7 +1526,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
                     saveChanges();
                   }}
                   disabled={saving}
-                  className="h-7 px-4 rounded bg-accent text-bg text-[10px] font-bold tracking-wider hover:bg-accent-bright transition-colors disabled:opacity-40"
+                  className="h-7 px-4 rounded bg-accent text-bg text-tiny font-bold tracking-wider hover:bg-accent-bright transition-colors disabled:opacity-40"
                 >
                   Execute
                 </button>
@@ -1717,7 +1717,7 @@ function VirtualTable({
         <thead className="sticky top-0 z-10">
           <tr>
             <th
-              className="px-4 text-right text-text-4 font-normal bg-panel border-b border-r border-line-soft text-[10px] tracking-wider tabular"
+              className="px-4 text-right text-text-4 font-normal bg-panel border-b border-r border-line-soft text-tiny tracking-wider tabular"
               style={{ height: HEADER_HEIGHT, width: 56 }}
             >
               #
@@ -1737,10 +1737,10 @@ function VirtualTable({
                   }}
                 >
                   <div className="flex items-baseline gap-3 pr-4">
-                    <span className="font-mono font-semibold text-[12px] text-text truncate">
+                    <span className="font-mono font-semibold text-body text-text truncate">
                       {col.name}
                     </span>
-                    <span className="font-mono text-[10px] text-text-3 lowercase tracking-wider shrink-0">
+                    <span className="font-mono text-tiny text-text-3 lowercase tracking-wider shrink-0">
                       {col.type_name}
                     </span>
                     {fk && (
@@ -1801,7 +1801,7 @@ function VirtualTable({
                   style={{ height: ROW_HEIGHT }}
                 >
                   <td
-                    className={`w-14 px-4 text-right tabular text-[10px] border-r border-line-soft select-none cursor-pointer ${
+                    className={`w-14 px-4 text-right tabular text-tiny border-r border-line-soft select-none cursor-pointer ${
                       isDeleted ? "text-bad line-through" : selectedRows.has(ri) ? "text-accent font-semibold" : "text-text-4"
                     } hover:text-accent hover:bg-accent-soft/50`}
                     onClick={(e) => onRowSelect(ri, e)}
@@ -1871,7 +1871,7 @@ function VirtualTable({
                                   return;
                                 onCancelEdit();
                               }}
-                              className={`flex-1 min-w-0 font-mono text-[12px] bg-bg border border-accent rounded px-2 h-6 outline-none transition-colors ${
+                              className={`flex-1 min-w-0 font-mono text-body bg-bg border border-accent rounded px-2 h-6 outline-none transition-colors ${
                                 editIsNull
                                   ? "text-text-4 italic"
                                   : "text-text"
@@ -1886,7 +1886,7 @@ function VirtualTable({
                                 onToggleNull();
                                 editInputRef.current?.focus();
                               }}
-                              className={`shrink-0 text-[9px] font-bold w-5 h-5 rounded flex items-center justify-center transition-colors ${
+                              className={`shrink-0 text-tiny font-bold w-5 h-5 rounded flex items-center justify-center transition-colors ${
                                 editIsNull
                                   ? "text-warn bg-warn/15"
                                   : "text-text-4 hover:text-text-3 hover:bg-hover"
@@ -1903,7 +1903,7 @@ function VirtualTable({
                         ) : (
                           <>
                             <span
-                              className={`block truncate font-mono text-[12px] ${
+                              className={`block truncate font-mono text-body ${
                                 isDeleted
                                   ? "line-through text-text-4"
                                   : selected
@@ -2010,7 +2010,7 @@ function VirtualTable({
                             }
                           }}
                           placeholder={getInsertPlaceholder(col.name)}
-                          className="w-full font-mono text-[12px] text-text bg-transparent border border-transparent rounded px-2 h-6 placeholder:text-text-4 outline-none transition-colors focus:bg-bg focus:border-accent"
+                          className="w-full font-mono text-body text-text bg-transparent border border-transparent rounded px-2 h-6 placeholder:text-text-4 outline-none transition-colors focus:bg-bg focus:border-accent"
                         />
                       </td>
                     );
@@ -2039,7 +2039,7 @@ function VirtualTable({
                       className="px-6 overflow-hidden border-r border-line-soft/50"
                       style={{ height: ROW_HEIGHT }}
                     >
-                      <span className="font-mono text-[12px] text-text-4/30 truncate block">
+                      <span className="font-mono text-body text-text-4/30 truncate block">
                         {ci === 0 && hasPk
                           ? "click to add row"
                           : ""}

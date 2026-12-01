@@ -67,16 +67,16 @@ export function Toolbar() {
             <span
               className="w-1.5 h-1.5 rounded-full shrink-0 shadow-[0_0_8px_currentColor] bg-accent text-accent"
             />
-            <span className="text-[12px] font-semibold text-text truncate tracking-tight">
+            <span className="text-body font-semibold text-text truncate tracking-tight">
               {conn.name}
             </span>
-            <span className="font-mono text-[11px] text-text-3 truncate tabular">
+            <span className="font-mono text-small text-text-3 truncate tabular">
               {conn.db_type === "sqlite"
                 ? conn.file_path ?? conn.database
                 : `${conn.user}@${conn.host}:${conn.port}/${conn.database}`}
             </span>
             {conn.db_type !== "sqlite" && conn.ssl_mode !== "disable" && (
-              <span className="text-[9px] tracking-wider uppercase text-ok px-2 py-px rounded bg-ok-soft border border-ok/20 shrink-0">
+              <span className="text-tiny tracking-wider uppercase text-ok px-2 py-px rounded bg-ok-soft border border-ok/20 shrink-0">
                 SSL
               </span>
             )}
@@ -98,10 +98,10 @@ export function Toolbar() {
           title="Open command palette"
         >
           <MagnifyingGlass size={12} className="text-text-3 group-hover:text-accent transition-colors" />
-          <span className="text-[11px] text-text-3 group-hover:text-text-2 transition-colors">
+          <span className="text-small text-text-3 group-hover:text-text-2 transition-colors">
             Search
           </span>
-          <kbd className="text-[11px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">
+          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">
             ⌘P
           </kbd>
         </button>
@@ -116,8 +116,8 @@ export function Toolbar() {
           title="Toggle AI panel (⌘L)"
         >
           <AiIcon size={12} weight="fill" />
-          <span className="text-[11px]">AI</span>
-          <kbd className="text-[11px] text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">
+          <span className="text-small">AI</span>
+          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">
             ⌘L
           </kbd>
         </button>
@@ -233,21 +233,21 @@ function BackupMenu({ conn }: { conn: import("@/lib/types").ConnectionConfig }) 
       {open && (
         <div className="absolute right-0 top-full mt-1 z-50 w-52 rounded border border-line bg-panel-2 shadow-[0_12px_36px_rgba(0,0,0,0.5)] overflow-hidden animate-scale-in">
           <div className="px-3 py-2 border-b border-line-soft">
-            <span className="text-[9px] tracking-wider uppercase text-text-3 font-semibold">Backup</span>
+            <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">Backup</span>
           </div>
-          <button onClick={() => handleBackup("plain", false)} className="w-full flex items-center gap-2.5 px-3 py-2 text-[11px] text-text-2 hover:bg-hover hover:text-text transition-colors">
+          <button onClick={() => handleBackup("plain", false)} className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors">
             <DownloadSimple size={12} /> Export as SQL
           </button>
-          <button onClick={() => handleBackup("custom", false)} className="w-full flex items-center gap-2.5 px-3 py-2 text-[11px] text-text-2 hover:bg-hover hover:text-text transition-colors">
+          <button onClick={() => handleBackup("custom", false)} className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors">
             <DownloadSimple size={12} /> Export as Custom
           </button>
-          <button onClick={() => handleBackup("plain", true)} className="w-full flex items-center gap-2.5 px-3 py-2 text-[11px] text-text-3 hover:bg-hover hover:text-text transition-colors">
+          <button onClick={() => handleBackup("plain", true)} className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-3 hover:bg-hover hover:text-text transition-colors">
             <DownloadSimple size={12} /> Schema Only (SQL)
           </button>
           <div className="px-3 py-2 border-t border-line-soft">
-            <span className="text-[9px] tracking-wider uppercase text-text-3 font-semibold">Restore</span>
+            <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">Restore</span>
           </div>
-          <button onClick={handleRestore} className="w-full flex items-center gap-2.5 px-3 py-2 text-[11px] text-text-2 hover:bg-hover hover:text-text transition-colors">
+          <button onClick={handleRestore} className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors">
             <UploadSimple size={12} /> Restore from File
           </button>
         </div>

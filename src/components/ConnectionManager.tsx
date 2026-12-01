@@ -232,7 +232,7 @@ export function ConnectionManager() {
 
             <div className="flex-1" />
 
-            <p className="text-[12px] text-text-4 leading-relaxed">
+            <p className="text-body text-text-4 leading-relaxed">
               Pick a connection to begin,
               <br />
               or add a new one.
@@ -241,7 +241,7 @@ export function ConnectionManager() {
             <button
               onClick={() => setShowForm(true)}
               type="button"
-              className="group mt-5 flex items-center justify-center gap-2.5 h-10 rounded border border-dashed border-line hover:border-accent bg-panel/40 hover:bg-accent-soft transition-all text-[11px] text-text-3 hover:text-accent"
+              className="group mt-5 flex items-center justify-center gap-2.5 h-10 rounded border border-dashed border-line hover:border-accent bg-panel/40 hover:bg-accent-soft transition-all text-small text-text-3 hover:text-accent"
             >
               <Plus size={13} weight="bold" />
               <span className="tracking-wider uppercase">New Connection</span>
@@ -250,7 +250,7 @@ export function ConnectionManager() {
             {savedConnections.length === 0 && (
               <div className="mt-6 px-4 py-4 rounded border border-line bg-panel-2/40">
                 <div className="label-eyebrow text-accent/80 mb-2">— Getting Started</div>
-                <p className="text-[11px] text-text-2 leading-relaxed">
+                <p className="text-small text-text-2 leading-relaxed">
                   Add a PostgreSQL or SQLite connection to begin. Credentials
                   are stored locally and never leave this machine.
                 </p>
@@ -264,7 +264,7 @@ export function ConnectionManager() {
               <div>
                 <div className="flex items-baseline justify-between mb-2 px-1">
                   <div className="label-eyebrow text-text-3">Saved Connections</div>
-                  <div className="font-mono text-[10px] text-text-4 tabular tracking-wider">
+                  <div className="font-mono text-tiny text-text-4 tabular tracking-wider">
                     {String(savedConnections.length).padStart(2, "0")}
                   </div>
                 </div>
@@ -298,8 +298,8 @@ export function ConnectionManager() {
                                 className={`text-text-3 transition-transform ${collapsed ? "-rotate-90" : ""}`}
                               />
                               <FolderSimple size={11} weight="duotone" className="text-text-3" />
-                              <span className="text-[10px] tracking-wider uppercase text-text-3 font-semibold">{gName}</span>
-                              <span className="text-[10px] text-text-4 tabular ml-auto">{conns.length}</span>
+                              <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">{gName}</span>
+                              <span className="text-tiny text-text-4 tabular ml-auto">{conns.length}</span>
                             </button>
                             {!collapsed && (
                               <div className="rounded border border-line bg-panel overflow-hidden">
@@ -328,8 +328,8 @@ export function ConnectionManager() {
                         <div>
                           {groupNames.length > 0 && (
                             <div className="flex items-center gap-2 px-1 mb-1">
-                              <span className="text-[10px] tracking-wider uppercase text-text-4 font-semibold">Ungrouped</span>
-                              <span className="text-[10px] text-text-4 tabular ml-auto">{ungrouped.length}</span>
+                              <span className="text-tiny tracking-wider uppercase text-text-4 font-semibold">Ungrouped</span>
+                              <span className="text-tiny text-text-4 tabular ml-auto">{ungrouped.length}</span>
                             </div>
                           )}
                           <div className="rounded border border-line bg-panel overflow-hidden">
@@ -368,10 +368,10 @@ export function ConnectionManager() {
 function ShortcutHint({ keys, label }: { keys: string; label: string }) {
   return (
     <div className="flex items-center gap-2.5">
-      <kbd className="text-[11px] text-accent bg-accent-soft border border-accent/30 rounded px-1.5 py-px min-w-[32px] text-center">
+      <kbd className="text-small text-accent bg-accent-soft border border-accent/30 rounded px-1.5 py-px min-w-[32px] text-center">
         {keys}
       </kbd>
-      <span className="text-[12px] text-text-4">{label}</span>
+      <span className="text-body text-text-4">{label}</span>
     </div>
   );
 }
@@ -420,10 +420,10 @@ function ConnectionRow({
           style={{ backgroundColor: color, color }}
         />
         <div className="flex-1 min-w-0">
-          <div className="font-display font-semibold text-[13px] text-text truncate">
+          <div className="font-display font-semibold text-body-lg text-text truncate">
             {conn.name}
           </div>
-          <div className="font-mono text-[11px] text-text-3 truncate tabular">
+          <div className="font-mono text-small text-text-3 truncate tabular">
             {conn.db_type === "sqlite" ? (
               <>
                 <span className="text-text-4">[SQLite]</span>{" "}
@@ -443,7 +443,7 @@ function ConnectionRow({
         {isConnecting ? (
           <CircleNotch size={14} className="animate-spin text-accent shrink-0" />
         ) : (
-          <span className="flex items-center gap-1.5 text-[10px] tracking-wider uppercase text-text-4 group-hover:text-accent transition-colors shrink-0">
+          <span className="flex items-center gap-1.5 text-tiny tracking-wider uppercase text-text-4 group-hover:text-accent transition-colors shrink-0">
             <PlugsConnected size={11} weight="bold" />
             Connect
             <CaretRight
@@ -488,7 +488,7 @@ function ConnectionRow({
                       if (e.key === "Escape") setShowGroupInput(false);
                     }}
                     placeholder="Group name..."
-                    className="w-full h-7 px-2 rounded bg-inset border border-line-soft font-mono text-[11px] text-text placeholder:text-text-4 focus:border-accent transition-colors"
+                    className="w-full h-7 px-2 rounded bg-inset border border-line-soft font-mono text-small text-text placeholder:text-text-4 focus:border-accent transition-colors"
                   />
                 </div>
                 {allGroups.length > 0 && (
@@ -500,7 +500,7 @@ function ConnectionRow({
                           onGroupChange(g);
                           setShowGroupInput(false);
                         }}
-                        className={`w-full text-left px-3 py-1.5 text-[11px] hover:bg-hover transition-colors ${
+                        className={`w-full text-left px-3 py-1.5 text-small hover:bg-hover transition-colors ${
                           g === group ? "text-accent" : "text-text-2"
                         }`}
                       >
@@ -516,7 +516,7 @@ function ConnectionRow({
                         onGroupChange("");
                         setShowGroupInput(false);
                       }}
-                      className="w-full text-left px-3 py-1.5 text-[11px] text-text-3 hover:text-bad hover:bg-bad-soft transition-colors"
+                      className="w-full text-left px-3 py-1.5 text-small text-text-3 hover:text-bad hover:bg-bad-soft transition-colors"
                     >
                       Remove from group
                     </button>

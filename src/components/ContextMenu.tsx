@@ -49,7 +49,7 @@ export function CtxItem({
   return (
     <button
       onClick={onClick}
-      className={`w-full flex items-center gap-2.5 text-left px-3 h-8 text-[12.5px] hover:bg-hover transition-colors ${
+      className={`w-full flex items-center gap-2.5 text-left px-3 h-8 text-body hover:bg-hover transition-colors ${
         danger ? "text-bad" : accent ? "text-info" : "text-text"
       }`}
     >

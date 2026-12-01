@@ -558,7 +558,7 @@ export function Sidebar({
               if (e.key === "Enter") handleRenameTable(t.name, renameValue);
               if (e.key === "Escape") setRenaming(null);
             }}
-            className="flex-1 min-w-0 font-mono text-[12px] bg-inset border border-accent/50 rounded px-1.5 h-5.5 text-text focus:border-accent transition-colors"
+            className="flex-1 min-w-0 font-mono text-body bg-inset border border-accent/50 rounded px-1.5 h-5.5 text-text focus:border-accent transition-colors"
           />
         </div>
       );
@@ -630,7 +630,7 @@ export function Sidebar({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="filter…"
-            className="w-full h-7 pl-8 pr-3 rounded bg-inset border border-line-soft font-mono text-[12px] text-text placeholder:text-text-4 focus:border-line-strong transition-colors"
+            className="w-full h-7 pl-8 pr-3 rounded bg-inset border border-line-soft font-mono text-body text-text placeholder:text-text-4 focus:border-line-strong transition-colors"
           />
         </div>
       </div>
@@ -733,7 +733,7 @@ export function Sidebar({
                       onContextMenu={(e) => handleRowContextMenu(e, key, f.name, "FUNCTION", f.arguments)}
                     >
                       <FnIcon size={13} weight="duotone" className="text-ok shrink-0" />
-                      <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{f.name}</span>
+                      <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{f.name}</span>
                     </div>
                   );
                 })}
@@ -765,8 +765,8 @@ export function Sidebar({
                     }}
                   >
                     <Lightning size={13} weight="duotone" className="text-warning shrink-0" />
-                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{t.name}</span>
-                    <span className="ml-auto font-mono text-[10px] text-text-4 truncate max-w-[80px]">{t.table_name}</span>
+                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{t.name}</span>
+                    <span className="ml-auto font-mono text-tiny text-text-4 truncate max-w-[80px]">{t.table_name}</span>
                   </div>
                   );
                 })}
@@ -797,9 +797,9 @@ export function Sidebar({
                     }}
                   >
                     <Hash size={13} weight="duotone" className="text-type-number shrink-0" />
-                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{s.name}</span>
+                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{s.name}</span>
                     {s.current_value && (
-                      <span className="ml-auto font-mono text-[10px] text-text-4 tabular shrink-0">{s.current_value}</span>
+                      <span className="ml-auto font-mono text-tiny text-text-4 tabular shrink-0">{s.current_value}</span>
                     )}
                   </div>
                   );
@@ -831,8 +831,8 @@ export function Sidebar({
                     }}
                   >
                     <ListBullets size={13} weight="duotone" className="text-type-string shrink-0" />
-                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{e.name}</span>
-                    <span className="ml-auto font-mono text-[10px] text-text-4 shrink-0">{e.values.length}</span>
+                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{e.name}</span>
+                    <span className="ml-auto font-mono text-tiny text-text-4 shrink-0">{e.values.length}</span>
                   </div>
                   );
                 })}
@@ -863,8 +863,8 @@ export function Sidebar({
                     }}
                   >
                     <PuzzlePiece size={13} weight="duotone" className="text-accent shrink-0" />
-                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{ext.name}</span>
-                    <span className="ml-auto font-mono text-[10px] text-text-4 shrink-0">v{ext.version}</span>
+                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{ext.name}</span>
+                    <span className="ml-auto font-mono text-tiny text-text-4 shrink-0">v{ext.version}</span>
                   </div>
                   );
                 })}
@@ -895,10 +895,10 @@ export function Sidebar({
                     }}
                   >
                     <UserCircle size={13} weight="duotone" className={`shrink-0 ${r.is_superuser ? "text-warning" : r.can_login ? "text-info" : "text-text-4"}`} />
-                    <span className={`text-[12.5px] font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{r.name}</span>
+                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{r.name}</span>
                     <div className="ml-auto flex items-center gap-1">
-                      {r.is_superuser && <span className="text-[8px] tracking-wider uppercase text-warning bg-warning/10 px-1.5 py-px rounded font-semibold">su</span>}
-                      {r.can_login && !r.is_superuser && <span className="text-[8px] tracking-wider uppercase text-info bg-info/10 px-1.5 py-px rounded font-semibold">login</span>}
+                      {r.is_superuser && <span className="text-tiny tracking-wider uppercase text-warning bg-warning/10 px-1.5 py-px rounded font-semibold">su</span>}
+                      {r.can_login && !r.is_superuser && <span className="text-tiny tracking-wider uppercase text-info bg-info/10 px-1.5 py-px rounded font-semibold">login</span>}
                     </div>
                   </div>
                   );
@@ -914,7 +914,7 @@ export function Sidebar({
           onClick={handleRefresh}
           disabled={refreshing}
           type="button"
-          className="flex items-center gap-1.5 h-6 px-2 rounded text-[10px] tracking-wider uppercase font-semibold text-text-4 hover:text-accent hover:bg-accent-soft transition-colors disabled:opacity-50"
+          className="flex items-center gap-1.5 h-6 px-2 rounded text-tiny tracking-wider uppercase font-semibold text-text-4 hover:text-accent hover:bg-accent-soft transition-colors disabled:opacity-50"
           title="Refresh schema"
         >
           <ArrowsClockwise size={11} weight="bold" className={refreshing ? "animate-spin" : ""} />
@@ -1246,7 +1246,7 @@ function DuplicateTableDialog({
         <div className="px-5 py-4 space-y-4">
           <div>
             <label className="label-eyebrow text-text-3 mb-1.5 block">Source</label>
-            <div className="h-9 px-3 flex items-center rounded bg-inset border border-line-soft font-mono text-[12px] text-text-3">
+            <div className="h-9 px-3 flex items-center rounded bg-inset border border-line-soft font-mono text-body text-text-3">
               {isSqlite ? table : `${schema}.${table}`}
             </div>
           </div>
@@ -1257,14 +1257,14 @@ function DuplicateTableDialog({
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") handleDuplicate(); }}
-              className="w-full h-9 px-3 rounded bg-inset border border-line-soft font-mono text-[12px] text-text placeholder:text-text-4 focus:border-accent transition-colors"
+              className="w-full h-9 px-3 rounded bg-inset border border-line-soft font-mono text-body text-text placeholder:text-text-4 focus:border-accent transition-colors"
             />
           </div>
           <div>
             <label className="label-eyebrow text-text-3 mb-1.5 block">Options</label>
             <button
               onClick={() => setIncludeData(!includeData)}
-              className={`w-full h-9 rounded text-[10px] tracking-wider uppercase font-semibold transition-all border ${
+              className={`w-full h-9 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
                 includeData
                   ? "bg-accent-soft text-accent border-accent/30"
                   : "bg-inset text-text-3 border-line-soft hover:border-line-strong"
@@ -1277,14 +1277,14 @@ function DuplicateTableDialog({
         <div className="flex justify-end gap-2 px-5 py-3 border-t border-line-soft">
           <button
             onClick={onClose}
-            className="h-8 px-4 rounded border border-line-soft bg-panel hover:bg-hover text-text-2 text-[10px] tracking-wider uppercase font-semibold transition-all"
+            className="h-8 px-4 rounded border border-line-soft bg-panel hover:bg-hover text-text-2 text-tiny tracking-wider uppercase font-semibold transition-all"
           >
             Cancel
           </button>
           <button
             onClick={handleDuplicate}
             disabled={busy || !newName.trim()}
-            className="flex items-center gap-2 h-8 px-4 rounded bg-accent text-bg text-[10px] font-bold tracking-wider uppercase transition-all disabled:opacity-25 hover:bg-accent-bright"
+            className="flex items-center gap-2 h-8 px-4 rounded bg-accent text-bg text-tiny font-bold tracking-wider uppercase transition-all disabled:opacity-25 hover:bg-accent-bright"
           >
             {busy ? <CircleNotch size={12} className="animate-spin" /> : <Copy size={12} weight="bold" />}
             Duplicate
@@ -1328,7 +1328,7 @@ function DatabasePicker({
         <div className="flex items-center gap-3 min-w-0">
           <Database size={11} weight="bold" className="text-text-3 shrink-0" />
           <span className="label-eyebrow text-text-3 shrink-0">DB</span>
-          <span className="text-[12px] font-semibold text-accent truncate">
+          <span className="text-body font-semibold text-accent truncate">
             {value}
           </span>
         </div>
@@ -1348,7 +1348,7 @@ function DatabasePicker({
                   onChange(d);
                   setOpen(false);
                 }}
-                className={`w-full flex items-center justify-between gap-3 px-3.5 h-7 text-[12px] transition-colors ${
+                className={`w-full flex items-center justify-between gap-3 px-3.5 h-7 text-body transition-colors ${
                   d === value
                     ? "text-accent bg-accent-soft"
                     : "text-text hover:bg-hover"
@@ -1393,7 +1393,7 @@ function SchemaPicker({
       >
         <div className="flex items-center gap-3 min-w-0">
           <span className="label-eyebrow text-text-3 shrink-0">SCHEMA</span>
-          <span className="text-[12px] font-semibold text-accent truncate">
+          <span className="text-body font-semibold text-accent truncate">
             {value}
           </span>
         </div>
@@ -1413,7 +1413,7 @@ function SchemaPicker({
                   onChange(s);
                   setOpen(false);
                 }}
-                className={`w-full flex items-center justify-between gap-3 px-3.5 h-7 text-[12px] transition-colors ${
+                className={`w-full flex items-center justify-between gap-3 px-3.5 h-7 text-body transition-colors ${
                   s === value
                     ? "text-accent bg-accent-soft"
                     : "text-text hover:bg-hover"
@@ -1517,20 +1517,20 @@ function Row({
       <div className="shrink-0">{icon}</div>
       <button
         onClick={onClick}
-        className={`flex-1 min-w-0 text-left text-[12.5px] font-medium truncate transition-colors ${
+        className={`flex-1 min-w-0 text-left text-body font-medium truncate transition-colors ${
           selected ? "text-accent" : "text-text hover:text-accent"
         }`}
       >
         {name}
       </button>
       {meta && (
-        <span className="font-mono text-[10px] text-text-4 tabular shrink-0 pl-2">
+        <span className="font-mono text-tiny text-text-4 tabular shrink-0 pl-2">
           {meta}
         </span>
       )}
       <button
         onClick={onAlt}
-        className="shrink-0 opacity-0 group-hover:opacity-100 text-[9px] tracking-wider font-semibold text-text-3 hover:text-accent uppercase transition-all pl-1"
+        className="shrink-0 opacity-0 group-hover:opacity-100 text-tiny tracking-wider font-semibold text-text-3 hover:text-accent uppercase transition-all pl-1"
         title="Open structure"
       >
         DDL
@@ -1540,5 +1540,5 @@ function Row({
 }
 
 function Empty() {
-  return <div className="py-2 pl-6 pr-3 mx-2 text-text-4 text-[11px] italic">— none —</div>;
+  return <div className="py-2 pl-6 pr-3 mx-2 text-text-4 text-small italic">— none —</div>;
 }

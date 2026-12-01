@@ -27,10 +27,10 @@ function DetailRow({ label, value, mono }: { label: string; value: string | null
   if (value === null || value === undefined) return null;
   return (
     <div className="flex items-baseline gap-4 py-2 px-5 border-b border-line-soft">
-      <span className="w-36 shrink-0 text-[10px] tracking-wider uppercase text-text-3 font-semibold">
+      <span className="w-36 shrink-0 text-tiny tracking-wider uppercase text-text-3 font-semibold">
         {label}
       </span>
-      <span className={`text-[12px] text-text break-all ${mono ? "font-mono" : ""}`}>
+      <span className={`text-body text-text break-all ${mono ? "font-mono" : ""}`}>
         {value}
       </span>
     </div>
@@ -47,11 +47,11 @@ function CodeBlock({ code, copyLabel }: { code: string; copyLabel?: string }) {
     <div className="relative group">
       <button
         onClick={handleCopy}
-        className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 flex items-center gap-1.5 h-6 px-2.5 rounded bg-panel border border-line-soft text-text-3 hover:text-accent text-[10px] tracking-wider uppercase transition-all"
+        className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 flex items-center gap-1.5 h-6 px-2.5 rounded bg-panel border border-line-soft text-text-3 hover:text-accent text-tiny tracking-wider uppercase transition-all"
       >
         <Copy size={10} /> Copy
       </button>
-      <pre className="p-4 overflow-auto font-mono text-[12px] leading-relaxed text-text">
+      <pre className="p-4 overflow-auto font-mono text-body leading-relaxed text-text">
         {highlightSql(code)}
       </pre>
     </div>
@@ -122,7 +122,7 @@ function FunctionDetail({ schema, name }: { schema: string; name: string }) {
       {source && (
         <div className="flex-1 min-h-0 bg-inset border-t border-line-soft">
           <div className="px-5 py-2 border-b border-line-soft">
-            <span className="text-[10px] tracking-wider uppercase text-text-3 font-semibold">Definition</span>
+            <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">Definition</span>
           </div>
           <CodeBlock code={source} copyLabel="Function definition" />
         </div>
@@ -203,7 +203,7 @@ function TriggerDetail({ schema, name }: { schema: string; name: string }) {
       {definition && (
         <div className="flex-1 min-h-0 bg-inset border-t border-line-soft">
           <div className="px-5 py-2 border-b border-line-soft">
-            <span className="text-[10px] tracking-wider uppercase text-text-3 font-semibold">Definition</span>
+            <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">Definition</span>
           </div>
           <CodeBlock code={definition} copyLabel="Trigger definition" />
         </div>
@@ -298,22 +298,22 @@ function EnumDetail({ schema, name }: { schema: string; name: string }) {
       <DetailRow label="Schema" value={schema} />
       <DetailRow label="Value Count" value={String(values.length)} />
       <div className="px-5 py-3 border-b border-line-soft">
-        <span className="text-[10px] tracking-wider uppercase text-text-3 font-semibold block mb-2">Values</span>
+        <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold block mb-2">Values</span>
         <div className="flex flex-wrap gap-1.5">
           {values.map((v, i) => (
             <span
               key={i}
-              className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded bg-panel-2 border border-line-soft font-mono text-[11px] text-text"
+              className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded bg-panel-2 border border-line-soft font-mono text-small text-text"
             >
-              <span className="text-[9px] text-text-4 tabular">{i + 1}</span>
+              <span className="text-tiny text-text-4 tabular">{i + 1}</span>
               {v}
             </span>
           ))}
         </div>
       </div>
       <div className="px-5 py-3">
-        <span className="text-[10px] tracking-wider uppercase text-text-3 font-semibold block mb-2">Usage</span>
-        <code className="block font-mono text-[11px] text-text-2 bg-inset border border-line-soft rounded p-3">
+        <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold block mb-2">Usage</span>
+        <code className="block font-mono text-small text-text-2 bg-inset border border-line-soft rounded p-3">
           ALTER TYPE {schema}.{name} ADD VALUE 'new_value';
         </code>
       </div>
@@ -377,15 +377,15 @@ function ExtensionDetail({ name }: { name: string; schema: string }) {
       <DetailRow label="Relocatable" value={info.relocatable === "true" ? "Yes" : "No"} />
       {objects && objects.row_count > 0 && (
         <div className="px-5 py-3 border-t border-line-soft">
-          <span className="text-[10px] tracking-wider uppercase text-text-3 font-semibold block mb-2">
+          <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold block mb-2">
             Provided Objects ({objects.row_count})
           </span>
           <div className="bg-inset border border-line-soft rounded overflow-hidden">
-            <table className="w-full text-[11px]">
+            <table className="w-full text-small">
               <thead>
                 <tr className="border-b border-line-soft bg-panel">
-                  <th className="text-left px-3 py-1.5 text-[10px] tracking-wider uppercase text-text-3 font-semibold">Type</th>
-                  <th className="text-left px-3 py-1.5 text-[10px] tracking-wider uppercase text-text-3 font-semibold">Name</th>
+                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">Type</th>
+                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">Name</th>
                 </tr>
               </thead>
               <tbody>
@@ -438,7 +438,7 @@ function RoleDetail({ name }: { name: string; schema: string }) {
   useEffect(() => { load(); }, [connId, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading />;
-  if (!role) return <div className="p-4 text-text-3 text-[12px]">Role not found</div>;
+  if (!role) return <div className="p-4 text-text-3 text-body">Role not found</div>;
 
   return (
     <div className="h-full overflow-auto">
@@ -454,10 +454,10 @@ function RoleDetail({ name }: { name: string; schema: string }) {
 
       {role.member_of.length > 0 && (
         <div className="px-5 py-3 border-b border-line-soft">
-          <span className="text-[10px] tracking-wider uppercase text-text-3 font-semibold block mb-2">Member Of</span>
+          <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold block mb-2">Member Of</span>
           <div className="flex flex-wrap gap-1.5">
             {role.member_of.map((r) => (
-              <span key={r} className="inline-flex items-center h-6 px-2.5 rounded bg-panel-2 border border-line-soft font-mono text-[11px] text-text">
+              <span key={r} className="inline-flex items-center h-6 px-2.5 rounded bg-panel-2 border border-line-soft font-mono text-small text-text">
                 {r}
               </span>
             ))}
@@ -467,15 +467,15 @@ function RoleDetail({ name }: { name: string; schema: string }) {
 
       {grants.length > 0 && (
         <div className="px-5 py-3 border-b border-line-soft">
-          <span className="text-[10px] tracking-wider uppercase text-text-3 font-semibold block mb-2">
+          <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold block mb-2">
             Table Privileges ({grants.length})
           </span>
           <div className="bg-inset border border-line-soft rounded overflow-hidden">
-            <table className="w-full text-[11px]">
+            <table className="w-full text-small">
               <thead>
                 <tr className="border-b border-line-soft bg-panel">
-                  <th className="text-left px-3 py-1.5 text-[10px] tracking-wider uppercase text-text-3 font-semibold">Table</th>
-                  <th className="text-left px-3 py-1.5 text-[10px] tracking-wider uppercase text-text-3 font-semibold">Privileges</th>
+                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">Table</th>
+                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">Privileges</th>
                 </tr>
               </thead>
               <tbody>
@@ -520,11 +520,11 @@ export function ObjectDetail({ kind, schema, name, meta }: ObjectDetailProps) {
       {/* Header */}
       <div className="shrink-0 flex items-center gap-3 px-5 h-10 border-b border-line-soft">
         <Icon size={14} weight="duotone" className={color} />
-        <span className="font-semibold text-[13px] text-text">{name}</span>
-        <span className="text-[9px] tracking-wider uppercase text-text-4 px-2 py-0.5 rounded bg-panel-2 border border-line-soft">
+        <span className="font-semibold text-body-lg text-text">{name}</span>
+        <span className="text-tiny tracking-wider uppercase text-text-4 px-2 py-0.5 rounded bg-panel-2 border border-line-soft">
           {label}
         </span>
-        <span className="text-[11px] text-text-3 font-mono">{schema}</span>
+        <span className="text-small text-text-3 font-mono">{schema}</span>
       </div>
 
       {/* Body */}

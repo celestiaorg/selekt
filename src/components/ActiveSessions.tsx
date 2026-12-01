@@ -164,7 +164,7 @@ export function ActiveSessions() {
               <button
                 key={iv.label}
                 onClick={() => setAutoIdx(i)}
-                className={`h-6 px-2.5 text-[11px] tracking-wider uppercase font-semibold transition-colors ${
+                className={`h-6 px-2.5 text-small tracking-wider uppercase font-semibold transition-colors ${
                   autoIdx === i
                     ? "bg-accent-soft text-accent"
                     : "text-text-4 hover:text-text-3 hover:bg-hover"
@@ -206,7 +206,7 @@ export function ActiveSessions() {
           )}
         </div>
 
-        <div className="ml-auto font-mono text-[11px] text-text-4 tabular tracking-wider shrink-0">
+        <div className="ml-auto font-mono text-small text-text-4 tabular tracking-wider shrink-0">
           pg_stat_activity
         </div>
       </div>
@@ -219,7 +219,7 @@ export function ActiveSessions() {
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full bg-bg text-text-3 gap-2">
-            <span className="text-[12px] tracking-wider uppercase">
+            <span className="text-body tracking-wider uppercase">
               No sessions match filter
             </span>
           </div>
@@ -271,7 +271,7 @@ export function ActiveSessions() {
 
       {/* Footer */}
       <div className="shrink-0 flex items-center justify-between px-5 h-9 border-t border-line-soft bg-panel">
-        <span className="font-mono text-[11px] tabular text-text-3">
+        <span className="font-mono text-small tabular text-text-3">
           {sessions.length} backends
           {activeCount > 0 && (
             <span className="text-ok ml-3">{activeCount} active</span>
@@ -281,7 +281,7 @@ export function ActiveSessions() {
           )}
         </span>
         {AUTO_INTERVALS[autoIdx].ms > 0 && (
-          <span className="font-mono text-[11px] text-text-4 tabular tracking-wider">
+          <span className="font-mono text-small text-text-4 tabular tracking-wider">
             auto-refresh {AUTO_INTERVALS[autoIdx].label}
           </span>
         )}
@@ -327,7 +327,7 @@ function SessionRow({
           ) : null}
         </td>
         {/* PID */}
-        <td className="px-4 h-8 font-mono text-[12px] text-text tabular">
+        <td className="px-4 h-8 font-mono text-body text-text tabular">
           {s.pid}
         </td>
         {/* State */}
@@ -339,13 +339,13 @@ function SessionRow({
               s.state === "idle" ? "bg-text-4" :
               "bg-text-4"
             }`} />
-            <span className={`text-[12px] font-semibold tracking-wider uppercase ${stateColor}`}>
+            <span className={`text-body font-semibold tracking-wider uppercase ${stateColor}`}>
               {s.state ?? "unknown"}
             </span>
           </div>
         </td>
         {/* Duration */}
-        <td className="px-4 h-8 font-mono text-[12px] tabular">
+        <td className="px-4 h-8 font-mono text-body tabular">
           {isActive && s.duration_ms != null ? (
             <span className={s.duration_ms > 30000 ? "text-bad font-semibold" : s.duration_ms > 5000 ? "text-warn" : "text-text"}>
               {formatDuration(s.duration_ms)}
@@ -355,23 +355,23 @@ function SessionRow({
           )}
         </td>
         {/* Database */}
-        <td className="px-4 h-8 font-mono text-[12px] text-info truncate max-w-[120px]">
+        <td className="px-4 h-8 font-mono text-body text-info truncate max-w-[120px]">
           {s.database ?? <span className="text-text-4">&mdash;</span>}
         </td>
         {/* User */}
-        <td className="px-4 h-8 font-mono text-[12px] text-text truncate max-w-[100px]">
+        <td className="px-4 h-8 font-mono text-body text-text truncate max-w-[100px]">
           {s.user ?? <span className="text-text-4">&mdash;</span>}
         </td>
         {/* Application */}
-        <td className="px-4 h-8 text-[12px] text-text-2 truncate max-w-[140px]">
+        <td className="px-4 h-8 text-body text-text-2 truncate max-w-[140px]">
           {s.application_name || <span className="text-text-4">&mdash;</span>}
         </td>
         {/* Client */}
-        <td className="px-4 h-8 font-mono text-[12px] text-text-3 tabular truncate max-w-[120px]">
+        <td className="px-4 h-8 font-mono text-body text-text-3 tabular truncate max-w-[120px]">
           {s.client_addr || <span className="text-text-4">local</span>}
         </td>
         {/* Wait */}
-        <td className="px-4 h-8 text-[12px] truncate max-w-[120px]">
+        <td className="px-4 h-8 text-body truncate max-w-[120px]">
           {s.wait_event ? (
             <span className="text-text-2" title={`${s.wait_event_type}: ${s.wait_event}`}>
               {s.wait_event}
@@ -381,7 +381,7 @@ function SessionRow({
           )}
         </td>
         {/* Query preview */}
-        <td className="px-4 h-8 font-mono text-[12px] text-text-2 truncate max-w-[300px] cursor-pointer" onClick={onToggle}>
+        <td className="px-4 h-8 font-mono text-body text-text-2 truncate max-w-[300px] cursor-pointer" onClick={onToggle}>
           {s.query ? (
             <span className="opacity-80">{s.query.slice(0, 100)}</span>
           ) : (
@@ -425,7 +425,7 @@ function SessionRow({
         <tr className="border-b border-line-soft bg-inset">
           <td colSpan={11} className="px-8 py-3">
             <div className="flex items-start gap-3">
-              <pre className="flex-1 font-mono text-[12px] text-text whitespace-pre-wrap leading-relaxed break-all">
+              <pre className="flex-1 font-mono text-body text-text whitespace-pre-wrap leading-relaxed break-all">
                 {s.query}
               </pre>
               <button
@@ -436,7 +436,7 @@ function SessionRow({
                 <Copy size={12} />
               </button>
             </div>
-            <div className="flex gap-6 mt-2 text-[11px] text-text-4 font-mono tabular tracking-wider">
+            <div className="flex gap-6 mt-2 text-small text-text-4 font-mono tabular tracking-wider">
               {s.query_start && (
                 <span>Started {formatTimestamp(s.query_start)}</span>
               )}
@@ -467,7 +467,7 @@ function Th({
     <th
       className={`px-4 h-9 text-left bg-panel border-b ${
         last ? "" : "border-r"
-      } border-line-soft whitespace-nowrap text-[11px] tracking-wider uppercase text-text-3 font-semibold ${w ?? ""}`}
+      } border-line-soft whitespace-nowrap text-small tracking-wider uppercase text-text-3 font-semibold ${w ?? ""}`}
     >
       {children}
     </th>
@@ -508,7 +508,7 @@ function FilterChip({
   return (
     <button
       onClick={onClick}
-      className={`h-6 px-2.5 rounded text-[11px] tracking-wider uppercase font-semibold transition-colors ${
+      className={`h-6 px-2.5 rounded text-small tracking-wider uppercase font-semibold transition-colors ${
         active ? styles.active : styles.inactive
       }`}
     >

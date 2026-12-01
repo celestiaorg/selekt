@@ -111,23 +111,23 @@ function NodeRow({ node, depth, maxTime }: { node: PlanNode; depth: number; maxT
           <span className="w-4 shrink-0" />
         )}
 
-        <span className="text-[12px] font-semibold text-text whitespace-nowrap">
+        <span className="text-body font-semibold text-text whitespace-nowrap">
           {node["Node Type"]}
         </span>
 
         {relation && (
-          <span className="text-[11px] text-accent font-medium whitespace-nowrap">
+          <span className="text-small text-accent font-medium whitespace-nowrap">
             {relation}
           </span>
         )}
         {indexName && (
-          <span className="text-[11px] text-info font-mono whitespace-nowrap">
+          <span className="text-small text-info font-mono whitespace-nowrap">
             [{indexName}]
           </span>
         )}
 
         {filter && (
-          <span className="text-[10px] text-text-3 font-mono truncate max-w-[200px]" title={filter}>
+          <span className="text-tiny text-text-3 font-mono truncate max-w-[200px]" title={filter}>
             {filter}
           </span>
         )}
@@ -136,17 +136,17 @@ function NodeRow({ node, depth, maxTime }: { node: PlanNode; depth: number; maxT
 
         <div className="flex items-center gap-3 shrink-0">
           {removedRows > 0 && (
-            <span className="text-[10px] text-warning tabular" title="Rows removed by filter">
+            <span className="text-tiny text-warning tabular" title="Rows removed by filter">
               -{removedRows.toLocaleString()}
             </span>
           )}
-          <span className="text-[10px] text-text-3 tabular w-14 text-right" title={`${rows} rows × ${loops} loops`}>
+          <span className="text-tiny text-text-3 tabular w-14 text-right" title={`${rows} rows × ${loops} loops`}>
             {rows.toLocaleString()} r
           </span>
           <div className="w-16 h-1.5 bg-panel-2 rounded-full overflow-hidden" title={`${actualTime > 0 ? actualTime.toFixed(2) + "ms" : "cost " + estimatedCost.toFixed(1)}`}>
             <div className={`h-full rounded-full ${barColor} transition-all`} style={{ width: `${Math.max(timeRatio * 100, 2)}%` }} />
           </div>
-          <span className="text-[10px] text-text-4 tabular w-16 text-right font-mono">
+          <span className="text-tiny text-text-4 tabular w-16 text-right font-mono">
             {actualTime > 0 ? `${actualTime.toFixed(2)}ms` : `$${estimatedCost.toFixed(0)}`}
           </span>
         </div>
@@ -223,13 +223,13 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
         <button
           onClick={analyze}
           disabled={!aiEnabled}
-          className="flex items-center gap-2 h-8 px-5 rounded bg-accent text-bg text-[11px] font-bold tracking-wider uppercase transition-all disabled:opacity-25 hover:bg-accent-bright active:scale-[0.97]"
+          className="flex items-center gap-2 h-8 px-5 rounded bg-accent text-bg text-small font-bold tracking-wider uppercase transition-all disabled:opacity-25 hover:bg-accent-bright active:scale-[0.97]"
         >
           <Sparkle size={13} weight="fill" />
           Analyze with AI
         </button>
         {!aiEnabled && (
-          <p className="text-[10px] text-text-4">Configure an AI provider in Settings</p>
+          <p className="text-tiny text-text-4">Configure an AI provider in Settings</p>
         )}
       </div>
     );
@@ -239,7 +239,7 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
     return (
       <div className="flex flex-col items-center justify-center py-8 gap-2">
         <CircleNotch size={16} className="animate-spin text-accent" />
-        <span className="text-[11px] text-text-3">Analyzing query plan...</span>
+        <span className="text-small text-text-3">Analyzing query plan...</span>
       </div>
     );
   }
@@ -252,9 +252,9 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
       <div className="px-4 py-3 bg-panel rounded-md border border-line-soft">
         <div className="flex items-center gap-2 mb-2">
           <Sparkle size={12} weight="fill" className="text-accent shrink-0" />
-          <span className="text-[10px] tracking-wider uppercase text-accent font-semibold">Summary</span>
+          <span className="text-tiny tracking-wider uppercase text-accent font-semibold">Summary</span>
         </div>
-        <p className="text-[12px] text-text leading-relaxed">{data.summary}</p>
+        <p className="text-body text-text leading-relaxed">{data.summary}</p>
       </div>
 
       {/* Bottlenecks */}
@@ -262,11 +262,11 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
         <div className="px-4 py-3 bg-bad/5 rounded-md border border-bad/20">
           <div className="flex items-center gap-2 mb-2">
             <WarningCircle size={12} weight="fill" className="text-bad shrink-0" />
-            <span className="text-[10px] tracking-wider uppercase text-bad font-semibold">Bottlenecks</span>
+            <span className="text-tiny tracking-wider uppercase text-bad font-semibold">Bottlenecks</span>
           </div>
           <ul className="space-y-1.5">
             {data.bottlenecks.map((b, i) => (
-              <li key={i} className="flex items-start gap-2 text-[12px] text-text leading-relaxed">
+              <li key={i} className="flex items-start gap-2 text-body text-text leading-relaxed">
                 <span className="text-bad mt-1 shrink-0">-</span>
                 {b}
               </li>
@@ -280,21 +280,21 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
         <div className="px-4 py-3 bg-ok/5 rounded-md border border-ok/20">
           <div className="flex items-center gap-2 mb-2">
             <Lightbulb size={12} weight="fill" className="text-ok shrink-0" />
-            <span className="text-[10px] tracking-wider uppercase text-ok font-semibold">Suggestions</span>
+            <span className="text-tiny tracking-wider uppercase text-ok font-semibold">Suggestions</span>
           </div>
           <ul className="space-y-3">
             {data.suggestions.map((s, i) => (
               <li key={i}>
-                <p className="text-[12px] text-text leading-relaxed">{s.description}</p>
+                <p className="text-body text-text leading-relaxed">{s.description}</p>
                 {s.sql && (
                   <div className="mt-1.5">
                     <div className="relative group">
-                      <pre className="p-2.5 rounded-t bg-inset border border-line-soft border-b-0 font-mono text-[11px] leading-relaxed overflow-x-auto">
+                      <pre className="p-2.5 rounded-t bg-inset border border-line-soft border-b-0 font-mono text-small leading-relaxed overflow-x-auto">
                         {highlightSql(s.sql)}
                       </pre>
                       <button
                         onClick={() => copySql(s.sql!, i)}
-                        className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 flex items-center gap-1 h-5 px-2 rounded bg-panel border border-line-soft text-text-3 hover:text-accent text-[9px] tracking-wider uppercase transition-all"
+                        className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 flex items-center gap-1 h-5 px-2 rounded bg-panel border border-line-soft text-text-3 hover:text-accent text-tiny tracking-wider uppercase transition-all"
                       >
                         {copiedIdx === i ? <CheckCircle size={9} className="text-ok" /> : <Copy size={9} />}
                         {copiedIdx === i ? "Copied" : "Copy"}
@@ -303,7 +303,7 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
                     <button
                       onClick={() => applySql(s.sql!, i)}
                       disabled={applyingIdx === i || appliedIdx.has(i)}
-                      className={`w-full flex items-center justify-center gap-2 h-7 rounded-b border border-line-soft text-[10px] font-bold tracking-wider uppercase transition-all ${
+                      className={`w-full flex items-center justify-center gap-2 h-7 rounded-b border border-line-soft text-tiny font-bold tracking-wider uppercase transition-all ${
                         appliedIdx.has(i)
                           ? "bg-ok/10 text-ok border-ok/30"
                           : "bg-panel hover:bg-accent-soft text-text-2 hover:text-accent hover:border-accent/30"
@@ -329,7 +329,7 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
       {data.bottlenecks.length === 0 && data.suggestions.length === 0 && (
         <div className="flex items-center gap-2 px-4 py-3 bg-ok/5 rounded-md border border-ok/20">
           <CheckCircle size={13} weight="fill" className="text-ok" />
-          <span className="text-[12px] text-ok font-medium">This query plan looks efficient.</span>
+          <span className="text-body text-ok font-medium">This query plan looks efficient.</span>
         </div>
       )}
 
@@ -338,7 +338,7 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
         <button
           onClick={analyze}
           disabled={loading}
-          className="flex items-center gap-1.5 h-6 px-3 rounded text-text-3 hover:text-accent hover:bg-accent-soft text-[10px] tracking-wider uppercase transition-all"
+          className="flex items-center gap-1.5 h-6 px-3 rounded text-text-3 hover:text-accent hover:bg-accent-soft text-tiny tracking-wider uppercase transition-all"
         >
           <ArrowsOutSimple size={10} />
           Re-analyze
@@ -363,7 +363,7 @@ export function QueryPlanViewer({ result, sql, onClose, onApplySql }: QueryPlanV
       <div className="h-full flex flex-col bg-inset border-t border-line animate-fade-in">
         <div className="shrink-0 flex items-center gap-3 px-4 h-9 border-b border-line-soft bg-panel">
           <TreeView size={12} className="text-accent" />
-          <span className="font-semibold text-[12px] text-text">Query Plan</span>
+          <span className="font-semibold text-body text-text">Query Plan</span>
           <div className="ml-auto">
             <button onClick={onClose} className="p-1 rounded text-text-3 hover:text-text hover:bg-hover transition-colors">
               <ArrowsOutSimple size={12} />
@@ -371,7 +371,7 @@ export function QueryPlanViewer({ result, sql, onClose, onApplySql }: QueryPlanV
           </div>
         </div>
         <div className="flex-1 p-4">
-          <pre className="font-mono text-[11px] text-text-3 whitespace-pre-wrap">{result.plan_json}</pre>
+          <pre className="font-mono text-small text-text-3 whitespace-pre-wrap">{result.plan_json}</pre>
         </div>
       </div>
     );
@@ -382,16 +382,16 @@ export function QueryPlanViewer({ result, sql, onClose, onApplySql }: QueryPlanV
       {/* Header */}
       <div className="shrink-0 flex items-center gap-3 px-4 h-9 border-b border-line-soft bg-panel">
         <TreeView size={12} className="text-accent" />
-        <span className="font-semibold text-[12px] text-text">Query Plan</span>
+        <span className="font-semibold text-body text-text">Query Plan</span>
 
         {result.execution_time_ms > 0 && (
-          <div className="flex items-center gap-1.5 text-[10px] text-text-3">
+          <div className="flex items-center gap-1.5 text-tiny text-text-3">
             <Timer size={10} />
             <span className="tabular">{result.execution_time_ms.toFixed(2)}ms exec</span>
           </div>
         )}
         {result.planning_time_ms > 0 && (
-          <div className="flex items-center gap-1.5 text-[10px] text-text-4">
+          <div className="flex items-center gap-1.5 text-tiny text-text-4">
             <Lightning size={10} />
             <span className="tabular">{result.planning_time_ms.toFixed(2)}ms plan</span>
           </div>
@@ -401,7 +401,7 @@ export function QueryPlanViewer({ result, sql, onClose, onApplySql }: QueryPlanV
         <div className="flex items-center border border-line-soft rounded overflow-hidden ml-3">
           <button
             onClick={() => setTab("plan")}
-            className={`flex items-center gap-1 h-5 px-2.5 text-[9px] tracking-wider uppercase font-semibold transition-colors ${
+            className={`flex items-center gap-1 h-5 px-2.5 text-tiny tracking-wider uppercase font-semibold transition-colors ${
               tab === "plan" ? "bg-accent-soft text-accent" : "text-text-4 hover:text-text"
             }`}
           >
@@ -409,7 +409,7 @@ export function QueryPlanViewer({ result, sql, onClose, onApplySql }: QueryPlanV
           </button>
           <button
             onClick={() => setTab("ai")}
-            className={`flex items-center gap-1 h-5 px-2.5 text-[9px] tracking-wider uppercase font-semibold transition-colors ${
+            className={`flex items-center gap-1 h-5 px-2.5 text-tiny tracking-wider uppercase font-semibold transition-colors ${
               tab === "ai" ? "bg-accent-soft text-accent" : "text-text-4 hover:text-text"
             }`}
           >
@@ -420,7 +420,7 @@ export function QueryPlanViewer({ result, sql, onClose, onApplySql }: QueryPlanV
         <div className="ml-auto flex items-center gap-1.5">
           <button
             onClick={copyPlan}
-            className="flex items-center gap-1.5 h-6 px-2.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-[10px] tracking-wider uppercase"
+            className="flex items-center gap-1.5 h-6 px-2.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-tiny tracking-wider uppercase"
           >
             <Copy size={11} /> JSON
           </button>

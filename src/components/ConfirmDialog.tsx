@@ -44,12 +44,12 @@ export function ConfirmDialog({
               <Warning size={16} weight="bold" className="text-bad" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-[13px] font-semibold text-text">{title}</h3>
-              <p className="mt-1 text-[12px] text-text-3 leading-relaxed">{message}</p>
+              <h3 className="text-body-lg font-semibold text-text">{title}</h3>
+              <p className="mt-1 text-body text-text-3 leading-relaxed">{message}</p>
               {items && items.length > 0 && (
                 <ul className="mt-2 max-h-32 overflow-auto space-y-0.5">
                   {items.map((item) => (
-                    <li key={item} className="text-[11.5px] font-mono text-text-2 truncate">
+                    <li key={item} className="text-small font-mono text-text-2 truncate">
                       {item}
                     </li>
                   ))}
@@ -66,7 +66,7 @@ export function ConfirmDialog({
                 onChange={(e) => setCascade(e.target.checked)}
                 className="accent-bad w-3.5 h-3.5 rounded cursor-pointer"
               />
-              <span className="text-[12px] text-text-3 group-hover:text-text transition-colors select-none">
+              <span className="text-body text-text-3 group-hover:text-text transition-colors select-none">
                 CASCADE — also drop dependent objects
               </span>
             </label>
@@ -76,13 +76,13 @@ export function ConfirmDialog({
         <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-line-soft bg-inset">
           <button
             onClick={onCancel}
-            className="h-7 px-3.5 rounded text-[12px] font-medium text-text-3 hover:text-text hover:bg-hover border border-line transition-colors"
+            className="h-7 px-3.5 rounded text-body font-medium text-text-3 hover:text-text hover:bg-hover border border-line transition-colors"
           >
             Cancel
           </button>
           <button
             onClick={() => onConfirm(cascade)}
-            className="h-7 px-3.5 rounded text-[12px] font-medium text-white bg-bad hover:bg-bad/80 transition-colors"
+            className="h-7 px-3.5 rounded text-body font-medium text-white bg-bad hover:bg-bad/80 transition-colors"
           >
             {confirmLabel}
           </button>
