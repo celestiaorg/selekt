@@ -976,16 +976,14 @@ pub async fn get_foreign_keys(
                     JOIN pg_class t      ON t.oid  = con.conrelid
                     JOIN pg_namespace n  ON n.oid  = t.relnamespace
                     JOIN pg_class fc     ON fc.oid = con.confrelid
-                    JOIN pg_namespace fn ON fn.oid = fc.relnamespace,
-                    LATERAL unnest(con.conkey)  WITH ORDINALITY AS ck(num, ord),
-                    LATERAL unnest(con.confkey) WITH ORDINALITY AS fk(num, ord)
-                    JOIN pg_attribute att  ON att.attrelid  = t.oid  AND att.attnum = ck.num
-                    JOIN pg_attribute fatt ON fatt.attrelid = fc.oid AND fatt.attnum = fk.num
+                    JOIN pg_namespace fn ON fn.oid = fc.relnamespace
+                    CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(num, fnum, ord)
+                    JOIN pg_attribute att  ON att.attrelid  = t.oid  AND att.attnum = k.num
+                    JOIN pg_attribute fatt ON fatt.attrelid = fc.oid AND fatt.attnum = k.fnum
                     WHERE con.contype = 'f'
                       AND n.nspname  = $1
                       AND t.relname  = $2
-                      AND ck.ord     = fk.ord
-                    ORDER BY con.conname, ck.ord
+                    ORDER BY con.conname, k.ord
                     "#,
                     &[&schema, &table],
                 )
@@ -7136,15 +7134,13 @@ pub async fn get_schema_foreign_keys(
                     JOIN pg_class t      ON t.oid  = con.conrelid
                     JOIN pg_namespace n  ON n.oid  = t.relnamespace
                     JOIN pg_class fc     ON fc.oid = con.confrelid
-                    JOIN pg_namespace fn ON fn.oid = fc.relnamespace,
-                    LATERAL unnest(con.conkey)  WITH ORDINALITY AS ck(num, ord),
-                    LATERAL unnest(con.confkey) WITH ORDINALITY AS fk(num, ord)
-                    JOIN pg_attribute att  ON att.attrelid  = t.oid  AND att.attnum = ck.num
-                    JOIN pg_attribute fatt ON fatt.attrelid = fc.oid AND fatt.attnum = fk.num
+                    JOIN pg_namespace fn ON fn.oid = fc.relnamespace
+                    CROSS JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(num, fnum, ord)
+                    JOIN pg_attribute att  ON att.attrelid  = t.oid  AND att.attnum = k.num
+                    JOIN pg_attribute fatt ON fatt.attrelid = fc.oid AND fatt.attnum = k.fnum
                     WHERE con.contype = 'f'
                       AND n.nspname  = $1
-                      AND ck.ord     = fk.ord
-                    ORDER BY t.relname, con.conname, ck.ord
+                    ORDER BY t.relname, con.conname, k.ord
                     "#,
                     &[&schema],
                 )
