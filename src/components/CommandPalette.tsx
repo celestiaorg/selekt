@@ -12,6 +12,7 @@ import {
   Sparkle,
   Pulse,
   ClockCounterClockwise,
+  Keyboard,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import { disconnectDb } from "@/lib/commands";
@@ -225,6 +226,17 @@ export function CommandPalette() {
           setOpen(false);
         },
       }] : []),
+      {
+        id: "cmd-shortcuts",
+        kind: "command",
+        label: "Keyboard Shortcuts",
+        hint: "⌘/",
+        icon: Keyboard,
+        run: () => {
+          useStore.getState().setShortcutsOpen(true);
+          setOpen(false);
+        },
+      },
       {
         id: "cmd-settings",
         kind: "command",

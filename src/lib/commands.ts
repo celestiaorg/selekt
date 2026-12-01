@@ -585,3 +585,18 @@ export async function pgRestoreBackup(
 ): Promise<string> {
   return invoke("pg_restore_backup", { host, port, database, user, password });
 }
+
+export interface AiCompleteSqlRequest {
+  prefix: string;
+  suffix: string;
+  schema_context: string;
+  provider: string;
+  api_key: string;
+  model?: string;
+  base_url?: string;
+  db_type?: string;
+}
+
+export async function aiCompleteSql(request: AiCompleteSqlRequest): Promise<string> {
+  return invoke("ai_complete_sql", { request });
+}

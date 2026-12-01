@@ -45,6 +45,7 @@ export function QueryHistory() {
   const [saved, setSaved] = useState<SavedQueryRow[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
+  const [snippet, setSnippet] = useState<{ sql: string; run: boolean } | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadHistory = useCallback(
@@ -82,11 +83,13 @@ export function QueryHistory() {
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      if (snippet) setSnippet(null);
+      else setOpen(false);
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
+  }, [open, setOpen, snippet]);
 
   function onSearchChange(val: string) {
     setSearch(val);
@@ -123,6 +126,12 @@ export function QueryHistory() {
       useStore.getState().setQueryError(String(e));
       useStore.getState().setQueryResult(null);
     }
+  }
+
+  function openSaved(sql: string, run: boolean) {
+    if (placeholderNames(sql).length > 0) setSnippet({ sql, run });
+    else if (run) runQuery(sql);
+    else loadIntoEditor(sql);
   }
 
   function copySql(sql: string) {
@@ -239,6 +248,20 @@ export function QueryHistory() {
           </div>
         </div>
 
+        {snippet && (
+          <SnippetForm
+            key={snippet.sql}
+            sql={snippet.sql}
+            run={snippet.run}
+            onCancel={() => setSnippet(null)}
+            onSubmit={(sql) => {
+              setSnippet(null);
+              if (snippet.run) runQuery(sql);
+              else loadIntoEditor(sql);
+            }}
+          />
+        )}
+
         {/* Search (history tab) */}
         {tab === "history" && (
           <div className="shrink-0 px-5 py-2.5 border-b border-line-soft">
@@ -291,7 +314,7 @@ export function QueryHistory() {
           ) : saved.length === 0 ? (
             <EmptyState
               label="No saved queries"
-              sub="Save queries from history or the editor"
+              sub="Save queries from history or the editor. Use ${name} for template placeholders."
             />
           ) : (
             <div className="py-1">
@@ -299,8 +322,9 @@ export function QueryHistory() {
                 <SavedEntry
                   key={entry.id}
                   entry={entry}
-                  onLoad={() => loadIntoEditor(entry.sql)}
-                  onRun={() => runQuery(entry.sql)}
+                  onLoad={() => openSaved(entry.sql, false)}
+                  onEdit={() => loadIntoEditor(entry.sql)}
+                  onRun={() => openSaved(entry.sql, true)}
                   onCopy={() => copySql(entry.sql)}
                   onUpdate={(name, sql) =>
                     savedQueryUpdate(entry.id, name, sql).then(() => loadSaved())
@@ -501,6 +525,7 @@ function HistoryEntry({
 function SavedEntry({
   entry,
   onLoad,
+  onEdit,
   onRun,
   onCopy,
   onUpdate,
@@ -508,6 +533,7 @@ function SavedEntry({
 }: {
   entry: SavedQueryRow;
   onLoad: () => void;
+  onEdit: () => void;
   onRun: () => void;
   onCopy: () => void;
   onUpdate: (name: string, sql: string) => Promise<void>;
@@ -575,7 +601,7 @@ function SavedEntry({
 
         {/* Actions */}
         <div className="flex items-center gap-1 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
-          <SmBtn onClick={onLoad}>
+          <SmBtn onClick={onEdit}>
             <PencilSimple size={10} weight="bold" />
             Edit
           </SmBtn>
@@ -738,4 +764,70 @@ function formatTimestamp(ts: string): string {
   } catch {
     return ts;
   }
+}
+
+const PLACEHOLDER_RE = /\$\{(\w+)\}/g;
+
+function placeholderNames(sql: string): string[] {
+  return [...new Set(Array.from(sql.matchAll(PLACEHOLDER_RE), (m) => m[1]))];
+}
+
+function SnippetForm({
+  sql,
+  run,
+  onSubmit,
+  onCancel,
+}: {
+  sql: string;
+  run: boolean;
+  onSubmit: (sql: string) => void;
+  onCancel: () => void;
+}) {
+  const names = placeholderNames(sql);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const filled = sql.replace(PLACEHOLDER_RE, (_, n: string) => values[n] ?? "");
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit(filled);
+      }}
+      className="shrink-0 px-5 py-3 border-b border-accent/20 bg-accent-faint space-y-2 animate-fade-in"
+    >
+      <div className="label-eyebrow text-accent/80">Fill in placeholders</div>
+      {names.map((n, i) => (
+        <label key={n} className="flex items-center gap-3">
+          <span className="w-28 shrink-0 font-mono text-[11px] text-text-2 truncate">{n}</span>
+          <input
+            autoFocus={i === 0}
+            value={values[n] ?? ""}
+            onChange={(e) => setValues((v) => ({ ...v, [n]: e.target.value }))}
+            className="flex-1 min-w-0 h-7 px-2 rounded bg-inset border border-line-soft font-mono text-[12px] text-text focus:border-accent transition-colors"
+          />
+        </label>
+      ))}
+      <p className="text-[10px] text-warn leading-relaxed">
+        Values are inserted as raw SQL, not escaped. Quote strings yourself, e.g. 'abc'.
+      </p>
+      <pre className="max-h-32 overflow-auto font-mono text-[11px] text-text-2 leading-relaxed whitespace-pre-wrap break-all bg-inset border border-line-soft rounded px-2 py-1.5">
+        {highlightSql(filled)}
+      </pre>
+      <div className="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="h-6 px-3 rounded text-[10px] tracking-wider uppercase font-semibold text-text-3 hover:text-text hover:bg-hover transition-colors"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          className="h-6 px-3 rounded bg-accent text-bg text-[10px] tracking-wider uppercase font-bold hover:bg-accent-bright transition-colors"
+        >
+          {run ? "Run" : "Insert"}
+        </button>
+      </div>
+    </form>
+  );
 }

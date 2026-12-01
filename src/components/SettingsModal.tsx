@@ -221,6 +221,28 @@ export function SettingsModal() {
                 />
               </button>
             </div>
+            <div className="flex items-center justify-between gap-4 mt-4">
+              <div className="min-w-0">
+                <div className="text-[12px] text-text font-medium">AI autocomplete</div>
+                <p className="text-[11px] text-text-3 mt-0.5">Suggest ghost text after a typing pause (Tab accepts, Esc dismisses). Each suggestion uses AI tokens.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!!s.autocomplete}
+                aria-label="AI autocomplete"
+                onClick={() => setS({ ...s, autocomplete: !s.autocomplete })}
+                className={`relative shrink-0 w-[36px] h-[20px] rounded-full transition-colors ${
+                  s.autocomplete ? "bg-accent" : "bg-line-strong"
+                }`}
+              >
+                <span
+                  className={`absolute top-[2px] left-[2px] w-[16px] h-[16px] rounded-full bg-white shadow-sm transition-transform ${
+                    s.autocomplete ? "translate-x-[16px]" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
           </section>
 
           <section className="pt-2 border-t border-line-strong/50">
