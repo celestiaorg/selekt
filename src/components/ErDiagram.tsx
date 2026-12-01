@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowsClockwise } from "@phosphor-icons/react";
+import { ArrowsClockwise, CornersOut, MagnifyingGlassMinus, MagnifyingGlassPlus } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import { getColumns, getSchemaForeignKeys, getTables } from "@/lib/commands";
 import type { ColumnDetail, ForeignKeyDetail } from "@/lib/types";
@@ -10,6 +10,8 @@ const ROW_H = 20;
 const GAP_X = 90;
 const GAP_Y = 60;
 const PAD = 40;
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 3;
 
 interface ErTable {
   name: string;
@@ -41,6 +43,40 @@ export function ErDiagram({ schema }: { schema: string }) {
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
   const drag = useRef<{ name: string; dx: number; dy: number } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef(1);
+  const [zoom, setZoom] = useState(1);
+
+  function zoomTo(next: number, anchorX?: number, anchorY?: number) {
+    const el = scrollRef.current;
+    if (!el) return;
+    const prev = zoomRef.current;
+    const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
+    const ax = anchorX ?? el.clientWidth / 2;
+    const ay = anchorY ?? el.clientHeight / 2;
+    const cx = (el.scrollLeft + ax) / prev;
+    const cy = (el.scrollTop + ay) / prev;
+    zoomRef.current = z;
+    setZoom(z);
+    requestAnimationFrame(() => {
+      el.scrollLeft = cx * z - ax;
+      el.scrollTop = cy * z - ay;
+    });
+  }
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // Trackpad pinch arrives as ctrl+wheel; React's onWheel is passive and can't preventDefault.
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      zoomTo(zoomRef.current * Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   useEffect(() => {
     if (!connectionId) return;
@@ -115,15 +151,19 @@ export function ErDiagram({ schema }: { schema: string }) {
     const d = drag.current;
     if (!d) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.max(0, e.clientX - rect.left - d.dx);
-    const y = Math.max(0, e.clientY - rect.top - d.dy);
+    const x = Math.max(0, (e.clientX - rect.left) / zoom - d.dx);
+    const y = Math.max(0, (e.clientY - rect.top) / zoom - d.dy);
     setPos((p) => ({ ...p, [d.name]: { x, y } }));
   }
 
   function startDrag(e: React.PointerEvent, name: string) {
     const svg = (e.currentTarget as SVGElement).ownerSVGElement!;
     const rect = svg.getBoundingClientRect();
-    drag.current = { name, dx: e.clientX - rect.left - pos[name].x, dy: e.clientY - rect.top - pos[name].y };
+    drag.current = {
+      name,
+      dx: (e.clientX - rect.left) / zoom - pos[name].x,
+      dy: (e.clientY - rect.top) / zoom - pos[name].y,
+    };
     svg.setPointerCapture(e.pointerId);
   }
 
@@ -132,24 +172,63 @@ export function ErDiagram({ schema }: { schema: string }) {
       <div className="shrink-0 flex items-center gap-3 px-4 h-9 border-b border-line-soft">
         <span className="text-body text-text-2 font-medium">ER Diagram</span>
         <span className="text-small text-text-4">{schema} · {tables.length} tables</span>
+        <div className="ml-auto flex items-center gap-0.5">
+          <button
+            onClick={() => zoomTo(zoomRef.current / 1.25)}
+            className="flex items-center justify-center h-6 w-6 rounded text-text-3 hover:text-accent hover:bg-accent-soft transition-colors"
+            title="Zoom out (⌘-scroll or pinch)"
+            aria-label="Zoom out"
+          >
+            <MagnifyingGlassMinus size={13} weight="bold" />
+          </button>
+          <button
+            onClick={() => zoomTo(1)}
+            className="h-6 min-w-12 px-1 rounded text-small tabular text-text-3 hover:text-accent hover:bg-accent-soft transition-colors"
+            title="Reset to 100%"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            onClick={() => zoomTo(zoomRef.current * 1.25)}
+            className="flex items-center justify-center h-6 w-6 rounded text-text-3 hover:text-accent hover:bg-accent-soft transition-colors"
+            title="Zoom in (⌘-scroll or pinch)"
+            aria-label="Zoom in"
+          >
+            <MagnifyingGlassPlus size={13} weight="bold" />
+          </button>
+          <button
+            onClick={() => {
+              const el = scrollRef.current;
+              if (!el || !size.w || !size.h) return;
+              zoomTo(Math.min(1, el.clientWidth / size.w, el.clientHeight / size.h), 0, 0);
+              requestAnimationFrame(() => el.scrollTo(0, 0));
+            }}
+            className="flex items-center justify-center h-6 w-6 rounded text-text-3 hover:text-accent hover:bg-accent-soft transition-colors"
+            title="Fit to window"
+            aria-label="Fit to window"
+          >
+            <CornersOut size={13} weight="bold" />
+          </button>
+        </div>
         <button
           onClick={() => setReload((r) => r + 1)}
-          className="ml-auto flex items-center gap-1.5 h-6 px-2 rounded text-small text-text-3 hover:text-accent hover:bg-accent-soft transition-colors"
+          className="flex items-center gap-1.5 h-6 px-2 rounded text-small text-text-3 hover:text-accent hover:bg-accent-soft transition-colors"
           title="Reload and reset layout"
         >
           <ArrowsClockwise size={12} weight="bold" className={loading ? "animate-spin" : ""} />
           Reload
         </button>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto">
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto">
         {error ? (
           <div className="p-4 text-body text-bad">{error}</div>
         ) : !loading && tables.length === 0 ? (
           <div className="p-4 text-body text-text-3">No tables in {schema}.</div>
         ) : (
           <svg
-            width={size.w}
-            height={size.h}
+            width={size.w * zoom}
+            height={size.h * zoom}
+            viewBox={`0 0 ${size.w} ${size.h}`}
             className="select-none"
             onPointerMove={onPointerMove}
             onPointerUp={() => (drag.current = null)}
