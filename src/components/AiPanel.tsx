@@ -16,6 +16,7 @@ import {
   ChartBar,
   Paperclip,
   FileText,
+  FloppyDisk,
 } from "@phosphor-icons/react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -32,6 +33,7 @@ import {
   chatCreateSession,
   chatGetMessages,
   chatArchiveSession,
+  saveTextFile,
 } from "@/lib/commands";
 import type { AiMessage, LlmContentBlock, LlmMessageWithContents } from "@/lib/types";
 import { AiIcon } from "@/lib/icons";
@@ -125,7 +127,8 @@ function resolveAiQueryTab(): void {
   store.addTab({ id, type: "query", title: "SQL Query", query: "", aiManaged: true });
 }
 
-function handleUiAction(action: string, params: Record<string, unknown>) {
+// eslint-disable-next-line react-refresh/only-export-components
+export function handleUiAction(action: string, params: Record<string, unknown>) {
   const store = useStore.getState();
   const defaultSchema = store.activeConnection?.db_type === "sqlite" ? "main" : "public";
   const schema = (params.schema as string) || store.selectedSchema || defaultSchema;
@@ -360,6 +363,7 @@ export function AiPanel() {
   const attachmentsRef = useRef<AttachmentFile[]>([]);
   attachmentsRef.current = attachments;
   const [dragActive, setDragActive] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
   const userMessages = messages.filter((m) => m.role === "user");
 
   const addAttachments = useCallback(async (paths: string[]) => {
@@ -451,6 +455,7 @@ export function AiPanel() {
       } catch (e) {
         console.warn("[PostGraph] Failed to load chat session:", e);
       }
+      if (!cancelled) setSessionReady(true);
     })();
     return () => { cancelled = true; };
   }, [connId, setChatSessionId, setMessages]);
@@ -652,6 +657,14 @@ export function AiPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [busy, settings, ctx, queryText, queryErr, queryResult, messages, activeTab, addMsg, updateMsg, setBusy, setSettingsOpen, scrollToBottom, chatSessionId]
   );
+
+  const pendingPrompt = useStore((s) => s.aiPendingPrompt);
+  useEffect(() => {
+    if (!pendingPrompt || busy || !sessionReady) return;
+    useStore.setState({ aiPendingPrompt: null });
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    askAI(pendingPrompt);
+  }, [pendingPrompt, busy, sessionReady, askAI]);
 
   function buildSelectionContext() {
     const sel = useStore.getState().gridSelection;
@@ -1040,6 +1053,20 @@ function ConversationEntry({
           </div>
         </div>
       ))}
+      {!streaming && blocks.some((b) => b.type === "text" && b.text.trim()) && (
+        <button
+          onClick={() => {
+            const md = blocks.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n\n");
+            saveTextFile(md, "selekt-notes.md", "md")
+              .then((saved) => saved && toast.success("Saved"))
+              .catch((e) => toast.error(`Save failed: ${e}`));
+          }}
+          className="flex items-center gap-1 h-5.5 px-1.5 rounded text-text-4 hover:text-text hover:bg-hover transition-colors text-tiny tracking-wider uppercase"
+          title="Save reply as Markdown"
+        >
+          <FloppyDisk size={10} /> Save .md
+        </button>
+      )}
       {onContinue && (
         <button
           onClick={onContinue}

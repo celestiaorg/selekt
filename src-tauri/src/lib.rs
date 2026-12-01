@@ -229,6 +229,8 @@ pub fn run() {
             commands::notify_unlisten,
             commands::notify_stop,
             commands::ai_complete_sql,
+            commands::ai_troubleshoot_connection,
+            commands::save_text_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

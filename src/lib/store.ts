@@ -157,6 +157,9 @@ interface AppState {
   // Keyboard shortcut cheatsheet
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
+  // Canned AI prompts: opens the panel and AiPanel sends the pending prompt
+  aiPendingPrompt: string | null;
+  askAi: (prompt: string) => void;
 }
 
 export const useStore = create<AppState>((set) => ({
@@ -452,4 +455,6 @@ export const useStore = create<AppState>((set) => ({
 
   shortcutsOpen: false,
   setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
+  aiPendingPrompt: null,
+  askAi: (prompt) => set({ aiPanelOpen: true, aiPendingPrompt: prompt }),
 }));

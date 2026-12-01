@@ -623,3 +623,22 @@ export interface AiCompleteSqlRequest {
 export async function aiCompleteSql(request: AiCompleteSqlRequest): Promise<string> {
   return invoke("ai_complete_sql", { request });
 }
+
+export async function aiTroubleshootConnection(
+  error: string,
+  details: string,
+  settings: { provider: string; apiKey: string; model?: string; baseUrl?: string },
+): Promise<string> {
+  return invoke("ai_troubleshoot_connection", {
+    error,
+    details,
+    provider: settings.provider,
+    apiKey: settings.apiKey || "",
+    model: settings.model || null,
+    baseUrl: settings.baseUrl || null,
+  });
+}
+
+export async function saveTextFile(content: string, defaultName: string, extension: string): Promise<boolean> {
+  return invoke("save_text_file", { content, defaultName, extension });
+}

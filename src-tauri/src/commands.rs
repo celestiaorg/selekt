@@ -7344,3 +7344,63 @@ pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, St
     }
     Ok(text.trim_end().trim_end_matches("```").trim_end().to_string())
 }
+
+
+// ─── AI Connection Troubleshooter ───
+
+#[tauri::command]
+pub async fn ai_troubleshoot_connection(
+    error: String,
+    details: String,
+    provider: String,
+    api_key: String,
+    model: Option<String>,
+    base_url: Option<String>,
+) -> Result<String, String> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let system_prompt = "You are a database connection troubleshooter for a desktop SQL client. \
+        Given a connection error and the (non-secret) connection parameters, explain the most likely \
+        causes and concrete steps to fix them, most likely first. Be concise: a short markdown list, \
+        no preamble. Never ask the user to share passwords or keys.";
+    let user_message = format!("Connection error:\n{}\n\nConnection parameters:\n{}", error, details);
+    call_ai_simple(
+        &http,
+        &provider,
+        &api_key,
+        model.as_deref(),
+        base_url.as_deref(),
+        system_prompt,
+        &user_message,
+    )
+    .await
+}
+
+// ─── Save text (e.g. AI markdown) to a user-chosen file ───
+
+#[tauri::command]
+pub async fn save_text_file(
+    app: AppHandle,
+    content: String,
+    default_name: String,
+    extension: String,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let file_path = app
+        .dialog()
+        .file()
+        .set_title("Save as")
+        .add_filter(&extension.to_uppercase(), &[extension.as_str()])
+        .set_file_name(&default_name)
+        .blocking_save_file();
+    match file_path {
+        Some(path) => {
+            let p = path.into_path().map_err(|e| e.to_string())?;
+            std::fs::write(p, content).map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}

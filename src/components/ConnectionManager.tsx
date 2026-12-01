@@ -25,7 +25,7 @@ import {
   getAppSetting,
   setAppSetting,
 } from "@/lib/commands";
-import { ConnectionForm } from "./ConnectionForm";
+import { ConnectionForm, ConnectionErrorBox } from "./ConnectionForm";
 import type { ConnectionConfig } from "@/lib/types";
 import { toast } from "sonner";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -48,6 +48,7 @@ export function ConnectionManager() {
   const [editingConnection, setEditingConnection] =
     useState<ConnectionConfig | null>(null);
   const [connectingId, setConnectingId] = useState<string | null>(null);
+  const [connectError, setConnectError] = useState<{ config: ConnectionConfig; error: string } | null>(null);
   const [groups, setGroups] = useState<Record<string, string>>({});
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
@@ -119,6 +120,7 @@ export function ConnectionManager() {
 
   async function handleConnect(config: ConnectionConfig) {
     setConnectingId(config.id);
+    setConnectError(null);
     try {
       const connConfig = { ...config };
       if (!connConfig.password && connConfig.db_type !== "sqlite") {
@@ -177,6 +179,7 @@ export function ConnectionManager() {
       toast.success(`Connected to ${config.name}`);
     } catch (e) {
       toast.error(String(e));
+      setConnectError({ config, error: String(e) });
     } finally {
       setConnectingId(null);
     }
@@ -185,6 +188,7 @@ export function ConnectionManager() {
   if (showForm || editingConnection) {
     return (
       <ConnectionForm
+        connectError={connectError}
         initial={editingConnection ?? undefined}
         onSave={handleSaveOnly}
         onSaveAndConnect={handleSaveAndConnect}
@@ -260,6 +264,11 @@ export function ConnectionManager() {
 
           {/* Right column — connections list */}
           <div className="flex-1 min-w-0 max-w-[640px]">
+            {connectError && (
+              <div className="mb-4">
+                <ConnectionErrorBox key={connectError.error} error={connectError.error} getConfig={() => connectError.config} />
+              </div>
+            )}
             {savedConnections.length > 0 && (
               <div>
                 <div className="flex items-baseline justify-between mb-2 px-1">

@@ -22,6 +22,7 @@ import { disconnectDb } from "@/lib/commands";
 import { saveWorkspace } from "@/lib/workspace";
 import { AiIcon } from "@/lib/icons";
 import { toast } from "sonner";
+import { aiActions, promptText } from "@/lib/ai-actions";
 
 type ResultKind = "ai" | "table" | "view" | "function" | "command" | "prompt";
 
@@ -289,6 +290,27 @@ export function CommandPalette() {
         icon: SignOut,
         run: handleDisconnect,
       },
+      ...([
+        ["schema-health", "AI: Schema health check", () => aiActions.schemaHealthCheck(schema)],
+        ["migration", "AI: Write migration…", async () => {
+          const d = await promptText("Describe the migration", "e.g. add soft delete to orders");
+          if (d) aiActions.writeMigration(d);
+        }],
+        ["document-schema", "AI: Document schema", () => aiActions.documentSchema(schema)],
+        ["search-data", "AI: Search all data…", async () => {
+          const term = await promptText(`Search all data in ${schema}`, "Search term");
+          if (term) aiActions.searchAllData(schema, term);
+        }],
+      ] as const).map(([id, label, action]): ResultItem => ({
+        id: `cmd-ai-${id}`,
+        kind: "command",
+        label,
+        icon: Sparkle,
+        run: () => {
+          setOpen(false);
+          action();
+        },
+      })),
     ];
     commands
       .filter((c) => !q || c.label.toLowerCase().includes(q))
