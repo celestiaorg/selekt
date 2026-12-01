@@ -585,3 +585,10 @@ export async function pgRestoreBackup(
 ): Promise<string> {
   return invoke("pg_restore_backup", { host, port, database, user, password });
 }
+
+export async function getSchemaForeignKeys(
+  connectionId: string,
+  schema: string,
+): Promise<Record<string, ForeignKeyDetail[]>> {
+  return invoke("get_schema_foreign_keys", { connectionId, schema });
+}

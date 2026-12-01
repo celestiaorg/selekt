@@ -12,6 +12,8 @@ import {
   Sparkle,
   Pulse,
   ClockCounterClockwise,
+  Graph,
+  GitDiff,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
 import { disconnectDb } from "@/lib/commands";
@@ -225,6 +227,27 @@ export function CommandPalette() {
           setOpen(false);
         },
       }] : []),
+      {
+        id: "cmd-erd",
+        kind: "command",
+        label: "ER Diagram",
+        hint: schema,
+        icon: Graph,
+        run: () => {
+          addTab({ id: `erd-${schema}`, type: "erd", title: `ERD: ${schema}`, schema });
+          setOpen(false);
+        },
+      },
+      {
+        id: "cmd-schema-diff",
+        kind: "command",
+        label: "Schema Diff",
+        icon: GitDiff,
+        run: () => {
+          addTab({ id: "schema-diff", type: "schema-diff", title: "Schema Diff" });
+          setOpen(false);
+        },
+      },
       {
         id: "cmd-settings",
         kind: "command",

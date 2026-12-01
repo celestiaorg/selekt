@@ -14,6 +14,8 @@ import { CreateTableDialog } from "./CreateTableDialog";
 import { QueryHistory } from "./QueryHistory";
 import { ObjectDetail } from "./ObjectDetail";
 import { getAppSetting, setAppSetting } from "@/lib/commands";
+import { ErDiagram } from "./ErDiagram";
+import { SchemaDiff } from "./SchemaDiff";
 import {
   Panel,
   Group as PanelGroup,
@@ -115,6 +117,10 @@ export function DatabaseView() {
             </div>
           </div>
         ) : null;
+      case "erd":
+        return <ErDiagram key={activeTab.id} schema={activeTab.schema!} />;
+      case "schema-diff":
+        return <SchemaDiff />;
       default:
         return null;
     }
