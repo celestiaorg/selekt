@@ -8,6 +8,7 @@ app_url = "http://localhost:$RECUR_PORT"
 copy_files = """
 node_modules/
 src-web/node_modules/
+src-docs/node_modules/
 src-tauri/target/
 """
 env = """
@@ -21,6 +22,10 @@ cmd = '''[ -f .git ] || unset SELEKT_DB_PATH; pnpm tauri dev --config "{\"build\
 [[run]]
 name = "Web"
 cmd = "pnpm web:dev --port $RECUR_PORT"
+
+[[run]]
+name = "Docs"
+cmd = "DOCS_URL=http://localhost:$RECUR_PORT pnpm --filter selekt-docs exec vocs dev --port $RECUR_PORT"
 
 [[run]]
 name = "Lint"
