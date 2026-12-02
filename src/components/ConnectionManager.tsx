@@ -251,7 +251,7 @@ export function ConnectionManager() {
             <div className="mt-6 flex flex-col gap-2">
               <ShortcutHint keys="⌘L" label="Ask anything" />
               <ShortcutHint keys="⌘I" label="Generate SQL" />
-              <ShortcutHint keys="⌘K" label="Edit selection with AI" />
+              <ShortcutHint keys="⌘K" label="Edit selection" />
               <ShortcutHint keys="⌘F" label="Filter in natural language" />
             </div>
 
