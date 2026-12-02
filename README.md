@@ -30,6 +30,29 @@ npm run tauri dev
 npm run tauri build
 ```
 
+### Linux
+
+Install the release package for your distro (x86_64 or arm64). Releases are built on Ubuntu 24.04, so they need glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, Arch, or later.
+
+```bash
+sudo apt install ./Selekt_<version>_amd64.deb              # Debian, Ubuntu
+sudo dnf install ./Selekt-<version>-1.x86_64.rpm           # Fedora
+sudo pacman -U ./selekt-<version>-1-x86_64.pkg.tar.zst     # Arch Linux
+```
+
+Anywhere else, run the `.AppImage`. Check downloads with `sha256sum --check --ignore-missing SHA256SUMS`.
+
+Saved passwords go to the Secret Service keyring (GNOME Keyring or KWallet). Without one, Selekt keeps them in `secrets.json` next to its database, readable only by you. A password moves to the keyring the next time you save it while one is running.
+
+Building on Linux needs the WebKitGTK and D-Bus headers:
+
+```bash
+sudo apt-get install libwebkit2gtk-4.1-dev librsvg2-dev patchelf libdbus-1-dev   # Debian, Ubuntu
+sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg dbus                     # Arch Linux
+```
+
+Releases are built by `.github/workflows/release-linux.yml`: push a `v*` tag for a draft release, or run it by hand for build artifacts.
+
 ## AI Setup
 
 1. Open the app and click the gear icon

@@ -1,0 +1,105 @@
+name: Release (Linux)
+
+# Builds .deb, .rpm, .AppImage and an Arch .pkg.tar.zst for x86_64 and arm64.
+# A v* tag publishes them with a SHA256SUMS file as a draft release; a manual
+# run only keeps them as workflow artifacts.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  NFPM_VERSION: 2.49.0
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            nfpm: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            nfpm: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf libdbus-1-dev pkg-config rpm
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_${{ matrix.nfpm }}.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin nfpm
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      # linuxdeploy is itself an AppImage; runners have no FUSE to mount it.
+      - run: pnpm tauri build --bundles deb,rpm,appimage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+
+      # No Secret Service runs here, so this also covers the secrets.json fallback.
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+      - name: Arch package
+        run: |
+          B=src-tauri/target/release/bundle
+          export ARCH=${{ matrix.arch }}
+          export VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          export DEB_DATA=$(echo "$PWD"/$B/deb/*/data)
+          mkdir -p $B/arch
+          nfpm pkg --packager archlinux --config src-tauri/nfpm.yaml --target $B/arch/
+
+      - name: Install the packages on clean distros
+        if: matrix.arch == 'amd64'
+        run: |
+          B=src-tauri/target/release/bundle
+          check='l=$(command -v selekt); if ldd "$l" | grep "not found"; then exit 1; fi; ls /usr/share/applications/*.desktop'
+          docker run --rm -v "$PWD/$B:/b" debian:13 sh -ec "apt-get update -qq && apt-get install -y -qq /b/deb/*.deb >/dev/null; $check"
+          docker run --rm -v "$PWD/$B:/b" fedora:latest sh -ec "dnf install -y -q /b/rpm/*.rpm; $check"
+          docker run --rm -v "$PWD/$B:/b" archlinux:latest sh -ec "sed -i '/^\\[options\\]/a DisableSandbox' /etc/pacman.conf; pacman -Syu --noconfirm -q >/dev/null && pacman -U --noconfirm /b/arch/*.pkg.tar.zst >/dev/null; $check"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selekt-linux-${{ matrix.arch }}
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/arch/*.pkg.tar.zst
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft release with checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Selekt $GITHUB_REF_NAME" *

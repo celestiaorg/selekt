@@ -9,9 +9,7 @@ mod types;
 
 use app_db::AppDb;
 use db::create_db_manager;
-use tauri::{Emitter, Manager};
-use tauri::menu::{AboutMetadata, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
-use tauri::webview::WebviewWindowBuilder;
+use tauri::Manager;
 
 /// Running `ssh -L` processes keyed by the backend connection id that uses them.
 /// Children are spawned with `kill_on_drop`, so removing an entry stops its tunnel.
@@ -25,12 +23,13 @@ pub struct McpServerState {
 }
 
 
+#[cfg(target_os = "macos")]
 fn create_new_window(app: &tauri::AppHandle) {
     let label = format!("selekt-{}", std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis());
-    let _ = WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("/".into()))
+    let _ = tauri::webview::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("/".into()))
         .title("Selekt")
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
@@ -75,6 +74,7 @@ pub fn run() {
             if let Some(dir) = db_path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
+            commands::storage::init_secrets_file(db_path.with_file_name("secrets.json"), app.handle().clone());
             let app_db = AppDb::open(&db_path)
                 .expect("Failed to open/migrate app database");
             commands::storage::move_passwords_to_keychain(&app_db);
@@ -86,81 +86,87 @@ pub fn run() {
             log::info!("[MCP] Server listening on {}", addr);
             app.manage(McpServerState { addr, conversations });
 
-            let new_window = MenuItemBuilder::new("New Window")
-                .id("new-window")
-                .accelerator("CmdOrCtrl+N")
-                .build(app)?;
-
-            let settings = MenuItemBuilder::new("Settings...")
-                .id("settings")
-                .accelerator("CmdOrCtrl+,")
-                .build(app)?;
-
-            let app_menu = SubmenuBuilder::new(app, "Selekt")
-                .about(Some(AboutMetadata {
-                    name: Some("Selekt".into()),
-                    version: Some(env!("CARGO_PKG_VERSION").into()),
-                    short_version: None,
-                    comments: Some("A database client with intelligence".into()),
-                    ..Default::default()
-                }))
-                .separator()
-                .item(&settings)
-                .separator()
-                .hide()
-                .hide_others()
-                .show_all()
-                .separator()
-                .quit()
-                .build()?;
-
-            let file_menu = SubmenuBuilder::new(app, "File")
-                .item(&new_window)
-                .separator()
-                .close_window()
-                .build()?;
-
-            let edit_menu = SubmenuBuilder::new(app, "Edit")
-                .undo()
-                .redo()
-                .separator()
-                .cut()
-                .copy()
-                .paste()
-                .select_all()
-                .build()?;
-
-            let window_menu = SubmenuBuilder::new(app, "Window")
-                .minimize()
-                .separator()
-                .close_window()
-                .build()?;
-
-            let menu = MenuBuilder::new(app)
-                .item(&app_menu)
-                .item(&file_menu)
-                .item(&edit_menu)
-                .item(&window_menu)
-                .build()?;
-            app.set_menu(menu)?;
-
+            // Native menu bar is macOS-only; elsewhere the frontend handles these shortcuts.
             #[cfg(target_os = "macos")]
-            window_menu.set_as_windows_menu_for_nsapp()?;
+            {
+                use tauri::Emitter;
+                use tauri::menu::{AboutMetadata, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 
-            app.on_menu_event(move |app, event| {
-                match event.id().0.as_ref() {
-                    "new-window" => create_new_window(app),
-                    "settings" => {
-                        for (label, w) in app.webview_windows() {
-                            if w.is_focused().unwrap_or(false) {
-                                let _ = app.emit_to(&label, "menu-settings", ());
-                                break;
+                let new_window = MenuItemBuilder::new("New Window")
+                    .id("new-window")
+                    .accelerator("CmdOrCtrl+N")
+                    .build(app)?;
+
+                let settings = MenuItemBuilder::new("Settings...")
+                    .id("settings")
+                    .accelerator("CmdOrCtrl+,")
+                    .build(app)?;
+
+                let app_menu = SubmenuBuilder::new(app, "Selekt")
+                    .about(Some(AboutMetadata {
+                        name: Some("Selekt".into()),
+                        version: Some(env!("CARGO_PKG_VERSION").into()),
+                        short_version: None,
+                        comments: Some("A database client with intelligence".into()),
+                        ..Default::default()
+                    }))
+                    .separator()
+                    .item(&settings)
+                    .separator()
+                    .hide()
+                    .hide_others()
+                    .show_all()
+                    .separator()
+                    .quit()
+                    .build()?;
+
+                let file_menu = SubmenuBuilder::new(app, "File")
+                    .item(&new_window)
+                    .separator()
+                    .close_window()
+                    .build()?;
+
+                let edit_menu = SubmenuBuilder::new(app, "Edit")
+                    .undo()
+                    .redo()
+                    .separator()
+                    .cut()
+                    .copy()
+                    .paste()
+                    .select_all()
+                    .build()?;
+
+                let window_menu = SubmenuBuilder::new(app, "Window")
+                    .minimize()
+                    .separator()
+                    .close_window()
+                    .build()?;
+
+                let menu = MenuBuilder::new(app)
+                    .item(&app_menu)
+                    .item(&file_menu)
+                    .item(&edit_menu)
+                    .item(&window_menu)
+                    .build()?;
+                app.set_menu(menu)?;
+
+                window_menu.set_as_windows_menu_for_nsapp()?;
+
+                app.on_menu_event(move |app, event| {
+                    match event.id().0.as_ref() {
+                        "new-window" => create_new_window(app),
+                        "settings" => {
+                            for (label, w) in app.webview_windows() {
+                                if w.is_focused().unwrap_or(false) {
+                                    let _ = app.emit_to(&label, "menu-settings", ());
+                                    break;
+                                }
                             }
                         }
+                        _ => {}
                     }
-                    _ => {}
-                }
-            });
+                });
+            }
 
             Ok(())
         })

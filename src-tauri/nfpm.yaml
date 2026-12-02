@@ -1,0 +1,39 @@
+# Arch Linux package (.pkg.tar.zst), built from the files Tauri puts in its .deb.
+# CI sets ARCH (amd64 / arm64), VERSION and DEB_DATA (the unpacked .deb's data dir).
+name: selekt
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+maintainer: Selekt
+description: A PostgreSQL client with AI assistance
+license: MIT
+
+# Files only: /usr and friends belong to Arch's filesystem package.
+# Icon sizes follow tauri.conf.json bundle.icon.
+contents:
+  - src: ${DEB_DATA}/usr/bin/selekt
+    dst: /usr/bin/selekt
+    expand: true
+  - src: ${DEB_DATA}/usr/share/applications/Selekt.desktop
+    dst: /usr/share/applications/Selekt.desktop
+    expand: true
+  - src: ${DEB_DATA}/usr/share/icons/hicolor/32x32/apps/selekt.png
+    dst: /usr/share/icons/hicolor/32x32/apps/selekt.png
+    expand: true
+  - src: ${DEB_DATA}/usr/share/icons/hicolor/128x128/apps/selekt.png
+    dst: /usr/share/icons/hicolor/128x128/apps/selekt.png
+    expand: true
+  - src: ${DEB_DATA}/usr/share/icons/hicolor/256x256@2/apps/selekt.png
+    dst: /usr/share/icons/hicolor/256x256@2/apps/selekt.png
+    expand: true
+
+depends:
+  - webkit2gtk-4.1
+  - gtk3
+  - dbus
+# Saved passwords go to the Secret Service keyring when one runs (else a 0600 file);
+# pg_dump/psql/pg_restore and ssh back the backup and SSH tunnel features.
+recommends:
+  - gnome-keyring
+  - postgresql
+  - openssh

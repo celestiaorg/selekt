@@ -401,9 +401,10 @@ pub async fn start_ssh_tunnel(
     if ssh_config.auth_method == "password" {
         let password = match ssh_config.password.clone().filter(|p| !p.is_empty()) {
             Some(pw) => pw,
-            None => keyring::Entry::new("com.selekt.desktop", &format!("ssh:{connection_id}"))
-                .and_then(|e| e.get_password())
-                .map_err(|_| "No SSH password stored for this connection".to_string())?,
+            None => super::storage::keychain_get(&format!("ssh:{connection_id}"))
+                .ok()
+                .flatten()
+                .ok_or_else(|| "No SSH password stored for this connection".to_string())?,
         };
         let exe = std::env::current_exe().map_err(|e| format!("Failed to locate app binary: {e}"))?;
         cmd.env("SSH_ASKPASS", exe)

@@ -5,14 +5,17 @@ import { DatabaseView } from "./components/DatabaseView";
 import { CommandPalette } from "./components/CommandPalette";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { Tooltips } from "./components/Tooltips";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { applyTheme, DEFAULT_THEME } from "./lib/themes";
 import { saveWorkspace } from "./lib/workspace";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
 import {
   listSavedConnections,
   getAppSetting,
   getSecret,
+  createNewWindow,
+  isMac,
 } from "./lib/commands";
 import { migrateAiSettings } from "@/lib/ai-providers";
 import { uuidv7 } from "@/lib/uuid";
@@ -80,6 +83,16 @@ export default function App() {
     return () => { unlisten.then((f) => f()); };
   }, [setSettingsOpen]);
 
+  useEffect(() => {
+    const unlisten = listen<string>("secrets-file-fallback", ({ payload }) => {
+      toast.warning("No system keyring found", {
+        description: `Passwords are saved in ${payload}, readable only by you. Start GNOME Keyring or KWallet to use the keyring instead.`,
+        duration: 15000,
+      });
+    });
+    return () => { unlisten.then((f) => f()); };
+  }, []);
+
   // Persist workspace state per connection (debounced)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -131,6 +144,18 @@ export default function App() {
         e.preventDefault();
         const { shortcutsOpen, setShortcutsOpen } = useStore.getState();
         setShortcutsOpen(!shortcutsOpen);
+        return;
+      }
+      // On macOS the native menu owns these accelerators.
+      if (!isMac && e.ctrlKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        createNewWindow();
+        return;
+      }
+      if (!isMac && e.ctrlKey && e.key === ",") {
+        e.preventDefault();
+        const { settingsOpen } = useStore.getState();
+        setSettingsOpen(!settingsOpen);
         return;
       }
       if (mod && e.key.toLowerCase() === "p") {

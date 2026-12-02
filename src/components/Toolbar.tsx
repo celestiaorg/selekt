@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { GearSix, SignOut, MagnifyingGlass, Pulse, ClockCounterClockwise, ArrowsLeftRight, DownloadSimple, UploadSimple, Database } from "@phosphor-icons/react";
 import { AiIcon } from "@/lib/icons";
 import { useStore } from "@/lib/store";
-import { disconnectDb, getConnectionPassword, pgDumpBackup, pgRestoreBackup } from "@/lib/commands";
+import { disconnectDb, getConnectionPassword, isMac, pgDumpBackup, pgRestoreBackup } from "@/lib/commands";
 import { saveWorkspace } from "@/lib/workspace";
 import { toast } from "sonner";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -56,7 +56,7 @@ export function Toolbar() {
       <div className="grain" />
 
       {/* macOS traffic light gutter */}
-      <div className="w-[78px] shrink-0" />
+      {isMac && <div className="w-[78px] shrink-0" />}
 
       {/* Brand mark + connection identity */}
       {conn && (

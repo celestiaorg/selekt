@@ -27,6 +27,8 @@ import type {
   LlmMessageWithContents,
 } from "./types";
 
+export const isMac = navigator.userAgent.includes("Mac");
+
 export function createNewWindow() {
   new WebviewWindow(`selekt-${Date.now()}`, {
     url: "/",

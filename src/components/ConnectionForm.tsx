@@ -253,7 +253,7 @@ export function ConnectionForm({
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Enter" && e.metaKey) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       handleSaveAndConnect();
     } else if (e.key === "Enter") {

@@ -35,7 +35,7 @@ DB tools are defined once in `ai/tools.rs` (MCP shape, with the OpenAI form deri
 
 ## Local Persistence
 
-App-level data (chat history, query history, saved queries) uses SQLite via `src-tauri/src/app_db.rs`. Connection details live in the `connection` table; passwords live only in the OS keychain (service `com.selekt.desktop`, key `conn:<id>`). On startup, any passwords left in the old `connection.password` column are moved to the keychain and the column is dropped. Workspace state (open tabs, editor text) persists per-connection via `src/lib/workspace.ts`.
+App-level data (chat history, query history, saved queries) uses SQLite via `src-tauri/src/app_db.rs`. Connection details live in the `connection` table; passwords live in the OS keychain (service `com.selekt.desktop`, key `conn:<id>`). On Linux without a Secret Service they fall back to a `0600` `secrets.json` beside the app database; go through `keychain_store` / `keychain_get` / `keychain_delete` in `commands/storage.rs` rather than calling `keyring` directly. On startup, any passwords left in the old `connection.password` column are moved to the keychain and the column is dropped. Workspace state (open tabs, editor text) persists per-connection via `src/lib/workspace.ts`.
 
 AI chat turns are recorded for every provider through `src-tauri/src/recorder.rs` (prompt + `<context>`, thinking, text, tool calls, full tool results, in stream order) so any chat can be rebuilt from `llm_message` / `llm_message_content`. New providers feed the recorder; they don't write messages themselves. Replays choose what to send: `history_to_openai` rebuilds messages as sent, `with_transcript` (fresh provider sessions) drops thinking and stale context.
 

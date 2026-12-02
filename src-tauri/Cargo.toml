@@ -40,3 +40,8 @@ tauri-plugin-shell = "2.3.5"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 csv = "1"
 include_dir = "0.7.4"
+
+# Static OpenSSL on Linux: distros are moving from libssl.so.3 to .so.4 (Arch already has),
+# so a dynamically linked build only runs where its build host's major version exists.
+[target.'cfg(target_os = "linux")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
