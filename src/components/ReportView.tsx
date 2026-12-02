@@ -37,20 +37,22 @@ function PartialNote({ shown, className }: { shown: number; className: string })
   return <div className={`text-tiny text-warn ${className}`}>Partial: only the first {shown} rows were used</div>;
 }
 
-function Card({ title, icon, sql, fill, partial, children }: {
+function Card({ title, icon, sql, fill, partial, action, children }: {
   title?: string;
   icon: ReactNode;
   sql?: string;
   fill?: boolean;
   partial?: number | null;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className={`rounded border border-line bg-inset overflow-hidden flex flex-col ${fill ? "h-full" : ""}`}>
-      <div className="shrink-0 flex items-center px-3 h-8 bg-panel-2 border-b border-line-soft">
+      <div className="shrink-0 flex items-center justify-between gap-2 px-3 h-8 bg-panel-2 border-b border-line-soft">
         <span className="label-eyebrow text-accent/80 flex items-center gap-2 truncate">
           {icon} {title}
         </span>
+        {action}
       </div>
       <div className="flex-1 min-h-0">{children}</div>
       {partial != null && <PartialNote shown={partial} className="shrink-0 px-3 h-7 flex items-center border-t border-line-soft" />}
@@ -249,11 +251,11 @@ function Pivot({ block, heatmap }: { block: ReportBlock; heatmap: boolean }) {
   );
 }
 
-function Block({ block }: { block: ReportBlock }) {
+export function Block({ block, action }: { block: ReportBlock; action?: ReactNode }) {
   if (block.type === "markdown") return <Fmt content={block.text ?? ""} />;
   if (block.error) {
     return (
-      <Card icon={<Warning size={10} weight="fill" />} title={block.title || "Query failed"} sql={block.sql} fill>
+      <Card icon={<Warning size={10} weight="fill" />} title={block.title || "Query failed"} sql={block.sql} fill action={action}>
         <div className="p-3 font-mono text-small text-bad whitespace-pre-wrap">{block.error}</div>
       </Card>
     );
@@ -261,21 +263,21 @@ function Block({ block }: { block: ReportBlock }) {
   if (block.type === "kpi") return <Kpi block={block} />;
   if (block.type === "table") {
     return (
-      <Card icon={<Table size={10} weight="fill" />} title={block.title || "Results"} sql={block.sql} fill partial={partialRows(block)}>
+      <Card icon={<Table size={10} weight="fill" />} title={block.title || "Results"} sql={block.sql} fill partial={partialRows(block)} action={action}>
         <DataTable block={block} />
       </Card>
     );
   }
   if (block.type === "pivot" || block.type === "heatmap") {
     return (
-      <Card icon={<GridFour size={10} weight="fill" />} title={block.title} sql={block.sql} fill partial={partialRows(block)}>
+      <Card icon={<GridFour size={10} weight="fill" />} title={block.title} sql={block.sql} fill partial={partialRows(block)} action={action}>
         <Pivot block={block} heatmap={block.type === "heatmap"} />
       </Card>
     );
   }
   if (block.type === "map") {
     return (
-      <Card icon={<GlobeHemisphereWest size={10} weight="fill" />} title={block.title} sql={block.sql} fill partial={partialRows(block)}>
+      <Card icon={<GlobeHemisphereWest size={10} weight="fill" />} title={block.title} sql={block.sql} fill partial={partialRows(block)} action={action}>
         <div className="p-3 h-96">
           <Suspense fallback={null}>
             <ReportMap block={block} />
@@ -287,7 +289,7 @@ function Block({ block }: { block: ReportBlock }) {
   const cols = block.columns ?? [];
   const data = (block.rows ?? []).map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
   return (
-    <Card icon={<ChartBar size={10} weight="fill" />} title={block.title} sql={block.sql} fill partial={partialRows(block)}>
+    <Card icon={<ChartBar size={10} weight="fill" />} title={block.title} sql={block.sql} fill partial={partialRows(block)} action={action}>
       <div className="p-3 h-72">
         {data.length ? (
           <AiChart

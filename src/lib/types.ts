@@ -135,7 +135,7 @@ export interface Tab {
   queryResult?: QueryResult | null;
   queryError?: string | null;
   suggestedFix?: { original: string; fixed: string; explanation: string } | null;
-  chartData?: ChartSpec | null;
+  widget?: ReportBlock;
   reportId?: string;
   reportRev?: number;
   aiManaged?: boolean;
@@ -242,7 +242,7 @@ export interface AiMessage {
   modelId?: string;
   inputTokens?: number;
   outputTokens?: number;
-  charts?: ChartSpec[];
+  widgets?: ReportBlock[];
   reports?: { id: string; title: string }[];
   thinking?: boolean;
   toolLimitHit?: boolean;

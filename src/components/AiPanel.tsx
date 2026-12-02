@@ -15,7 +15,6 @@ import {
   CaretRight,
   Play,
   ArrowsOut,
-  ChartBar,
   Paperclip,
   FileText,
   FloppyDisk,
@@ -24,7 +23,7 @@ import {
 } from "@phosphor-icons/react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import { AiChart } from "./AiChart";
+import { Block } from "./ReportView";
 import { openReportTab, useStore, type Chat } from "@/lib/store";
 import {
   aiAssistStream,
@@ -237,9 +236,6 @@ export function handleUiAction(action: string, params: Record<string, unknown>) 
       const rows = qr.rows.map((r) => r.map((v) => v ?? "NULL").join("\t")).join("\n");
       navigator.clipboard.writeText(`${header}\n${rows}`);
       toast.success(`Copied ${qr.row_count} rows to clipboard`);
-      break;
-    }
-    case "show_chart": {
       break;
     }
     case "filter_table": {
@@ -885,10 +881,10 @@ function ChatView({ chatId }: { chatId: string }) {
               scroll();
             } else if (event.event === "UiAction") {
               const actionParams = JSON.parse(event.data.params);
-              if (event.data.action === "show_chart") {
+              if (event.data.action === "show_widget") {
                 const current = useStore.getState().chats[chatId]?.messages.find((m) => m.id === assistantId);
-                const charts = [...(current?.charts ?? []), actionParams as import("@/lib/types").ChartSpec];
-                updateMsg(assistantId, { charts });
+                const widgets = [...(current?.widgets ?? []), actionParams as import("@/lib/types").ReportBlock];
+                updateMsg(assistantId, { widgets });
                 scroll();
               } else if (event.data.action === "show_report") {
                 const report = actionParams as { id: string; title: string };
@@ -1189,7 +1185,7 @@ function ConversationEntry({
   onContinue?: () => void;
   onFork?: () => void;
 }) {
-  const { role, blocks, thinking, charts, reports } = message;
+  const { role, blocks, thinking, widgets, reports } = message;
 
   if (role === "user") {
     const userText = blocks.filter((b): b is import("@/lib/types").LlmContentBlock & { type: "text" } => b.type === "text").map((b) => b.text).join("\n");
@@ -1265,38 +1261,25 @@ function ConversationEntry({
           <span>Analyzing results&#x2026;</span>
         </div>
       )}
-      {charts?.map((ch, ci) => (
-        <div key={ci} className="rounded border border-line bg-inset overflow-hidden">
-          <div className="flex items-center justify-between px-3 h-8 bg-panel-2 border-b border-line-soft">
-            <span className="label-eyebrow text-accent/80 flex items-center gap-2">
-              <ChartBar size={10} weight="fill" /> {ch.title}
-            </span>
+      {widgets?.map((w, wi) => (
+        <Block
+          key={wi}
+          block={w}
+          action={
             <button
               onClick={() => {
                 const store = useStore.getState();
-                const id = `chart-${message.id}-${ci}`;
-                const existing = store.tabs.find((t) => t.id === id);
-                if (existing) {
-                  store.setActiveTab(id);
-                } else {
-                  store.addTab({
-                    id,
-                    type: "chart" as import("@/lib/types").TabType,
-                    title: ch.title,
-                    chartData: ch,
-                  });
-                }
+                const id = `widget-${message.id}-${wi}`;
+                if (store.tabs.some((t) => t.id === id)) store.setActiveTab(id);
+                else store.addTab({ id, type: "chart", title: w.title || "Widget", widget: w });
               }}
               className="flex items-center gap-1 px-2 h-5.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-tiny tracking-wider uppercase"
               title="Open in tab"
             >
               <ArrowsOut size={10} /> Expand
             </button>
-          </div>
-          <div className="p-2">
-            <AiChart spec={ch} height={200} />
-          </div>
-        </div>
+          }
+        />
       ))}
       {reports?.map((r) => (
         <button
@@ -1402,6 +1385,8 @@ function formatToolSummary(name: string, input: string): { label: string; detail
     case "show_chart":
     case "query_chart":
       return { label: "Show chart", detail: (parsed.title as string) || "" };
+    case "show_widget":
+      return { label: `Show ${String((parsed.type === "chart" && parsed.chart_type) || parsed.type || "widget").replace(/_/g, " ")}`, detail: (parsed.title as string) || "" };
     default:
       return { label: name.replace(/_/g, " "), detail: truncate(input, 60) };
   }

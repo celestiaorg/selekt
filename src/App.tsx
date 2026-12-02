@@ -101,7 +101,7 @@ export default function App() {
         const tabs = s.tabs
           .filter((t) => t.type !== "chart" && t.type !== "activity" && t.type !== "notify")
           .map((t) => {
-            const { queryResult, queryError, suggestedFix, chartData, ...rest } = t;
+            const { queryResult, queryError, suggestedFix, widget, ...rest } = t;
             return t.id === s.activeTabId && t.type === "query"
               ? { ...rest, query: s.queryText }
               : rest;

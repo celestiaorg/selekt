@@ -6,7 +6,6 @@ import { TabBar } from "./TabBar";
 import { DataGrid } from "./DataGrid";
 import { TableStructure } from "./TableStructure";
 import { SQLEditor } from "./SQLEditor";
-import { AiChart } from "./AiChart";
 import { ActiveSessions } from "./ActiveSessions";
 import { SettingsModal } from "./SettingsModal";
 import { AiPanel } from "./AiPanel";
@@ -17,7 +16,7 @@ import { NotifyMonitor } from "./NotifyMonitor";
 import { getAppSetting, setAppSetting } from "@/lib/commands";
 import { ErDiagram } from "./ErDiagram";
 import { SchemaDiff } from "./SchemaDiff";
-import { ReportView, ReportsList } from "./ReportView";
+import { Block, ReportView, ReportsList } from "./ReportView";
 import {
   Panel,
   Group as PanelGroup,
@@ -111,14 +110,9 @@ export function DatabaseView() {
           />
         ) : null;
       case "chart":
-        return activeTab.chartData ? (
-          <div className="h-full flex flex-col bg-inset">
-            <div className="shrink-0 flex items-center px-4 h-9 border-b border-line-soft bg-panel">
-              <span className="text-body text-text-2 font-medium">{activeTab.title}</span>
-            </div>
-            <div className="flex-1 min-h-0 p-4">
-              <AiChart spec={activeTab.chartData} height={undefined} />
-            </div>
+        return activeTab.widget ? (
+          <div className="h-full overflow-auto p-4">
+            <Block block={activeTab.widget} />
           </div>
         ) : null;
       case "report":
