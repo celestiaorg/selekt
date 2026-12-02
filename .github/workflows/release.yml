@@ -202,6 +202,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
+          find . -mindepth 2 -type f -exec mv -t . {} +
+          find . -mindepth 1 -type d -delete
           sha256sum * > SHA256SUMS
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --generate-notes --verify-tag --title "Selekt $GITHUB_REF_NAME"
           gh release upload "$GITHUB_REF_NAME" * --clobber
