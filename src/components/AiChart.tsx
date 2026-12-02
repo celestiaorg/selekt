@@ -16,6 +16,7 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
+  type PieLabelRenderProps,
 } from "recharts";
 import type { ChartSeries, ChartSpec } from "@/lib/types";
 import { formatNumber } from "@/lib/number-format";
@@ -182,7 +183,7 @@ export function AiChart({ spec, height }: { spec: ChartSpec; height?: number }) 
               strokeWidth={2}
               stroke="var(--color-inset)"
               paddingAngle={2}
-              label={({ cx, cy, midAngle, outerRadius, name, percent }: any) => {
+              label={({ cx, cy, midAngle = 0, outerRadius, name, percent }: PieLabelRenderProps) => {
                 const RADIAN = Math.PI / 180;
                 const radius = Number(outerRadius) + 16;
                 const x = Number(cx) + radius * Math.cos(-midAngle * RADIAN);

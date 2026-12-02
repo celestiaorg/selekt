@@ -7,7 +7,6 @@ import {
   PuzzlePiece,
   CircleNotch,
   Copy,
-  ArrowsClockwise,
   UserCircle,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
@@ -553,8 +552,7 @@ const ICON_MAP: Record<ObjectKind, { icon: typeof FnIcon; color: string; label: 
   role: { icon: UserCircle, color: "text-info", label: "Role" },
 };
 
-export function ObjectDetail({ kind, schema, name, meta }: ObjectDetailProps) {
-  const connId = useStore((s) => s.activeConnectionId);
+export function ObjectDetail({ kind, schema, name }: ObjectDetailProps) {
   const { icon: Icon, color, label } = ICON_MAP[kind];
 
   return (

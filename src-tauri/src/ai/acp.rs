@@ -333,7 +333,7 @@ fn permission_reply(params: &Value) -> Value {
                 prefix.is_empty()
                     || (prefix.ends_with(is_sep)
                         && prefix.chars().all(|c| c.is_alphanumeric() || is_sep(c))
-                        && prefix.split(is_sep).filter(|s| !s.is_empty()).last() == Some("selekt"))
+                        && prefix.split(is_sep).rfind(|s| !s.is_empty()) == Some("selekt"))
             })
         })
     };

@@ -38,8 +38,9 @@ export function SettingsModal() {
       const { apiKey, baseUrl } = useStore.getState().aiSettings;
       probe({ apiKey, baseUrl });
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const draftCreds = { apiKey: s.apiKey, baseUrl: s.baseUrl };
 
   useEffect(() => {

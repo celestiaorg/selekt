@@ -15,7 +15,6 @@ import {
   Link,
   ArrowSquareOut,
   ArrowsOutSimple,
-  FloppyDisk,
   X,
   Warning,
   PencilSimple,
@@ -36,7 +35,6 @@ import {
   getForeignKeys,
   applyChanges,
   executeQuery,
-  exportQueryResults,
   isSqlWhereClause,
   aiResolveFilter,
   aiGenerateSql,
@@ -359,7 +357,6 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
 
   useEffect(() => {
     if (needsLoad) load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, needsLoad]);
 
   useEffect(() => {
@@ -1083,7 +1080,6 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
                 saving={saving}
                 getCellDisplay={getCellDisplay}
                 pendingDeletes={pendingDeletes}
-                onToggleDelete={stageDelete}
                 pendingInserts={pendingInserts}
                 onInsertChange={updateInsertValue}
                 onRemoveInsert={removeInsert}
@@ -1293,7 +1289,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
                 const pkValues = getPkValues(row);
                 const setClauses = cols
                   .filter((c) => !pkCols.includes(c.name))
-                  .map((c, _i, arr) => {
+                  .map((c) => {
                     const ci = cols.indexOf(c);
                     const val = row[ci] === null ? "NULL" : esc(row[ci]!);
                     return `  ${qi(c.name)} = ${val}`;
@@ -1517,7 +1513,6 @@ function VirtualTable({
   saving,
   getCellDisplay,
   pendingDeletes,
-  onToggleDelete,
   pendingInserts,
   onInsertChange,
   onRemoveInsert,
@@ -1555,7 +1550,6 @@ function VirtualTable({
   saving: boolean;
   getCellDisplay: (ri: number, colName: string, original: string | null) => { value: string | null; edited: boolean };
   pendingDeletes: Set<number>;
-  onToggleDelete: (ri: number) => void;
   pendingInserts: PendingInsert[];
   onInsertChange: (id: string, col: string, val: string) => void;
   onRemoveInsert: (id: string) => void;

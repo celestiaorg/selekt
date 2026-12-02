@@ -1,5 +1,5 @@
 import { Reveal } from "./Reveal";
-import { AppleIcon, WindowsIcon } from "./icons";
+import { AppleIcon } from "./icons";
 
 const RELEASES_URL = "https://github.com/celestiaorg/selekt/releases/latest";
 

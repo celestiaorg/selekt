@@ -5,6 +5,10 @@
 Tauri v2 desktop app: Rust backend (`src-tauri/`) + React/TypeScript frontend (`src/`).
 State management via Zustand (`src/lib/store.ts`). Styling via Tailwind v4 with CSS custom properties for theming (`src/index.css`).
 
+## Checks
+
+`.github/workflows/ci.yml` runs per area, only when that area changes: the Rust app (`cargo fmt --check`, `clippy -D warnings`, `cargo test` in `src-tauri/`), the frontend (`src/`), the landing page (`src-web/`) and the docs (`src-docs/`). The JS areas run Prettier, ESLint and their build. Run `pnpm format` and `pnpm lint` before committing TypeScript changes.
+
 ## SQL Syntax Highlighting
 
 **Always use the built-in highlighter** at `src/lib/sql-highlight.tsx` when displaying SQL anywhere in the app — history panels, chat messages, previews, diffs, tooltips, etc.

@@ -11,7 +11,6 @@ import {
   inputValueState,
   loadingState,
   optionsFacet,
-  setInputFocus,
   setInputValue,
   setLoading,
   showCompletion,

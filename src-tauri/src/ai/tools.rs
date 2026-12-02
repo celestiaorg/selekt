@@ -267,10 +267,7 @@ pub(crate) async fn execute(
             if tool_input["sql"].as_str().is_none() {
                 return Err("Missing sql parameter".into());
             }
-            if tool_input["type"]
-                .as_str()
-                .map_or(true, |t| t == "markdown")
-            {
+            if tool_input["type"].as_str().is_none_or(|t| t == "markdown") {
                 return Err("type must be one of kpi, chart, table, pivot, heatmap, map".into());
             }
             let spec = serde_json::json!({"blocks": [tool_input]});
@@ -490,9 +487,9 @@ pub(crate) async fn execute(
             let file_path = app
                 .dialog()
                 .file()
-                .set_title(&format!("Export as {}", filter_name))
+                .set_title(format!("Export as {}", filter_name))
                 .add_filter(filter_name, &[ext])
-                .set_file_name(&format!("export.{}", ext))
+                .set_file_name(format!("export.{}", ext))
                 .blocking_save_file();
 
             match file_path {

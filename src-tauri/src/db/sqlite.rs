@@ -292,7 +292,7 @@ pub(super) fn execute_query(conn: &SqliteConn, sql: &str) -> Result<QueryResult,
     if is_mutation && !trimmed.contains("RETURNING") {
         c.execute_batch(sql)
             .map_err(|e| format!("SQLite error: {}", e))?;
-        let affected = c.changes() as u64;
+        let affected = c.changes();
         let elapsed = start.elapsed().as_millis();
         return Ok(QueryResult {
             columns: vec![],

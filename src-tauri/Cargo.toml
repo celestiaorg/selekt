@@ -45,3 +45,8 @@ include_dir = "0.7.4"
 # so a dynamically linked build only runs where its build host's major version exists.
 [target.'cfg(target_os = "linux")'.dependencies]
 openssl = { version = "0.10", features = ["vendored"] }
+
+# Tauri commands take their arguments flat from the frontend.
+[lints.clippy]
+too_many_arguments = "allow"
+type_complexity = "allow"

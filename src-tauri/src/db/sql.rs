@@ -12,7 +12,7 @@ pub(super) fn escape_conn_value(s: &str) -> String {
     if s.is_empty() {
         return "''".to_string();
     }
-    if s.contains(|c: char| c == ' ' || c == '\'' || c == '\\' || c == '=' || c == '#') {
+    if s.contains([' ', '\'', '\\', '=', '#']) {
         format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
     } else {
         s.to_string()

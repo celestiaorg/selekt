@@ -84,7 +84,6 @@ pub async fn export_query_results(
                 .collect::<Vec<_>>()
                 .join(", ");
             let table_name = sql
-                .trim()
                 .split_whitespace()
                 .skip_while(|w| w.to_uppercase() != "FROM")
                 .nth(1)
@@ -144,9 +143,9 @@ pub async fn export_query_results(
     let file_path = app
         .dialog()
         .file()
-        .set_title(&format!("Export as {}", filter_name))
+        .set_title(format!("Export as {}", filter_name))
         .add_filter(filter_name, &[ext])
-        .set_file_name(&format!("export.{}", ext))
+        .set_file_name(format!("export.{}", ext))
         .blocking_save_file();
 
     match file_path {
@@ -190,7 +189,7 @@ pub async fn pg_dump_backup(
         .file()
         .set_title("Save Backup")
         .add_filter("Backup", &[ext])
-        .set_file_name(&format!("{}.{}", database, ext))
+        .set_file_name(format!("{}.{}", database, ext))
         .blocking_save_file();
 
     let path = match file_path {
@@ -627,7 +626,7 @@ pub async fn save_text_file(
         .dialog()
         .file()
         .set_title("Save as")
-        .add_filter(&extension.to_uppercase(), &[extension.as_str()])
+        .add_filter(extension.to_uppercase(), &[extension.as_str()])
         .set_file_name(&default_name)
         .blocking_save_file();
     match file_path {

@@ -15,7 +15,7 @@ import { useStore } from "@/lib/store";
 import type { ConnectionConfig, SshConfig } from "@/lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
-import { themes, getTheme, DEFAULT_THEME } from "@/lib/themes";
+import { themes } from "@/lib/themes";
 import { aiConfigured } from "@/lib/ai-providers";
 import { uuidv7 } from "@/lib/uuid";
 
@@ -120,7 +120,6 @@ export function ConnectionForm({ connectError, initial, onSave, onSaveAndConnect
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

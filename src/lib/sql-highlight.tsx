@@ -368,5 +368,5 @@ export function highlightSql(sql: string): React.ReactNode[] {
  */
 export function formatAndHighlightSql(sql: string): React.ReactNode[][] {
   const formatted = formatSql(sql);
-  return formatted.split("\n").map((line, i) => highlightSql(line));
+  return formatted.split("\n").map((line) => highlightSql(line));
 }

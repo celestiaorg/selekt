@@ -96,7 +96,6 @@ export const inputPromptDecoration = StateField.define<DecorationSet>({
   },
   update(_old, tr) {
     const inputStateValue = tr.state.field(inputState);
-    const cs = tr.state.field(completionState);
     const options = tr.state.facet(optionsFacet);
     const decorations: Array<Range<Decoration>> = [];
 
@@ -203,7 +202,7 @@ export const diffDecoration = StateField.define<DecorationSet>({
       decorations.push(Decoration.line({ class: "cm-ai-diff-region" }).range(pos));
     }
 
-    decorations.sort((a, b) => a.from - b.from || (a as any).startSide - (b as any).startSide);
+    decorations.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
     return Decoration.set(decorations, true);
   },
   provide: (f) => EditorView.decorations.from(f),

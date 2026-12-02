@@ -488,7 +488,8 @@ export function SQLEditor() {
     setResult,
     setSuggestedFix,
     setBusy,
-    closeNlBar,
+    activeTabId,
+    updateTab,
   ]);
 
   // Cmd+I to toggle NL bar
@@ -541,7 +542,6 @@ export function SQLEditor() {
         rejectEdit: "Mod-Shift-y",
       },
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aiEnabled]);
 
   const ghostEnabled = aiEnabled && !!settings.autocomplete;

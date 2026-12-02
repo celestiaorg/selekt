@@ -37,14 +37,6 @@ interface ResultItem {
   run: () => void;
 }
 
-const PROMPT_LIBRARY: { label: string; expand: string }[] = [
-  { label: "Write a SELECT query for...", expand: "Write a SELECT query for " },
-  { label: "Explain my current query", expand: "Explain my current query" },
-  { label: "Optimize my current query", expand: "Optimize my current query" },
-  { label: "Fix the error in my query", expand: "Fix the error in my query" },
-  { label: "Suggest a JOIN between tables", expand: "Suggest a JOIN between " },
-];
-
 export function CommandPalette() {
   const open = useStore((s) => s.commandOpen);
   const setOpen = useStore((s) => s.setCommandOpen);

@@ -17,7 +17,6 @@ import {
   ArrowsOut,
   Paperclip,
   FileText,
-  FloppyDisk,
   Notebook,
   GitFork,
 } from "@phosphor-icons/react";
@@ -653,11 +652,9 @@ function ChatView({ chatId }: { chatId: string }) {
   const conn = useStore((s) => s.activeConnection);
   const ctx = useStore((s) => s.schemaContext);
   const queryText = useStore((s) => s.queryText);
-  const setQueryText = useStore((s) => s.setQueryText);
   const queryErr = useStore((s) => s.queryError);
   const queryResult = useStore((s) => s.queryResult);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
-  const gridSelection = useStore((s) => s.gridSelection);
   const selectedSchema = useStore((s) => s.selectedSchema);
   const activeTab = useStore((s) => {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
@@ -786,7 +783,6 @@ function ChatView({ chatId }: { chatId: string }) {
     el.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => el.removeEventListener("scroll", onScroll);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userMessages.length]);
 
   const scrollToBottom = useCallback(() => {
@@ -860,8 +856,8 @@ function ChatView({ chatId }: { chatId: string }) {
       const structureCtx = useStore.getState().structureViewContext;
 
       let blocks: import("@/lib/types").LlmContentBlock[] = [];
-      let toolCalls: { name: string; input: string }[] = [];
-      let toolResults: { name: string; summary: string }[] = [];
+      const toolCalls: { name: string; input: string }[] = [];
+      const toolResults: { name: string; summary: string }[] = [];
 
       try {
         let enrichedPrompt = prompt;
@@ -925,7 +921,6 @@ function ChatView({ chatId }: { chatId: string }) {
               updateMsg(assistantId, { blocks: [...blocks] });
               scroll();
             } else if (event.event === "ToolResult") {
-              const lastTc = toolCalls[toolCalls.length - 1];
               toolResults.push({ name: event.data.name, summary: event.data.summary });
               blocks.push({
                 type: "tool_result",
@@ -1089,17 +1084,6 @@ function ChatView({ chatId }: { chatId: string }) {
                           message={m}
                           isFirstInTurn={m.role === "user" && i > 0}
                           streaming={isStreaming}
-                          onInsert={(sql) => {
-                            setQueryText(sql);
-                            toast.success("Inserted into editor");
-                          }}
-                          onCopy={(sql) => {
-                            navigator.clipboard.writeText(sql);
-                            toast.success("Copied");
-                          }}
-                          onRun={(sql) => {
-                            handleUiAction("run_sql", { sql });
-                          }}
                           onContinue={
                             m.toolLimitHit && !busy ? () => askAI("Continue from where you left off.") : undefined
                           }
@@ -1255,24 +1239,16 @@ function formatDuration(ms: number): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-const DESTRUCTIVE_RE = /^\s*(DROP|TRUNCATE|DELETE\s+FROM|ALTER\s+TABLE\s+\S+\s+DROP)\b/i;
-
 function ConversationEntry({
   message,
   isFirstInTurn,
   streaming,
-  onInsert,
-  onCopy,
-  onRun,
   onContinue,
   onFork,
 }: {
   message: import("@/lib/types").AiMessage;
   isFirstInTurn?: boolean;
   streaming?: boolean;
-  onInsert: (sql: string) => void;
-  onCopy: (sql: string) => void;
-  onRun: (sql: string) => void;
   onContinue?: () => void;
   onFork?: () => void;
 }) {

@@ -46,21 +46,17 @@ export function QueryHistory() {
   const [history, setHistory] = useState<QueryHistoryRow[]>([]);
   const [saved, setSaved] = useState<SavedQueryRow[]>([]);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(false);
   const [snippet, setSnippet] = useState<{ sql: string; run: boolean } | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadHistory = useCallback(
     async (q?: string) => {
       if (!connId) return;
-      setLoading(true);
       try {
         const rows = await historyList(connId, q || null, 200, 0);
         setHistory(rows);
       } catch (e) {
         console.warn("[Selekt] history load failed:", e);
-      } finally {
-        setLoading(false);
       }
     },
     [connId],

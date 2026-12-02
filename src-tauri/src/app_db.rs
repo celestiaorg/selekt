@@ -26,7 +26,7 @@ fn run_migrations(conn: &mut Connection, through: u32) -> Result<(), rusqlite::E
     };
     let mut files: Vec<_> = MIGRATIONS_DIR
         .files()
-        .filter(|f| f.path().extension().map_or(false, |ext| ext == "sql"))
+        .filter(|f| f.path().extension().is_some_and(|ext| ext == "sql"))
         .map(|f| {
             (
                 f.path()
@@ -563,7 +563,7 @@ impl AppDb {
         offset: i64,
     ) -> Result<Vec<QueryHistoryRow>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
-        let has_search = search.map_or(false, |s| !s.is_empty());
+        let has_search = search.is_some_and(|s| !s.is_empty());
         if has_search {
             let s = search.unwrap();
             let mut stmt = conn.prepare(
