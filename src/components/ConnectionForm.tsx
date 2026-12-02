@@ -4,9 +4,6 @@ import {
   CircleNotch,
   CheckCircle,
   XCircle,
-  PlugsConnected,
-  FloppyDisk,
-  Lightning,
   Eye,
   EyeSlash,
   FolderOpen,
@@ -629,12 +626,9 @@ export function ConnectionForm({
                 type="button"
                 className="w-full flex items-center justify-center gap-2 h-10 rounded bg-accent text-bg text-small font-bold tracking-wider uppercase transition-all disabled:opacity-25 disabled:cursor-not-allowed active:scale-[0.99] hover:bg-accent-bright"
               >
-                {connecting ? (
-                  <CircleNotch size={13} className="animate-spin" />
-                ) : (
-                  <PlugsConnected size={13} weight="bold" />
-                )}
+                {connecting && <CircleNotch size={13} className="animate-spin" />}
                 {initial ? "Save & Reconnect" : "Save & Connect"}
+                <kbd className="ml-1 text-tiny font-semibold text-bg/70 border border-bg/25 rounded px-1.5 py-px">⌘↵</kbd>
               </button>
 
               <div className="grid grid-cols-2 gap-2">
@@ -644,12 +638,9 @@ export function ConnectionForm({
                   type="button"
                   className="flex items-center justify-center gap-2 h-9 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-tiny tracking-wider uppercase font-semibold transition-all disabled:opacity-25 disabled:cursor-not-allowed"
                 >
-                  {testing ? (
-                    <CircleNotch size={11} className="animate-spin" />
-                  ) : (
-                    <Lightning size={11} weight="bold" />
-                  )}
+                  {testing && <CircleNotch size={11} className="animate-spin" />}
                   Test
+                  <kbd className="ml-1 text-tiny text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">↵</kbd>
                 </button>
                 <button
                   onClick={handleSave}
@@ -657,17 +648,9 @@ export function ConnectionForm({
                   type="button"
                   className="flex items-center justify-center gap-2 h-9 rounded border border-line-soft bg-panel hover:bg-hover hover:border-line-strong text-text-2 hover:text-text text-tiny tracking-wider uppercase font-semibold transition-all disabled:opacity-25 disabled:cursor-not-allowed"
                 >
-                  {saving ? (
-                    <CircleNotch size={11} className="animate-spin" />
-                  ) : (
-                    <FloppyDisk size={11} weight="bold" />
-                  )}
+                  {saving && <CircleNotch size={11} className="animate-spin" />}
                   Save Only
                 </button>
-              </div>
-
-              <div className="text-center text-tiny text-text-4 mt-1 tracking-wider">
-                ↵ TEST · ⌘↵ SAVE & CONNECT
               </div>
             </div>
           </div>

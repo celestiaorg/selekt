@@ -13,6 +13,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { importData } from "@/lib/commands";
 import { useStore } from "@/lib/store";
 import { toast } from "sonner";
+import { Select } from "./Select";
 import type { ImportResult } from "@/lib/types";
 
 interface ImportDialogProps {
@@ -150,16 +151,17 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="label-eyebrow text-text-3 mb-1.5 block">Delimiter</label>
-                <select
+                <Select
                   value={delimiter}
-                  onChange={(e) => setDelimiter(e.target.value)}
+                  onChange={setDelimiter}
+                  options={[
+                    { value: ",", label: "Comma (,)" },
+                    { value: "\t", label: "Tab (\\t)" },
+                    { value: ";", label: "Semicolon (;)" },
+                    { value: "|", label: "Pipe (|)" },
+                  ]}
                   className="w-full h-9 px-3 rounded bg-inset border border-line-soft text-body text-text focus:border-accent transition-colors"
-                >
-                  <option value=",">Comma (,)</option>
-                  <option value="	">Tab (\t)</option>
-                  <option value=";">Semicolon (;)</option>
-                  <option value="|">Pipe (|)</option>
-                </select>
+                />
               </div>
               <div>
                 <label className="label-eyebrow text-text-3 mb-1.5 block">Header Row</label>

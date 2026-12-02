@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, GitDiff, PencilSimple } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import { Select } from "./Select";
 import { useStore } from "@/lib/store";
 import {
   connectDb,
@@ -124,32 +125,24 @@ export function SchemaDiff() {
   const sidePicker = (label: string, side: Side, set: (s: Side) => void) => (
     <div className="flex items-center gap-2">
       <span className="label-eyebrow text-text-3 w-14">{label}</span>
-      <select
+      <Select
         value={side.connId}
-        onChange={(e) => set({ connId: e.target.value, schema: "" })}
-        className="h-7 px-2 rounded bg-panel-2 border border-line text-body text-text"
-      >
-        {savedConnections.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-            {c.id === activeConnectionId ? " (active)" : ""}
-          </option>
-        ))}
-      </select>
-      <select
+        onChange={(v) => set({ connId: v, schema: "" })}
+        options={savedConnections.map((c) => ({
+          value: c.id,
+          label: c.id === activeConnectionId ? `${c.name} (active)` : c.name,
+        }))}
+        ariaLabel={`${label} connection`}
+        className="h-7 px-2 rounded bg-panel-2 border border-line text-body text-text min-w-40"
+      />
+      <Select
         value={side.schema}
-        onChange={(e) => set({ ...side, schema: e.target.value })}
-        className="h-7 px-2 rounded bg-panel-2 border border-line text-body text-text"
-      >
-        <option value="" disabled>
-          schema…
-        </option>
-        {(schemas[side.connId] ?? (side.schema ? [side.schema] : [])).map((s) => (
-          <option key={s} value={s}>
-            {s}
-          </option>
-        ))}
-      </select>
+        onChange={(v) => set({ ...side, schema: v })}
+        options={schemas[side.connId] ?? (side.schema ? [side.schema] : [])}
+        placeholder="schema…"
+        ariaLabel={`${label} schema`}
+        className="h-7 px-2 rounded bg-panel-2 border border-line text-body text-text min-w-32"
+      />
     </div>
   );
 

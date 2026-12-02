@@ -8,7 +8,7 @@ import {
   ArrowsClockwise,
   Check,
   X,
-  CaretDown,
+  ArrowRight,
   Sparkle,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { highlightSql } from "@/lib/sql-highlight";
 import { ContextMenu, CtxItem } from "./ContextMenu";
 import { aiActions } from "@/lib/ai-actions";
+import { Select } from "./Select";
 
 type StructureTab = "columns" | "indexes" | "constraints" | "stats" | "policies";
 
@@ -427,7 +428,7 @@ export function TableStructure({
                         />
                       </Td>
                       <Td>
-                        <TypeSelect
+                        <ColumnTypeSelect
                           value={editColType}
                           onChange={setEditColType}
                           isSqlite={isSqlite}
@@ -986,75 +987,81 @@ function AddColumnForm({
     ref.current?.scrollIntoView({ behavior: "smooth" });
   }, []);
 
+  const tblRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
+  const sql =
+    `ALTER TABLE ${tblRef} ADD COLUMN ${qi(name.trim() || "…")} ${type || "…"}` +
+    (nullable ? "" : " NOT NULL") +
+    (defaultVal.trim() ? ` DEFAULT ${defaultVal.trim()}` : "");
+  const canSubmit = !!name.trim() && !!type.trim();
+
   function submit() {
-    if (!name.trim()) {
-      toast.error("Column name is required");
-      return;
-    }
-    const tblRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
-    let sql = `ALTER TABLE ${tblRef} ADD COLUMN ${qi(name.trim())} ${type}`;
-    if (!nullable) sql += " NOT NULL";
-    if (defaultVal.trim()) sql += ` DEFAULT ${defaultVal.trim()}`;
-    onDone(sql, `Column "${name.trim()}" added`);
+    if (canSubmit) onDone(sql, `Column "${name.trim()}" added`);
   }
 
   return (
-    <div ref={ref} className="border-t border-line-soft bg-panel p-4 animate-fade-in">
-      <div className="flex items-center gap-2 mb-3">
+    <div
+      ref={ref}
+      className="border-t border-line-soft bg-panel p-4 animate-fade-in space-y-4"
+      onKeyDown={(e) => e.key === "Escape" && onDone("", "")}
+    >
+      <div className="flex items-center gap-2">
         <Plus size={12} weight="bold" className="text-accent" />
-        <span className="text-body font-semibold text-text">
-          Add Column
-        </span>
+        <span className="text-body font-semibold text-text">Add Column</span>
       </div>
-      <div className="grid grid-cols-[1fr_1fr_auto_1fr_auto] gap-3 items-end">
-        <FieldGroup label="Name">
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="column_name"
-            className="form-input"
-            onKeyDown={(e) => e.key === "Enter" && submit()}
-          />
-        </FieldGroup>
-        <FieldGroup label="Type">
-          <TypeSelect value={type} onChange={setType} isSqlite={isSqlite} />
-        </FieldGroup>
-        <FieldGroup label="Nullable">
-          <button
-            onClick={() => setNullable(!nullable)}
-            className={`text-small px-3 h-7 rounded border transition-colors ${
-              nullable
-                ? "text-text-3 border-line-soft hover:border-line-strong"
-                : "text-bad font-semibold border-bad/30 bg-bad-soft"
-            }`}
-          >
-            {nullable ? "yes" : "NOT NULL"}
-          </button>
-        </FieldGroup>
-        <FieldGroup label="Default">
-          <input
-            value={defaultVal}
-            onChange={(e) => setDefaultVal(e.target.value)}
-            placeholder="none"
-            className="form-input"
-            onKeyDown={(e) => e.key === "Enter" && submit()}
-          />
-        </FieldGroup>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={submit}
-            className="h-7 px-3 rounded bg-accent text-bg text-small font-semibold hover:bg-accent-bright transition-colors"
-          >
-            Add
-          </button>
-          <button
-            onClick={() => onDone("", "")}
-            className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-small"
-          >
-            Cancel
-          </button>
+
+      <div className="flex items-end gap-3">
+        <div className="flex-1 max-w-xs">
+          <FieldGroup label="Name">
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="column_name"
+              spellCheck={false}
+              className="form-input w-full"
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+            />
+          </FieldGroup>
         </div>
+        <div className="w-48">
+          <FieldGroup label="Type">
+            <ColumnTypeSelect value={type} onChange={setType} isSqlite={isSqlite} />
+          </FieldGroup>
+        </div>
+        <div className="flex-1 max-w-xs">
+          <FieldGroup label="Default">
+            <input
+              value={defaultVal}
+              onChange={(e) => setDefaultVal(e.target.value)}
+              placeholder="none"
+              spellCheck={false}
+              className="form-input w-full"
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+            />
+          </FieldGroup>
+        </div>
+        <FieldGroup label="Not null">
+          <Switch checked={!nullable} onChange={(v) => setNullable(!v)} label="Not null" />
+        </FieldGroup>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <pre className="flex-1 min-w-0 truncate px-3 h-7 leading-7 rounded border border-line-soft bg-inset font-mono text-small text-text">
+          {highlightSql(sql)}
+        </pre>
+        <button
+          onClick={() => onDone("", "")}
+          className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-small"
+        >
+          Cancel
+        </button>
+        <button
+          onClick={submit}
+          disabled={!canSubmit}
+          className="h-7 px-3 rounded bg-accent text-bg text-small font-semibold hover:bg-accent-bright transition-colors disabled:opacity-40 disabled:pointer-events-none"
+        >
+          Add Column
+        </button>
       </div>
     </div>
   );
@@ -1073,8 +1080,9 @@ function AddIndexForm({
   onDone: (sql: string, msg: string) => void;
   isSqlite?: boolean;
 }) {
-  const [name, setName] = useState(`idx_${table}_`);
-  const [selectedCols, setSelectedCols] = useState<string[]>([]);
+  const [customName, setCustomName] = useState<string | null>(null);
+  const [slots, setSlots] = useState<string[]>([""]);
+  const selectedCols = slots.filter(Boolean);
   const [unique, setUnique] = useState(false);
   const [method, setMethod] = useState("btree");
   const ref = useRef<HTMLDivElement>(null);
@@ -1083,108 +1091,91 @@ function AddIndexForm({
     ref.current?.scrollIntoView({ behavior: "smooth" });
   }, []);
 
-  function toggleCol(col: string) {
-    setSelectedCols((p) =>
-      p.includes(col) ? p.filter((c) => c !== col) : [...p, col]
-    );
-  }
+  const name =
+    customName ??
+    [unique ? "uq" : "idx", table, ...selectedCols].join("_").slice(0, 63);
+  const tblRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
+  const using = isSqlite || method === "btree" ? "" : ` USING ${method}`;
+  const sql = `CREATE ${unique ? "UNIQUE " : ""}INDEX ${qi(name.trim() || "…")} ON ${tblRef}${using} (${
+    selectedCols.length ? selectedCols.map(qi).join(", ") : "…"
+  })`;
+  const canSubmit = !!name.trim() && selectedCols.length > 0;
 
   function submit() {
-    if (!name.trim()) {
-      toast.error("Index name is required");
+    if (!canSubmit) {
+      toast.error(name.trim() ? "Select at least one column" : "Index name is required");
       return;
     }
-    if (selectedCols.length === 0) {
-      toast.error("Select at least one column");
-      return;
-    }
-    const colList = selectedCols.map(qi).join(", ");
-    const tblRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
-    const using = isSqlite ? "" : ` USING ${method}`;
-    const sql = `CREATE ${unique ? "UNIQUE " : ""}INDEX ${qi(name.trim())} ON ${tblRef}${using} (${colList})`;
     onDone(sql, `Index "${name.trim()}" created`);
   }
 
   return (
-    <div ref={ref} className="border-t border-line-soft bg-panel p-4 animate-fade-in">
-      <div className="flex items-center gap-2 mb-3">
+    <div
+      ref={ref}
+      className="border-t border-line-soft bg-panel p-4 animate-fade-in space-y-4"
+      onKeyDown={(e) => e.key === "Escape" && onDone("", "")}
+    >
+      <div className="flex items-center gap-2">
         <Plus size={12} weight="bold" className="text-accent" />
-        <span className="text-body font-semibold text-text">
-          Add Index
-        </span>
+        <span className="text-body font-semibold text-text">Add Index</span>
       </div>
-      <div className="grid grid-cols-[1fr_1fr_auto_auto_auto] gap-3 items-end">
-        <FieldGroup label="Name">
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="form-input"
-            onKeyDown={(e) => e.key === "Enter" && submit()}
-          />
-        </FieldGroup>
-        <FieldGroup label="Columns">
-          <div className="flex flex-wrap gap-1.5">
-            {columns.map((c) => (
-              <button
-                key={c.name}
-                onClick={() => toggleCol(c.name)}
-                className={`px-2 py-0.5 rounded border font-mono text-small transition-colors ${
-                  selectedCols.includes(c.name)
-                    ? "text-accent border-accent/40 bg-accent-soft font-semibold"
-                    : "text-text-3 border-line-soft hover:border-line-strong"
-                }`}
-              >
-                {c.name}
-              </button>
-            ))}
-          </div>
-        </FieldGroup>
+
+      <div className="flex items-end gap-3">
+        <div className="flex-1 max-w-md">
+          <FieldGroup label="Name">
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => setCustomName(e.target.value)}
+              className="form-input w-full"
+              spellCheck={false}
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+            />
+          </FieldGroup>
+        </div>
         {!isSqlite && (
           <FieldGroup label="Method">
-            <select
-              value={method}
-              onChange={(e) => setMethod(e.target.value)}
-              className="form-input bg-inset"
-            >
-              {INDEX_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
+            <Select value={method} onChange={setMethod} options={INDEX_TYPES} mono className="form-input w-28" />
           </FieldGroup>
         )}
         <FieldGroup label="Unique">
-          <button
-            onClick={() => setUnique(!unique)}
-            className={`text-small px-3 h-7 rounded border transition-colors ${
-              unique
-                ? "text-ok font-semibold border-ok/30 bg-ok-soft"
-                : "text-text-3 border-line-soft hover:border-line-strong"
-            }`}
-          >
-            {unique ? "UNIQUE" : "no"}
-          </button>
+          <Switch checked={unique} onChange={setUnique} label="Unique" />
         </FieldGroup>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={submit}
-            className="h-7 px-3 rounded bg-accent text-bg text-small font-semibold hover:bg-accent-bright transition-colors"
-          >
-            Create
-          </button>
-          <button
-            onClick={() => onDone("", "")}
-            className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-small"
-          >
-            Cancel
-          </button>
-        </div>
+      </div>
+
+      <FieldGroup label="Columns">
+        <ColumnListPicker columns={columns} value={slots} onChange={setSlots} />
+      </FieldGroup>
+
+      <div className="flex items-center gap-3">
+        <pre className="flex-1 min-w-0 truncate px-3 h-7 leading-7 rounded border border-line-soft bg-inset font-mono text-small text-text">
+          {highlightSql(sql)}
+        </pre>
+        <button
+          onClick={() => onDone("", "")}
+          className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-small"
+        >
+          Cancel
+        </button>
+        <button
+          onClick={submit}
+          disabled={!canSubmit}
+          className="h-7 px-3 rounded bg-accent text-bg text-small font-semibold hover:bg-accent-bright transition-colors disabled:opacity-40 disabled:pointer-events-none"
+        >
+          Create Index
+        </button>
       </div>
     </div>
   );
 }
+
+const CON_TYPES = [
+  { id: "UNIQUE", label: "Unique", suffix: "key" },
+  { id: "FOREIGN KEY", label: "Foreign key", suffix: "fkey" },
+  { id: "CHECK", label: "Check", suffix: "check" },
+] as const;
+
+const FK_ACTIONS = ["NO ACTION", "RESTRICT", "CASCADE", "SET NULL", "SET DEFAULT"];
 
 function AddConstraintForm({
   schema,
@@ -1199,14 +1190,14 @@ function AddConstraintForm({
   onDone: (sql: string, msg: string) => void;
   isSqlite?: boolean;
 }) {
-  const [conType, setConType] = useState<"UNIQUE" | "CHECK" | "FOREIGN KEY">(
-    "UNIQUE"
-  );
-  const [name, setName] = useState(`${table}_`);
-  const [selectedCols, setSelectedCols] = useState<string[]>([]);
+  const tablesInSchema = useStore((s) => s.completionSchema);
+  const refSchema = useStore((s) => s.selectedSchema);
+  const [conType, setConType] = useState<(typeof CON_TYPES)[number]["id"]>("UNIQUE");
+  const [customName, setCustomName] = useState<string | null>(null);
+  const [slots, setSlots] = useState<string[]>([""]);
   const [checkExpr, setCheckExpr] = useState("");
   const [fkTable, setFkTable] = useState("");
-  const [fkColumns, setFkColumns] = useState("");
+  const [pairs, setPairs] = useState<[string, string][]>([["", ""]]);
   const [onDelete, setOnDelete] = useState("NO ACTION");
   const [onUpdate, setOnUpdate] = useState("NO ACTION");
   const ref = useRef<HTMLDivElement>(null);
@@ -1215,189 +1206,205 @@ function AddConstraintForm({
     ref.current?.scrollIntoView({ behavior: "smooth" });
   }, []);
 
-  function toggleCol(col: string) {
-    setSelectedCols((p) =>
-      p.includes(col) ? p.filter((c) => c !== col) : [...p, col]
+  const isFk = conType === "FOREIGN KEY";
+  const localCols = isFk ? pairs.map((p) => p[0]).filter(Boolean) : conType === "UNIQUE" ? slots.filter(Boolean) : [];
+  const refTableCols = tablesInSchema[fkTable] ?? [];
+  const suffix = CON_TYPES.find((t) => t.id === conType)!.suffix;
+  const name = customName ?? [table, ...localCols, suffix].join("_").slice(0, 63);
+
+  const tableRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
+  const refTableRef = fkTable in tablesInSchema && !isSqlite ? `${qi(refSchema)}.${qi(fkTable)}` : fkTable;
+  const list = (cols: string[]) => (cols.length ? cols.map(qi).join(", ") : "…");
+  const fkComplete = !!fkTable && pairs.every(([l, r]) => l && r);
+  const body =
+    conType === "UNIQUE"
+      ? `UNIQUE (${list(localCols)})`
+      : conType === "CHECK"
+        ? `CHECK (${checkExpr.trim() || "…"})`
+        : `FOREIGN KEY (${list(localCols)}) REFERENCES ${refTableRef || "…"} (${list(pairs.map((p) => p[1]).filter(Boolean))})` +
+          (onDelete !== "NO ACTION" ? ` ON DELETE ${onDelete}` : "") +
+          (onUpdate !== "NO ACTION" ? ` ON UPDATE ${onUpdate}` : "");
+  const sql = `ALTER TABLE ${tableRef} ADD CONSTRAINT ${qi(name.trim() || "…")} ${body}`;
+  const canSubmit =
+    !!name.trim() &&
+    (conType === "CHECK" ? !!checkExpr.trim() : isFk ? fkComplete : localCols.length > 0);
+
+  function submit() {
+    if (canSubmit) onDone(sql, `Constraint "${name.trim()}" added`);
+  }
+
+  function guessRefCol(local: string, cols: string[]) {
+    return cols.includes(local) ? local : cols.includes("id") && pairs.length === 1 ? "id" : "";
+  }
+
+  function setPair(i: number, side: 0 | 1, v: string) {
+    setPairs((p) =>
+      p.map((pair, j) => {
+        if (j !== i) return pair;
+        const next: [string, string] = side === 0 ? [v, pair[1]] : [pair[0], v];
+        if (side === 0 && !pair[1]) next[1] = guessRefCol(v, refTableCols);
+        return next;
+      })
     );
   }
 
-  function submit() {
-    if (!name.trim()) {
-      toast.error("Constraint name is required");
-      return;
-    }
-    const tableRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
-    let sql = "";
-
-    if (conType === "UNIQUE") {
-      if (selectedCols.length === 0) {
-        toast.error("Select at least one column");
-        return;
-      }
-      sql = `ALTER TABLE ${tableRef} ADD CONSTRAINT ${qi(name.trim())} UNIQUE (${selectedCols.map(qi).join(", ")})`;
-    } else if (conType === "CHECK") {
-      if (!checkExpr.trim()) {
-        toast.error("Check expression is required");
-        return;
-      }
-      sql = `ALTER TABLE ${tableRef} ADD CONSTRAINT ${qi(name.trim())} CHECK (${checkExpr.trim()})`;
-    } else {
-      if (selectedCols.length === 0 || !fkTable.trim() || !fkColumns.trim()) {
-        toast.error("Columns, referenced table, and referenced columns are required");
-        return;
-      }
-      sql = `ALTER TABLE ${tableRef} ADD CONSTRAINT ${qi(name.trim())} FOREIGN KEY (${selectedCols.map(qi).join(", ")}) REFERENCES ${fkTable.trim()} (${fkColumns.trim()}) ON DELETE ${onDelete} ON UPDATE ${onUpdate}`;
-    }
-
-    onDone(sql, `Constraint "${name.trim()}" added`);
+  function pickRefTable(t: string) {
+    setFkTable(t);
+    const cols = tablesInSchema[t] ?? [];
+    setPairs((p) => p.map(([l]) => [l, guessRefCol(l, cols)]));
   }
 
-  const FK_ACTIONS = [
-    "NO ACTION",
-    "RESTRICT",
-    "CASCADE",
-    "SET NULL",
-    "SET DEFAULT",
-  ];
-
   return (
-    <div ref={ref} className="border-t border-line-soft bg-panel p-4 animate-fade-in">
-      <div className="flex items-center gap-2 mb-3">
+    <div
+      ref={ref}
+      className="border-t border-line-soft bg-panel p-4 animate-fade-in space-y-4"
+      onKeyDown={(e) => e.key === "Escape" && onDone("", "")}
+    >
+      <div className="flex items-center gap-2">
         <Plus size={12} weight="bold" className="text-accent" />
-        <span className="text-body font-semibold text-text">
-          Add Constraint
-        </span>
+        <span className="text-body font-semibold text-text">Add Constraint</span>
       </div>
-      <div className="space-y-3">
-        <div className="flex gap-3 items-end">
-          <FieldGroup label="Type">
-            <div className="flex gap-1.5">
-              {(["UNIQUE", "CHECK", "FOREIGN KEY"] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setConType(t)}
-                  className={`px-2.5 h-7 rounded border text-small transition-colors ${
-                    conType === t
-                      ? "text-accent border-accent/40 bg-accent-soft font-semibold"
-                      : "text-text-3 border-line-soft hover:border-line-strong"
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          </FieldGroup>
+
+      <div className="flex items-end gap-3">
+        <FieldGroup label="Type">
+          <Select
+            value={conType}
+            onChange={(v) => setConType(v as typeof conType)}
+            options={CON_TYPES.map((t) => ({ value: t.id, label: t.label }))}
+            className="form-input w-32"
+          />
+        </FieldGroup>
+        <div className="flex-1 max-w-md">
           <FieldGroup label="Name">
             <input
               value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="form-input"
+              onChange={(e) => setCustomName(e.target.value)}
+              className="form-input w-full"
+              spellCheck={false}
               onKeyDown={(e) => e.key === "Enter" && submit()}
             />
           </FieldGroup>
         </div>
+      </div>
 
-        {(conType === "UNIQUE" || conType === "FOREIGN KEY") && (
-          <FieldGroup label="Columns">
-            <div className="flex flex-wrap gap-1.5">
-              {columns.map((c) => (
-                <button
-                  key={c.name}
-                  onClick={() => toggleCol(c.name)}
-                  className={`px-2 py-0.5 rounded border font-mono text-small transition-colors ${
-                    selectedCols.includes(c.name)
-                      ? "text-accent border-accent/40 bg-accent-soft font-semibold"
-                      : "text-text-3 border-line-soft hover:border-line-strong"
-                  }`}
-                >
-                  {c.name}
-                </button>
-              ))}
+      {conType === "UNIQUE" && (
+        <FieldGroup label="Columns">
+          <ColumnListPicker columns={columns} value={slots} onChange={setSlots} />
+        </FieldGroup>
+      )}
+
+      {conType === "CHECK" && (
+        <FieldGroup label="Expression">
+          <input
+            autoFocus
+            value={checkExpr}
+            onChange={(e) => setCheckExpr(e.target.value)}
+            placeholder="price > 0"
+            spellCheck={false}
+            className="form-input w-full max-w-xl"
+            onKeyDown={(e) => e.key === "Enter" && submit()}
+          />
+        </FieldGroup>
+      )}
+
+      {isFk && (
+        <>
+          <div className="flex items-end gap-3">
+            <div className="w-64">
+              <FieldGroup label="References table">
+                <Select
+                  value={fkTable}
+                  onChange={pickRefTable}
+                  options={Object.keys(tablesInSchema).sort()}
+                  placeholder="Select table…"
+                  allowCustom
+                  mono
+                />
+              </FieldGroup>
             </div>
-          </FieldGroup>
-        )}
-
-        {conType === "CHECK" && (
-          <FieldGroup label="Expression">
-            <input
-              value={checkExpr}
-              onChange={(e) => setCheckExpr(e.target.value)}
-              placeholder='e.g. price > 0'
-              className="form-input w-full"
-              onKeyDown={(e) => e.key === "Enter" && submit()}
-            />
-          </FieldGroup>
-        )}
-
-        {conType === "FOREIGN KEY" && (
-          <div className="grid grid-cols-[1fr_1fr_auto_auto] gap-3 items-end">
-            <FieldGroup label="References table">
-              <input
-                value={fkTable}
-                onChange={(e) => setFkTable(e.target.value)}
-                placeholder="schema.table"
-                className="form-input"
-                onKeyDown={(e) => e.key === "Enter" && submit()}
-              />
+            <FieldGroup label="On delete">
+              <Select value={onDelete} onChange={setOnDelete} options={FK_ACTIONS} mono className="form-input w-32" />
             </FieldGroup>
-            <FieldGroup label="Referenced columns">
-              <input
-                value={fkColumns}
-                onChange={(e) => setFkColumns(e.target.value)}
-                placeholder="id"
-                className="form-input"
-                onKeyDown={(e) => e.key === "Enter" && submit()}
-              />
-            </FieldGroup>
-            <FieldGroup label="On Delete">
-              <select
-                value={onDelete}
-                onChange={(e) => setOnDelete(e.target.value)}
-                className="form-input bg-inset"
-              >
-                {FK_ACTIONS.map((a) => (
-                  <option key={a} value={a}>{a}</option>
-                ))}
-              </select>
-            </FieldGroup>
-            <FieldGroup label="On Update">
-              <select
-                value={onUpdate}
-                onChange={(e) => setOnUpdate(e.target.value)}
-                className="form-input bg-inset"
-              >
-                {FK_ACTIONS.map((a) => (
-                  <option key={a} value={a}>{a}</option>
-                ))}
-              </select>
+            <FieldGroup label="On update">
+              <Select value={onUpdate} onChange={setOnUpdate} options={FK_ACTIONS} mono className="form-input w-32" />
             </FieldGroup>
           </div>
-        )}
 
-        <div className="flex items-center gap-2 pt-1">
-          <button
-            onClick={submit}
-            className="h-7 px-3 rounded bg-accent text-bg text-small font-semibold hover:bg-accent-bright transition-colors"
-          >
-            Add
-          </button>
-          <button
-            onClick={() => onDone("", "")}
-            className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-small"
-          >
-            Cancel
-          </button>
-        </div>
+          <FieldGroup label="Columns">
+            <div className="space-y-1.5 max-w-2xl">
+              {pairs.map(([local, remote], i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0">
+                    <Select
+                      value={local}
+                      onChange={(v) => setPair(i, 0, v)}
+                      options={columns.map((c) => c.name).filter((c) => c === local || !localCols.includes(c))}
+                      placeholder={`${table} column…`}
+                      ariaLabel={`Local column ${i + 1}`}
+                      mono
+                    />
+                  </div>
+                  <ArrowRight size={12} weight="bold" className="shrink-0 text-text-4" />
+                  <div className="flex-1 min-w-0">
+                    <Select
+                      value={remote}
+                      onChange={(v) => setPair(i, 1, v)}
+                      options={refTableCols}
+                      placeholder={fkTable ? `${fkTable} column…` : "Pick a table first"}
+                      ariaLabel={`Referenced column ${i + 1}`}
+                      allowCustom
+                      mono
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPairs((p) => (p.length > 1 ? p.filter((_, j) => j !== i) : [["", ""]]))}
+                    aria-label="Remove column pair"
+                    className="h-7 w-7 grid place-items-center rounded text-text-3 hover:text-text hover:bg-hover transition-colors"
+                  >
+                    <X size={12} weight="bold" />
+                  </button>
+                </div>
+              ))}
+              {pairs.length < columns.length && (
+                <button
+                  type="button"
+                  onClick={() => setPairs((p) => [...p, ["", ""]])}
+                  disabled={!pairs[pairs.length - 1].every(Boolean)}
+                  className="inline-flex items-center gap-1.5 h-7 px-2 rounded text-small text-text-3 hover:text-text hover:bg-hover transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  <Plus size={12} weight="bold" />
+                  Add column
+                </button>
+              )}
+            </div>
+          </FieldGroup>
+        </>
+      )}
+
+      <div className="flex items-center gap-3">
+        <pre className="flex-1 min-w-0 truncate px-3 h-7 leading-7 rounded border border-line-soft bg-inset font-mono text-small text-text">
+          {highlightSql(sql)}
+        </pre>
+        <button
+          onClick={() => onDone("", "")}
+          className="h-7 px-2 rounded text-text-3 hover:text-text hover:bg-hover transition-colors text-small"
+        >
+          Cancel
+        </button>
+        <button
+          onClick={submit}
+          disabled={!canSubmit}
+          className="h-7 px-3 rounded bg-accent text-bg text-small font-semibold hover:bg-accent-bright transition-colors disabled:opacity-40 disabled:pointer-events-none"
+        >
+          Add Constraint
+        </button>
       </div>
     </div>
   );
 }
 
-/* ============================================================
-   SHARED SUBCOMPONENTS
-   ============================================================ */
-
-function TypeSelect({
+function ColumnTypeSelect({
   value,
   onChange,
   isSqlite,
@@ -1406,82 +1413,91 @@ function TypeSelect({
   onChange: (v: string) => void;
   isSqlite?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    if (open) document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [open]);
-
-  const typeList = isSqlite ? SQLITE_TYPES : PG_TYPES;
-  const filtered = filter
-    ? typeList.filter((t) => t.toLowerCase().includes(filter.toLowerCase()))
-    : typeList;
-
   return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between gap-2 font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-info hover:border-line-strong transition-colors"
-      >
-        <span className="truncate">{value || "select type"}</span>
-        <CaretDown size={10} weight="bold" className="text-text-4 shrink-0" />
-      </button>
-      {open && (
-        <div className="absolute z-40 left-0 right-0 mt-1 rounded border border-line bg-panel-2 shadow-[0_18px_44px_rgba(0,0,0,0.45)] overflow-hidden animate-scale-in">
-          <div className="p-1.5">
-            <input
-              autoFocus
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="filter types..."
-              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-small text-text placeholder:text-text-4 focus:border-accent transition-colors"
+    <Select
+      value={value}
+      onChange={onChange}
+      options={isSqlite ? SQLITE_TYPES : PG_TYPES}
+      placeholder="select type"
+      allowCustom
+      mono
+    />
+  );
+}
+
+function Switch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative block my-1 w-[36px] h-[20px] rounded-full transition-colors ${
+        checked ? "bg-accent" : "bg-line-strong"
+      }`}
+    >
+      <span
+        className={`absolute top-[2px] left-[2px] w-[16px] h-[16px] rounded-full bg-white shadow-sm transition-transform ${
+          checked ? "translate-x-[16px]" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
+}
+
+function ColumnListPicker({
+  columns,
+  value,
+  onChange,
+}: {
+  columns: ColumnDetail[];
+  value: string[];
+  onChange: (v: string[]) => void;
+}) {
+  return (
+    <div className="space-y-1.5 max-w-md">
+      {value.map((col, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <span className="w-4 text-right text-tiny text-text-4 tabular-nums">{i + 1}</span>
+          <div className="flex-1 min-w-0">
+            <Select
+              value={col}
+              onChange={(v) => onChange(value.map((c, j) => (j === i ? v : c)))}
+              options={columns.filter((c) => c.name === col || !value.includes(c.name)).map((c) => c.name)}
+              placeholder="Select column…"
+              ariaLabel={`Column ${i + 1}`}
+              mono
             />
           </div>
-          <div className="max-h-48 overflow-y-auto py-0.5">
-            {filtered.map((t) => (
-              <button
-                key={t}
-                onClick={() => {
-                  onChange(t);
-                  setOpen(false);
-                  setFilter("");
-                }}
-                className={`w-full text-left px-3 h-6 font-mono text-small transition-colors ${
-                  t === value
-                    ? "text-accent bg-accent-soft"
-                    : "text-text-2 hover:bg-hover"
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-            {filtered.length === 0 && (
-              <div className="px-3 py-2 text-text-4 text-small italic">
-                No match &mdash; type it directly
-              </div>
-            )}
-          </div>
-          <div className="border-t border-line-soft p-1.5">
-            <input
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  setOpen(false);
-                  setFilter("");
-                }
-              }}
-              placeholder="or type custom..."
-              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-small text-accent placeholder:text-text-4 focus:border-accent transition-colors"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => onChange(value.length > 1 ? value.filter((_, j) => j !== i) : [""])}
+            aria-label="Remove column"
+            className="h-7 w-7 grid place-items-center rounded text-text-3 hover:text-text hover:bg-hover transition-colors"
+          >
+            <X size={12} weight="bold" />
+          </button>
         </div>
+      ))}
+      {value.length < columns.length && (
+        <button
+          type="button"
+          onClick={() => onChange([...value, ""])}
+          disabled={!value[value.length - 1]}
+          className="ml-6 inline-flex items-center gap-1.5 h-7 px-2 rounded text-small text-text-3 hover:text-text hover:bg-hover transition-colors disabled:opacity-40 disabled:pointer-events-none"
+        >
+          <Plus size={12} weight="bold" />
+          Add column
+        </button>
       )}
     </div>
   );

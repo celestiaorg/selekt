@@ -4,7 +4,6 @@ import {
   Plus,
   Trash,
   Key,
-  CaretDown,
   CircleNotch,
   Table,
 } from "@phosphor-icons/react";
@@ -17,6 +16,7 @@ import {
   getSchemaContext,
 } from "@/lib/commands";
 import { toast } from "sonner";
+import { Select } from "./Select";
 
 const PG_TYPES = [
   "integer",
@@ -352,7 +352,6 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-/* Mini type selector for the column grid */
 function MiniTypeSelect({
   value,
   onChange,
@@ -362,79 +361,13 @@ function MiniTypeSelect({
   onChange: (v: string) => void;
   isSqlite?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node))
-        setOpen(false);
-    }
-    if (open) document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [open]);
-
-  const typeList = isSqlite ? SQLITE_TYPES : PG_TYPES;
-  const filtered = filter
-    ? typeList.filter((t) => t.toLowerCase().includes(filter.toLowerCase()))
-    : typeList;
-
   return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between gap-1 font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-info hover:border-line-strong transition-colors"
-      >
-        <span className="truncate">{value}</span>
-        <CaretDown size={9} weight="bold" className="text-text-4 shrink-0" />
-      </button>
-      {open && (
-        <div className="absolute z-50 left-0 w-48 mt-1 rounded border border-line bg-panel-2 shadow-[0_18px_44px_rgba(0,0,0,0.45)] overflow-hidden animate-scale-in">
-          <div className="p-1.5">
-            <input
-              autoFocus
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="filter..."
-              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-small text-text placeholder:text-text-4 focus:border-accent transition-colors"
-            />
-          </div>
-          <div className="max-h-40 overflow-y-auto py-0.5">
-            {filtered.map((t) => (
-              <button
-                key={t}
-                onClick={() => {
-                  onChange(t);
-                  setOpen(false);
-                  setFilter("");
-                }}
-                className={`w-full text-left px-3 h-6 font-mono text-small transition-colors ${
-                  t === value
-                    ? "text-accent bg-accent-soft"
-                    : "text-text-2 hover:bg-hover"
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-          <div className="border-t border-line-soft p-1.5">
-            <input
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  setOpen(false);
-                  setFilter("");
-                }
-              }}
-              placeholder="custom type..."
-              className="w-full h-6 px-2 rounded bg-inset border border-line-soft font-mono text-small text-accent placeholder:text-text-4 focus:border-accent transition-colors"
-            />
-          </div>
-        </div>
-      )}
-    </div>
+    <Select
+      value={value}
+      onChange={onChange}
+      options={isSqlite ? SQLITE_TYPES : PG_TYPES}
+      allowCustom
+      mono
+    />
   );
 }

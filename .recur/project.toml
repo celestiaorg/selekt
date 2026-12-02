@@ -16,7 +16,7 @@ SELEKT_DB_PATH=$RECUR_WORKTREE/.selekt/selekt.db
 
 [[run]]
 name = "Dev"
-cmd = '''pnpm tauri dev --config "{\"build\":{\"devUrl\":\"http://localhost:$RECUR_PORT\",\"beforeDevCommand\":\"pnpm dev --port $RECUR_PORT\"}}"'''
+cmd = '''[ -f .git ] || unset SELEKT_DB_PATH; pnpm tauri dev --config "{\"build\":{\"devUrl\":\"http://localhost:$RECUR_PORT\",\"beforeDevCommand\":\"pnpm dev --port $RECUR_PORT\"}}"'''
 
 [[run]]
 name = "Web"
@@ -32,4 +32,4 @@ cmd = "pnpm build"
 
 [[run]]
 name = "Reset DB"
-cmd = '''rm -f "$SELEKT_DB_PATH" "$SELEKT_DB_PATH-wal" "$SELEKT_DB_PATH-shm" && sqlite3 "$HOME/Library/Application Support/com.selekt.desktop/selekt.db" ".backup '$SELEKT_DB_PATH'" && echo "Copied main DB to $SELEKT_DB_PATH"'''
+cmd = '''[ -f .git ] || { echo "Reset DB only runs in worktrees"; exit 1; }; rm -f "$SELEKT_DB_PATH" "$SELEKT_DB_PATH-wal" "$SELEKT_DB_PATH-shm" && sqlite3 "$HOME/Library/Application Support/com.selekt.desktop/selekt.db" ".backup '$SELEKT_DB_PATH'" && echo "Copied main DB to $SELEKT_DB_PATH"'''

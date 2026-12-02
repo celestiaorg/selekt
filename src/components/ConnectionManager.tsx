@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   Plus,
   Trash,
@@ -52,6 +52,21 @@ export function ConnectionManager() {
   const [connectError, setConnectError] = useState<{ config: ConnectionConfig; error: string } | null>(null);
   const [groups, setGroups] = useState<Record<string, string>>({});
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const listRef = useRef<HTMLDivElement>(null);
+
+  function updateScrollFade() {
+    const el = listRef.current;
+    const mask = el?.parentElement;
+    if (!el || !mask) return;
+    mask.toggleAttribute("data-fade-top", el.scrollTop > 0);
+    mask.toggleAttribute("data-fade-bottom", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+  }
+
+  useLayoutEffect(updateScrollFade);
+  useEffect(() => {
+    window.addEventListener("resize", updateScrollFade);
+    return () => window.removeEventListener("resize", updateScrollFade);
+  }, []);
 
   useEffect(() => {
     getAppSetting("connection_groups").then((raw) => {
@@ -280,9 +295,6 @@ export function ConnectionManager() {
             )}
             {savedConnections.length > 0 && (
               <div className="flex flex-col min-h-0">
-                <div className="label-eyebrow text-text-3 mb-2 px-1 shrink-0">
-                  Saved Connections <span className="text-text-4 tabular">({savedConnections.length})</span>
-                </div>
                 {(() => {
                   const grouped = new Map<string, ConnectionConfig[]>();
                   const ungrouped: ConnectionConfig[] = [];
@@ -297,78 +309,88 @@ export function ConnectionManager() {
                   }
                   const groupNames = Array.from(grouped.keys()).sort();
                   return (
-                    <div className="space-y-4 overflow-y-auto min-h-0 pr-1 -mr-1">
-                      {groupNames.map((gName) => {
-                        const conns = grouped.get(gName)!;
-                        const collapsed = collapsedGroups.has(gName);
-                        return (
-                          <div key={gName}>
-                            <button
-                              onClick={() => toggleGroupCollapse(gName)}
-                              className="flex items-center gap-2 w-full px-1 mb-1 text-left"
-                            >
-                              <CaretDown
-                                size={9}
-                                weight="bold"
-                                className={`text-text-3 transition-transform ${collapsed ? "-rotate-90" : ""}`}
-                              />
-                              <FolderSimple size={11} weight="duotone" className="text-text-3" />
-                              <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">
-                                {gName} <span className="text-text-4 font-normal tabular">({conns.length})</span>
-                              </span>
-                            </button>
-                            {!collapsed && (
-                              <div className="rounded border border-line bg-panel overflow-hidden">
-                                {conns.map((conn, idx) => (
-                                  <ConnectionRow
-                                    key={conn.id}
-                                    conn={conn}
-                                    color={getTheme(conn.color || "").colors.accent}
-                                    isLast={idx === conns.length - 1}
-                                    isConnecting={connectingId === conn.id}
-                                    disabled={connectingId !== null}
-                                    onConnect={() => handleConnect(conn)}
-                                    onEdit={() => setEditingConnection(conn)}
-                                    onDelete={() => handleDelete(conn.id)}
-                                    group={gName}
-                                    onGroupChange={(g) => updateGroup(conn.id, g)}
-                                    allGroups={groupNames}
-                                  />
-                                ))}
+                    <div
+                      className="group/fade relative flex flex-col min-h-0 -mr-1"
+                      style={{ "--fade-offset": groupNames.length > 0 ? "54px" : "24px" } as React.CSSProperties}
+                    >
+                      <div ref={listRef} onScroll={updateScrollFade} className="overflow-y-auto overscroll-none min-h-0 pr-1">
+                        <div className="sticky top-0 z-30 h-[24px] px-1 bg-bg label-eyebrow text-text-3">
+                          Saved Connections <span className="text-text-4 tabular">({savedConnections.length})</span>
+                        </div>
+                        {groupNames.map((gName) => {
+                          const conns = grouped.get(gName)!;
+                          const collapsed = collapsedGroups.has(gName);
+                          return (
+                            <div key={gName} className={collapsed ? "" : "pb-4"}>
+                              <button
+                                onClick={() => toggleGroupCollapse(gName)}
+                                className="sticky top-[24px] z-20 flex items-center gap-2 w-full h-[30px] pb-[6px] px-1 bg-bg text-left"
+                              >
+                                <CaretDown
+                                  size={9}
+                                  weight="bold"
+                                  className={`text-text-3 transition-transform ${collapsed ? "-rotate-90" : ""}`}
+                                />
+                                <FolderSimple size={11} weight="duotone" className="text-text-3" />
+                                <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">
+                                  {gName} <span className="text-text-4 font-normal tabular">({conns.length})</span>
+                                </span>
+                              </button>
+                              {!collapsed && (
+                                <div className="rounded border border-line bg-panel overflow-hidden">
+                                  {conns.map((conn, idx) => (
+                                    <ConnectionRow
+                                      key={conn.id}
+                                      conn={conn}
+                                      color={getTheme(conn.color || "").colors.accent}
+                                      isLast={idx === conns.length - 1}
+                                      isConnecting={connectingId === conn.id}
+                                      disabled={connectingId !== null}
+                                      onConnect={() => handleConnect(conn)}
+                                      onEdit={() => setEditingConnection(conn)}
+                                      onDelete={() => handleDelete(conn.id)}
+                                      group={gName}
+                                      onGroupChange={(g) => updateGroup(conn.id, g)}
+                                      allGroups={groupNames}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                        {ungrouped.length > 0 && (
+                          <div>
+                            {groupNames.length > 0 && (
+                              <div className="sticky top-[24px] z-20 flex items-center gap-2 h-[30px] pb-[6px] px-1 bg-bg">
+                                <span className="text-tiny tracking-wider uppercase text-text-4 font-semibold">
+                                  Ungrouped <span className="font-normal tabular">({ungrouped.length})</span>
+                                </span>
                               </div>
                             )}
-                          </div>
-                        );
-                      })}
-                      {ungrouped.length > 0 && (
-                        <div>
-                          {groupNames.length > 0 && (
-                            <div className="flex items-center gap-2 px-1 mb-1">
-                              <span className="text-tiny tracking-wider uppercase text-text-4 font-semibold">
-                                Ungrouped <span className="font-normal tabular">({ungrouped.length})</span>
-                              </span>
+                            <div className="rounded border border-line bg-panel overflow-hidden">
+                              {ungrouped.map((conn, idx) => (
+                                <ConnectionRow
+                                  key={conn.id}
+                                  conn={conn}
+                                  color={getTheme(conn.color || "").colors.accent}
+                                  isLast={idx === ungrouped.length - 1}
+                                  isConnecting={connectingId === conn.id}
+                                  disabled={connectingId !== null}
+                                  onConnect={() => handleConnect(conn)}
+                                  onEdit={() => setEditingConnection(conn)}
+                                  onDelete={() => handleDelete(conn.id)}
+                                  group=""
+                                  onGroupChange={(g) => updateGroup(conn.id, g)}
+                                  allGroups={groupNames}
+                                />
+                              ))}
                             </div>
-                          )}
-                          <div className="rounded border border-line bg-panel overflow-hidden">
-                            {ungrouped.map((conn, idx) => (
-                              <ConnectionRow
-                                key={conn.id}
-                                conn={conn}
-                                color={getTheme(conn.color || "").colors.accent}
-                                isLast={idx === ungrouped.length - 1}
-                                isConnecting={connectingId === conn.id}
-                                disabled={connectingId !== null}
-                                onConnect={() => handleConnect(conn)}
-                                onEdit={() => setEditingConnection(conn)}
-                                onDelete={() => handleDelete(conn.id)}
-                                group=""
-                                onGroupChange={(g) => updateGroup(conn.id, g)}
-                                allGroups={groupNames}
-                              />
-                            ))}
                           </div>
-                        </div>
-                      )}
+                        )}
+                      </div>
+                      <div className="pointer-events-none absolute inset-x-0 top-(--fade-offset) h-8 bg-linear-to-b from-bg/60 to-transparent opacity-0 transition-opacity group-data-fade-top/fade:opacity-100" />
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-linear-to-t from-bg/60 to-transparent opacity-0 transition-opacity group-data-fade-bottom/fade:opacity-100" />
                     </div>
                   );
                 })()}

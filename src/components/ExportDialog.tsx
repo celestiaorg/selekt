@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { exportQueryResults } from "@/lib/commands";
 import { useStore } from "@/lib/store";
 import { toast } from "sonner";
+import { Select } from "./Select";
 
 interface ExportDialogProps {
   /** Schema of the source table (when exporting a table). */
@@ -139,16 +140,17 @@ export function ExportDialog({ schema, table, sql: sqlProp, label, onClose }: Ex
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="label-eyebrow text-text-3 mb-1.5 block">Delimiter</label>
-                <select
+                <Select
                   value={delimiter}
-                  onChange={(e) => setDelimiter(e.target.value)}
+                  onChange={setDelimiter}
+                  options={[
+                    { value: ",", label: "Comma (,)" },
+                    { value: "\t", label: "Tab (\\t)" },
+                    { value: ";", label: "Semicolon (;)" },
+                    { value: "|", label: "Pipe (|)" },
+                  ]}
                   className="w-full h-9 px-3 rounded bg-inset border border-line-soft text-body text-text focus:border-accent transition-colors"
-                >
-                  <option value=",">Comma (,)</option>
-                  <option value="&#9;">Tab (\t)</option>
-                  <option value=";">Semicolon (;)</option>
-                  <option value="|">Pipe (|)</option>
-                </select>
+                />
               </div>
               <div>
                 <label className="label-eyebrow text-text-3 mb-1.5 block">Header Row</label>
