@@ -1,0 +1,194 @@
+name: Release
+
+# Builds a universal macOS .dmg, plus .deb, .rpm, .AppImage and an Arch
+# .pkg.tar.zst for x86_64 and arm64. A v* tag (which must match
+# scripts/version.sh) publishes them with a SHA256SUMS file as a draft release;
+# a manual run only keeps them as workflow artifacts.
+#
+# macOS signing secrets (Tauri signs, notarizes and staples the app itself):
+#   MACOS_CERT_P12_BASE64  Developer ID Application cert + key, `base64 -i cert.p12`
+#   MACOS_CERT_PASSWORD    password for that .p12
+#   MACOS_SIGN_IDENTITY    cert common name, defaults to "Developer ID Application"
+#   APPLE_ID               Apple ID email used for notarization
+#   APPLE_TEAM_ID          10-character team ID
+#   APPLE_APP_PASSWORD     app-specific password for APPLE_ID
+# With the MACOS_* ones the app is signed; with all of them it is also
+# notarized. With none it ships ad-hoc signed and users clear quarantine
+# (README "macOS").
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  NFPM_VERSION: 2.49.0
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: |
+          V=$(scripts/version.sh)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $V (scripts/version.sh $V)"; exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            nfpm: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            nfpm: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf libdbus-1-dev pkg-config rpm
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_${{ matrix.nfpm }}.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin nfpm
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      # linuxdeploy is itself an AppImage; runners have no FUSE to mount it.
+      - run: pnpm tauri build --bundles deb,rpm,appimage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+
+      # No Secret Service runs here, so this also covers the secrets.json fallback.
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+      - name: Arch package
+        run: |
+          B=src-tauri/target/release/bundle
+          export ARCH=${{ matrix.arch }}
+          export VERSION=${{ needs.version.outputs.version }}
+          export DEB_DATA=$(echo "$PWD"/$B/deb/*/data)
+          mkdir -p $B/arch
+          nfpm pkg --packager archlinux --config src-tauri/nfpm.yaml --target $B/arch/
+
+      - name: Install the packages on clean distros
+        if: matrix.arch == 'amd64'
+        run: |
+          B=src-tauri/target/release/bundle
+          check='l=$(command -v selekt); if ldd "$l" | grep "not found"; then exit 1; fi; ls /usr/share/applications/*.desktop'
+          docker run --rm -v "$PWD/$B:/b" debian:13 sh -ec "apt-get update -qq && apt-get install -y -qq /b/deb/*.deb >/dev/null; $check"
+          docker run --rm -v "$PWD/$B:/b" fedora:latest sh -ec "dnf install -y -q /b/rpm/*.rpm; $check"
+          docker run --rm -v "$PWD/$B:/b" archlinux:latest sh -ec "sed -i '/^\\[options\\]/a DisableSandbox' /etc/pacman.conf; pacman -Syu --noconfirm -q >/dev/null && pacman -U --noconfirm /b/arch/*.pkg.tar.zst >/dev/null; $check"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: selekt-linux-${{ matrix.arch }}
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/arch/*.pkg.tar.zst
+
+  # No build cache here: a poisoned entry could end up in the signed app.
+  build-macos:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      HAS_SIGNING: ${{ secrets.MACOS_CERT_P12_BASE64 != '' }}
+      HAS_NOTARY: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.APPLE_ID != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - run: pnpm install --frozen-lockfile
+
+      # Tauri reads these names; unset (not empty) means skip that step.
+      - name: Signing credentials
+        if: env.HAS_SIGNING == 'true'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY || 'Developer ID Application' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          {
+            echo "APPLE_CERTIFICATE=$MACOS_CERT_P12_BASE64"
+            echo "APPLE_CERTIFICATE_PASSWORD=$MACOS_CERT_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$MACOS_SIGN_IDENTITY"
+            if [ "$HAS_NOTARY" = true ]; then
+              echo "APPLE_ID=$APPLE_ID"
+              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+              echo "APPLE_PASSWORD=$APPLE_APP_PASSWORD"
+            fi
+          } >> "$GITHUB_ENV"
+
+      - run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg
+
+      - name: Verify
+        run: |
+          B=src-tauri/target/universal-apple-darwin/release/bundle
+          APP="$B/macos/Selekt.app"
+          codesign --verify --deep --strict "$APP"
+          lipo "$APP/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")" -verify_arch arm64 x86_64
+          test "$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")" = "${{ needs.version.outputs.version }}"
+          if [ "$HAS_NOTARY" = true ]; then spctl --assess --type execute "$APP"; xcrun stapler validate "$APP"; fi
+          hdiutil verify "$B"/dmg/*.dmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: selekt-macos-universal
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [build-linux, build-macos]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft release with checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Selekt $GITHUB_REF_NAME" *

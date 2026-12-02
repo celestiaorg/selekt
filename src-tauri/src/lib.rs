@@ -188,8 +188,9 @@ pub fn run() {
                     .about(Some(AboutMetadata {
                         name: Some("Selekt".into()),
                         version: Some(env!("CARGO_PKG_VERSION").into()),
-                        short_version: None,
-                        comments: Some("A database client with intelligence".into()),
+                        short_version: Some(String::new()),
+                        credits: Some("A database client with intelligence".into()),
+                        icon: app.default_window_icon().cloned(),
                         ..Default::default()
                     }))
                     .separator()

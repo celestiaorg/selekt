@@ -19,8 +19,8 @@
 
 ## Requirements
 
-- [Rust](https://www.rust-lang.org/tools/install) (1.77+)
-- [Node.js](https://nodejs.org/) (18+) and [pnpm](https://pnpm.io/)
+- [Rust](https://www.rust-lang.org/tools/install) (1.94+)
+- [Node.js](https://nodejs.org/) (20.19+) and [pnpm](https://pnpm.io/)
 - Optional, for AI features: a coding agent CLI (Claude Code, Codex, OpenCode, Antigravity, or Grok Build) or any OpenAI-compatible API
 
 ## Development
@@ -34,6 +34,14 @@ pnpm tauri dev
 
 ```bash
 pnpm tauri build
+```
+
+### macOS
+
+Open `Selekt_<version>_universal.dmg` and drag Selekt to Applications. It runs on Apple Silicon and Intel. If the release wasn't notarized, macOS says the app is damaged; clear the quarantine flag once:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Selekt.app
 ```
 
 ### Linux
@@ -57,7 +65,17 @@ sudo apt-get install libwebkit2gtk-4.1-dev librsvg2-dev patchelf libdbus-1-dev  
 sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg dbus                     # Arch Linux
 ```
 
-Releases are built by `.github/workflows/release-linux.yml`: push a `v*` tag for a draft release, or run it by hand for build artifacts.
+## Releasing
+
+The version lives in `src-tauri/Cargo.toml` only. `scripts/version.sh` prints it, and `scripts/version.sh X.Y.Z` sets it (with `Cargo.lock`). Commit the bump, then tag it:
+
+```bash
+scripts/version.sh 0.2.0
+git commit -am "chore: release v0.2.0"
+git tag v0.2.0 && git push origin main v0.2.0
+```
+
+`.github/workflows/release.yml` builds the macOS and Linux packages and opens a draft release. It fails if the tag doesn't match the version. Run it by hand to get build artifacts without a release. Its header lists the secrets that turn on macOS signing and notarization.
 
 ## AI Setup
 

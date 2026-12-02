@@ -7,9 +7,13 @@ description: Download Selekt or build it from source
 
 ## Download
 
-Download the latest macOS build from [GitHub Releases](https://github.com/celestiaorg/selekt/releases/latest), open the `.dmg`, and drag Selekt into Applications.
+Download the latest macOS build from [GitHub Releases](https://github.com/celestiaorg/selekt/releases/latest), open the `.dmg`, and drag Selekt into Applications. The same build runs on Apple Silicon and Intel. If macOS says the app is damaged, that release wasn't notarized; clear the quarantine flag once:
 
-Windows and Linux builds are not published yet. You can [build from source](#build-from-source) on those platforms.
+```bash
+xattr -dr com.apple.quarantine /Applications/Selekt.app
+```
+
+Linux packages (`.deb`, `.rpm`, Arch, and `.AppImage`) are on the same page. Windows builds are not published yet. You can [build from source](#build-from-source) there.
 
 ## Optional tools
 
@@ -18,7 +22,7 @@ Windows and Linux builds are not published yet. You can [build from source](#bui
 
 ## Build from source
 
-You need [Rust](https://www.rust-lang.org/tools/install) 1.77 or newer, [Node.js](https://nodejs.org/) 18 or newer, and [pnpm](https://pnpm.io/).
+You need [Rust](https://www.rust-lang.org/tools/install) 1.94 or newer, [Node.js](https://nodejs.org/) 20.19 or newer, and [pnpm](https://pnpm.io/).
 
 ```bash
 git clone https://github.com/celestiaorg/selekt
@@ -30,7 +34,7 @@ pnpm tauri build   # build an installable app
 
 ## Where Selekt keeps your data
 
-- **Saved connections** (including passwords) stay in the app's local storage on your machine.
+- **Saved connections** are in `selekt.db`; their passwords are in the macOS Keychain (on Linux, the Secret Service keyring, or a `secrets.json` readable only by you when none is running).
 - **Query history, saved queries, and AI chats** are in a SQLite file, `selekt.db`, in the app data folder (`~/Library/Application Support/com.selekt.desktop/` on macOS).
 - **Open tabs and editor text** are restored per connection when you reconnect.
 
