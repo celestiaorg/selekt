@@ -80,7 +80,7 @@ export function Download() {
             letterSpacing: "0.04em",
           }}
         >
-          v0.1.0 &middot; MIT License &middot; ~15 MB
+          v0.1.0 &middot; MIT License
         </p>
       </Reveal>
     </section>
