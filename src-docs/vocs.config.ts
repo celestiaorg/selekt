@@ -2,7 +2,7 @@ import { defineConfig } from "vocs/config";
 
 const baseUrl = process.env.DOCS_URL ?? "http://localhost:5175";
 const basePath = new URL(baseUrl).pathname.replace(/\/$/, "");
-const github = "https://github.com/joshcrawmer4/selekt";
+const github = "https://github.com/celestiaorg/selekt";
 
 export default defineConfig({
   title: "Selekt Docs",

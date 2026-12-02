@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Wordmark } from "./Wordmark";
 
-const GITHUB_URL = "https://github.com/joshcrawmer4/selekt";
+const GITHUB_URL = "https://github.com/celestiaorg/selekt";
 
 export function Navbar() {
   const navRef = useRef<HTMLElement>(null);

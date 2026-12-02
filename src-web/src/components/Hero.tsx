@@ -1,7 +1,7 @@
 import { Wordmark } from "./Wordmark";
 import { DownloadIcon, GitHubIcon } from "./icons";
 
-const GITHUB_URL = "https://github.com/joshcrawmer4/selekt";
+const GITHUB_URL = "https://github.com/celestiaorg/selekt";
 
 const ROTATING_WORDS = ["SQL", "English", "queries", "charts", "data"];
 

@@ -1,6 +1,6 @@
 import { Wordmark } from "./Wordmark";
 
-const GITHUB_URL = "https://github.com/joshcrawmer4/selekt";
+const GITHUB_URL = "https://github.com/celestiaorg/selekt";
 
 const LINKS = [
   { label: "Docs", href: "docs/" },

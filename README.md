@@ -1,33 +1,39 @@
-# Selekt
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" alt="Selekt icon" width="128" height="128">
+</p>
 
-A beautiful PostgreSQL desktop client with built-in AI assistance. Built with Tauri, React, and TypeScript.
+<h1 align="center">Selekt</h1>
+
+<p align="center">A native PostgreSQL and SQLite desktop client with an AI assistant that acts on your database. Built with Tauri, Rust, React, and TypeScript.</p>
 
 ## Features
 
-- **Connection Manager** — Save and manage multiple PostgreSQL connections with SSL support
-- **Schema Browser** — Browse tables, views, and functions with a tree sidebar
-- **Data Grid** — View table data with sorting, filtering, and pagination
-- **Table Structure** — Inspect columns, indexes, and constraints
-- **SQL Editor** — Write queries with syntax highlighting, autocompletion, and keyboard shortcuts
-- **AI Assistant** — Get help writing, explaining, and optimizing SQL queries (supports OpenAI, Anthropic, Ollama)
+- **Connections** — PostgreSQL (with SSL or a managed SSH tunnel) and SQLite files; passwords stay in the OS keychain
+- **Schema browser** — Every object in your database, with right-click actions and table creation
+- **Data grid** — Sort, filter (including plain-English filters), edit, import, and export rows
+- **SQL editor** — Autocomplete, multi-statement scripts, query plans, snippets, history, and saved queries with placeholders
+- **Database tools** — ER diagrams, schema diff, active sessions, LISTEN/NOTIFY monitor, backup and restore
+- **AI assistant** — Multi-chat panel that runs queries, opens tables, applies filters, and draws charts through Selekt's built-in MCP server
+- **AI in the editor** — Generate with `⌘I`, rewrite a selection with `⌘K`, ghost-text completions, and one-click error fixes
+- **Reports** — Dashboards from a prompt: KPIs, charts, tables, and maps with filters, saved per connection
 
 ## Requirements
 
 - [Rust](https://www.rust-lang.org/tools/install) (1.77+)
-- [Node.js](https://nodejs.org/) (18+)
-- PostgreSQL database to connect to
+- [Node.js](https://nodejs.org/) (18+) and [pnpm](https://pnpm.io/)
+- Optional, for AI features: a coding agent CLI (Claude Code, Codex, OpenCode, Antigravity, or Grok Build) or any OpenAI-compatible API
 
 ## Development
 
 ```bash
-npm install
-npm run tauri dev
+pnpm install
+pnpm tauri dev
 ```
 
 ## Build
 
 ```bash
-npm run tauri build
+pnpm tauri build
 ```
 
 ### Linux
@@ -55,10 +61,12 @@ Releases are built by `.github/workflows/release-linux.yml`: push a `v*` tag for
 
 ## AI Setup
 
-1. Open the app and click the gear icon
-2. Choose your AI provider (OpenAI, Anthropic, or Ollama)
-3. Enter your API key
-4. The AI assistant automatically knows your database schema
+Selekt has no AI service of its own. Open **Settings** (`⌘,`) → **Providers** and either:
+
+- Sign in to a coding agent you already have installed (`claude auth login`, `codex login`, `opencode auth login`, `agy`, or `grok login`), then click **Refresh**, or
+- Enter an OpenAI-compatible base URL and API key (OpenAI, Anthropic, Gemini, OpenRouter, Ollama, LM Studio, vLLM, …)
+
+Agents run in an empty scratch folder and reach your database only through Selekt's MCP server. See [`src-docs/src/pages/ai/providers.mdx`](src-docs/src/pages/ai/providers.mdx) for details.
 
 ## Website & docs
 

@@ -1,7 +1,7 @@
 import { Reveal } from "./Reveal";
 import { AppleIcon, WindowsIcon } from "./icons";
 
-const RELEASES_URL = "https://github.com/joshcrawmer4/selekt/releases/latest";
+const RELEASES_URL = "https://github.com/celestiaorg/selekt/releases/latest";
 
 export function Download() {
   return (
