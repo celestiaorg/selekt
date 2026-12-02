@@ -29,6 +29,9 @@ pub struct DbManager {
     tasks: HashMap<String, JoinHandle<()>>,
     configs: HashMap<String, ConnectionConfig>,
     pub listeners: HashMap<String, (Arc<Client>, JoinHandle<()>)>,
+    /// Separate session per connection for report queries, so their read-only transactions
+    /// never share a session with editor statements.
+    pub report_clients: HashMap<String, (Arc<Mutex<Client>>, JoinHandle<()>)>,
 }
 
 impl DbManager {
@@ -38,6 +41,7 @@ impl DbManager {
             tasks: HashMap::new(),
             configs: HashMap::new(),
             listeners: HashMap::new(),
+            report_clients: HashMap::new(),
         }
     }
 
@@ -105,6 +109,9 @@ impl DbManager {
         self.conns.remove(id);
         self.configs.remove(id);
         if let Some(handle) = self.tasks.remove(id) {
+            handle.abort();
+        }
+        if let Some((_, handle)) = self.report_clients.remove(id) {
             handle.abort();
         }
         log::info!("Disconnected: {}", id);

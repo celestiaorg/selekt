@@ -16,6 +16,7 @@ import {
   UserCircle,
   Graph,
   GitDiff,
+  Notebook,
 } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
@@ -30,6 +31,8 @@ const ICONS: Record<string, Icon> = {
   erd: Graph,
   "schema-diff": GitDiff,
   notify: Broadcast,
+  report: Notebook,
+  reports: Notebook,
 };
 
 const OBJECT_ICONS: Record<ObjectKind, Icon> = {

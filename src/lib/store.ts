@@ -315,12 +315,12 @@ export const useStore = create<AppState>((set, get) => ({
   activeTabId: null,
   addTab: (tab) =>
     set((state) => {
+      const tabs = state.tabs.map((t) =>
+        t.id === state.activeTabId && t.type === "query"
+          ? { ...t, query: state.queryText, queryResult: state.queryResult, queryError: state.queryError, suggestedFix: state.suggestedFix }
+          : t
+      );
       if (tab.type === "query") {
-        const tabs = state.tabs.map((t) =>
-          t.id === state.activeTabId && t.type === "query"
-            ? { ...t, query: state.queryText, queryResult: state.queryResult, queryError: state.queryError, suggestedFix: state.suggestedFix }
-            : t
-        );
         const queryCount = tabs.filter((t) => t.type === "query").length;
         const title =
           tab.title === "SQL Query" && queryCount > 0
@@ -336,14 +336,11 @@ export const useStore = create<AppState>((set, get) => ({
         };
       }
 
-      if (tab.type !== "chart") {
-        const existing = state.tabs.find((t) => t.id === tab.id);
-        if (existing) {
-          return { activeTabId: existing.id };
-        }
+      if (tab.type !== "chart" && tabs.some((t) => t.id === tab.id)) {
+        return { tabs, activeTabId: tab.id };
       }
       return {
-        tabs: [...state.tabs, tab],
+        tabs: [...tabs, tab],
         activeTabId: tab.id,
       };
     }),
@@ -520,3 +517,14 @@ export const useStore = create<AppState>((set, get) => ({
   aiPendingPrompt: null,
   askAi: (prompt) => set({ aiPanelOpen: true, aiPendingPrompt: prompt }),
 }));
+
+export function openReportTab(id: string, title: string) {
+  const store = useStore.getState();
+  const tabId = `report-${id}`;
+  if (store.tabs.some((t) => t.id === tabId)) {
+    store.updateTab(tabId, { title, reportRev: Date.now() });
+    store.setActiveTab(tabId);
+  } else {
+    store.addTab({ id: tabId, type: "report", title, reportId: id });
+  }
+}

@@ -30,6 +30,7 @@ import {
   PushPinSlash,
   Graph,
   GitDiff,
+  Notebook,
   Sparkle,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
@@ -1461,6 +1462,15 @@ function SchemaPicker({
             }}
           >
             Schema Diff
+          </CtxItem>
+          <CtxItem
+            icon={<Notebook size={14} />}
+            onClick={() => {
+              useStore.getState().addTab({ id: "reports", type: "reports", title: "Reports" });
+              setCtx(null);
+            }}
+          >
+            Reports
           </CtxItem>
         </ContextMenu>
       )}

@@ -17,6 +17,7 @@ import { NotifyMonitor } from "./NotifyMonitor";
 import { getAppSetting, setAppSetting } from "@/lib/commands";
 import { ErDiagram } from "./ErDiagram";
 import { SchemaDiff } from "./SchemaDiff";
+import { ReportView, ReportsList } from "./ReportView";
 import {
   Panel,
   Group as PanelGroup,
@@ -120,6 +121,10 @@ export function DatabaseView() {
             </div>
           </div>
         ) : null;
+      case "report":
+        return activeTab.reportId ? <ReportView key={activeTab.reportId} reportId={activeTab.reportId} rev={activeTab.reportRev} /> : null;
+      case "reports":
+        return <ReportsList />;
       case "erd":
         return <ErDiagram key={activeTab.id} schema={activeTab.schema!} />;
       case "schema-diff":

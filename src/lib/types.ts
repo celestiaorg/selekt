@@ -121,7 +121,7 @@ export interface ServerActivity {
   backend_type: string | null;
 }
 
-export type TabType = "content" | "structure" | "query" | "chart" | "activity" | "object_detail" | "erd" | "schema-diff" | "notify";
+export type TabType = "content" | "structure" | "query" | "chart" | "activity" | "object_detail" | "erd" | "schema-diff" | "notify" | "report" | "reports";
 
 export type ObjectKind = "function" | "trigger" | "sequence" | "enum" | "extension" | "role";
 
@@ -136,19 +136,91 @@ export interface Tab {
   queryError?: string | null;
   suggestedFix?: { original: string; fixed: string; explanation: string } | null;
   chartData?: ChartSpec | null;
+  reportId?: string;
+  reportRev?: number;
   aiManaged?: boolean;
   objectKind?: ObjectKind;
   objectName?: string;
   objectMeta?: Record<string, unknown>;
 }
 
+export interface ChartSeries {
+  key: string;
+  label: string;
+  type?: "bar" | "line" | "area";
+}
+
 export interface ChartSpec {
-  chart_type: "bar" | "line" | "area" | "pie" | "scatter";
+  chart_type: "bar" | "horizontal_bar" | "line" | "area" | "pie" | "scatter" | "combo" | "funnel";
   title: string;
   data: Record<string, unknown>[];
   x_key: string;
   y_key: string;
-  series?: { key: string; label: string }[];
+  series?: ChartSeries[];
+  stacked?: boolean;
+  format?: string;
+}
+
+export type ReportWidth = "full" | "two_thirds" | "half" | "third" | "quarter";
+
+export interface ReportFilter {
+  name: string;
+  label?: string;
+  type: "date" | "text" | "number" | "select";
+  default?: string;
+  options?: string[];
+  options_sql?: string;
+}
+
+/** Agent-authored block plus the rows from its last run. */
+export interface ReportBlock {
+  id?: string;
+  type: "markdown" | "kpi" | "chart" | "table" | "pivot" | "heatmap" | "map";
+  width?: ReportWidth;
+  title?: string;
+  text?: string;
+  sql?: string;
+  format?: string;
+  value_key?: string;
+  compare_key?: string;
+  compare_label?: string;
+  target_key?: string;
+  lower_is_better?: boolean;
+  chart_type?: ChartSpec["chart_type"];
+  x_key?: string;
+  y_key?: string;
+  series?: ChartSeries[];
+  stacked?: boolean;
+  column_formats?: Record<string, string>;
+  row_key?: string;
+  column_key?: string;
+  mode?: "countries" | "points";
+  region_key?: string;
+  lat_key?: string;
+  lng_key?: string;
+  label_key?: string;
+  columns?: string[];
+  rows?: (string | null)[][];
+  total_rows?: number;
+  error?: string;
+}
+
+export interface ReportRow {
+  id: string;
+  connection_id: string;
+  title: string;
+  filter_values: Record<string, string>;
+  result: { blocks?: ReportBlock[]; filters?: ReportFilter[]; refreshed_at?: string };
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReportSummary {
+  id: string;
+  connection_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export type LlmContentBlock =
@@ -171,6 +243,7 @@ export interface AiMessage {
   inputTokens?: number;
   outputTokens?: number;
   charts?: ChartSpec[];
+  reports?: { id: string; title: string }[];
   thinking?: boolean;
   toolLimitHit?: boolean;
   attachments?: AiAttachmentMeta[];

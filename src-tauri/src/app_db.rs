@@ -175,6 +175,28 @@ pub struct StoredConnection {
     pub ssh_config: Option<crate::types::SshConfig>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReportSummary {
+    pub id: String,
+    pub connection_id: String,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// `spec` is the agent-authored definition; `result` holds the last run's rows.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReportRow {
+    pub id: String,
+    pub connection_id: String,
+    pub title: String,
+    pub spec: serde_json::Value,
+    pub filter_values: serde_json::Value,
+    pub result: serde_json::Value,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 // ── AppDb ───────────────────────────────────────────────────────────────
 
 pub struct AppDb {
@@ -629,6 +651,101 @@ impl AppDb {
         Ok(())
     }
 
+    // ── Reports ─────────────────────────────────────────────────────────
+
+    pub fn save_report(
+        &self,
+        id: &str,
+        connection_id: &str,
+        title: &str,
+        spec: &serde_json::Value,
+        filter_values: &serde_json::Value,
+        result: &serde_json::Value,
+    ) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO report (uid, connection_uid, title, spec, filter_values, result)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(uid) DO UPDATE SET title = ?3, spec = ?4, filter_values = ?5, result = ?6,
+               updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            params![id, connection_id, title, spec.to_string(), filter_values.to_string(), result.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// Compare-and-swap: writes only if spec and filter_values still match `prev`, so a slow
+    /// re-run cannot overwrite a newer edit. Returns false when the report changed meanwhile.
+    pub fn update_report_if_unchanged(
+        &self,
+        prev: &ReportRow,
+        title: &str,
+        spec: &serde_json::Value,
+        filter_values: &serde_json::Value,
+        result: &serde_json::Value,
+    ) -> Result<bool, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let n = conn.execute(
+            "UPDATE report SET title = ?2, spec = ?3, filter_values = ?4, result = ?5,
+               updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             WHERE uid = ?1 AND spec = ?6 AND filter_values = ?7",
+            params![
+                prev.id, title, spec.to_string(), filter_values.to_string(), result.to_string(),
+                prev.spec.to_string(), prev.filter_values.to_string()
+            ],
+        )?;
+        Ok(n == 1)
+    }
+
+    pub fn get_report(&self, id: &str) -> Result<Option<ReportRow>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT uid, connection_uid, title, spec, filter_values, result, created_at, updated_at
+             FROM report WHERE uid = ?1",
+            params![id],
+            |row| {
+                let json = |i: usize| -> Result<serde_json::Value, rusqlite::Error> {
+                    let s: String = row.get(i)?;
+                    Ok(serde_json::from_str(&s).unwrap_or(serde_json::Value::Null))
+                };
+                Ok(ReportRow {
+                    id: row.get(0)?,
+                    connection_id: row.get(1)?,
+                    title: row.get(2)?,
+                    spec: json(3)?,
+                    filter_values: json(4)?,
+                    result: json(5)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
+                })
+            },
+        )
+        .optional()
+    }
+
+    pub fn list_reports(&self, connection_id: &str) -> Result<Vec<ReportSummary>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT uid, connection_uid, title, created_at, updated_at FROM report
+             WHERE connection_uid = ?1 ORDER BY updated_at DESC",
+        )?;
+        let rows = stmt.query_map(params![connection_id], |row| {
+            Ok(ReportSummary {
+                id: row.get(0)?,
+                connection_id: row.get(1)?,
+                title: row.get(2)?,
+                created_at: row.get(3)?,
+                updated_at: row.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn delete_report(&self, id: &str) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM report WHERE uid = ?1", params![id])?;
+        Ok(())
+    }
+
     // ── Connections ─────────────────────────────────────────────────────
 
     pub fn list_connections(&self) -> Result<Vec<StoredConnection>, rusqlite::Error> {
@@ -968,6 +1085,46 @@ mod tests {
             "SELECT (SELECT COUNT(*) FROM connection_group) || group_concat(key) FROM app_setting", [], |r| r.get(0),
         ).unwrap();
         assert_eq!(rest, "1theme", "legacy setting removed, one group created");
+    }
+
+    #[test]
+    fn legacy_reports_move_to_report() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, 10).unwrap();
+        conn.execute_batch(
+            "INSERT INTO connection (uid, name) VALUES ('c', 'n');
+             CREATE TABLE reports (id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, title TEXT NOT NULL, spec TEXT NOT NULL,
+                 filter_values TEXT NOT NULL DEFAULT '{}', result TEXT NOT NULL DEFAULT '{}',
+                 created_at TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '');
+             INSERT INTO reports (id, connection_id, title, spec) VALUES ('r', 'c', 't', '{}'), ('g', 'gone', 't', '{}');",
+        ).unwrap();
+        run_migrations(&mut conn, u32::MAX).unwrap();
+        let kept: String = conn.query_row("SELECT group_concat(uid || connection_uid) FROM report", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, "rc");
+    }
+
+    #[test]
+    fn report_upsert_list_delete() {
+        let db = AppDb::open(Path::new(":memory:")).unwrap();
+        db.save_connection(&StoredConnection {
+            id: "c1".into(), name: "n".into(), host: String::new(), port: 5432, database: String::new(),
+            username: String::new(), ssl_mode: "prefer".into(), color: None, db_type: "postgres".into(),
+            file_path: None, ssh_config: None,
+        }).unwrap();
+        let spec = serde_json::json!({"blocks": []});
+        db.save_report("r1", "c1", "First", &spec, &serde_json::json!({}), &serde_json::json!({})).unwrap();
+        db.save_report("r1", "c1", "Renamed", &spec, &serde_json::json!({"d": "x"}), &serde_json::json!({})).unwrap();
+        let list = db.list_reports("c1").unwrap();
+        assert_eq!((list.len(), list[0].title.as_str()), (1, "Renamed"));
+        assert_eq!(db.get_report("r1").unwrap().unwrap().filter_values["d"], "x");
+
+        let stale = db.get_report("r1").unwrap().unwrap();
+        let edited = serde_json::json!({"blocks": [{"id": "abc234"}]});
+        assert!(db.update_report_if_unchanged(&stale, "Edited", &edited, &stale.filter_values, &serde_json::json!({})).unwrap());
+        assert!(!db.update_report_if_unchanged(&stale, "Stale", &spec, &serde_json::json!({}), &serde_json::json!({})).unwrap());
+        assert_eq!(db.get_report("r1").unwrap().unwrap().spec, edited);
+        db.delete_connection("c1").unwrap();
+        assert!(db.get_report("r1").unwrap().is_none());
     }
 
     #[test]

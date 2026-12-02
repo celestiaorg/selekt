@@ -602,6 +602,23 @@ pub fn get_focused_schema_context(conn: &SqliteConn, _schema: &str, table: &str)
     })
 }
 
+pub fn query_readonly(conn: &SqliteConn, sql: &str, max_rows: usize) -> Result<(Vec<String>, Vec<Vec<Option<String>>>), String> {
+    let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
+    let mut stmt = c.prepare(sql).map_err(|e| format!("SQLite error: {}", e))?;
+    if !stmt.readonly() || stmt.column_count() == 0 {
+        return Err("Only read-only queries are allowed here".to_string());
+    }
+    let col_count = stmt.column_count();
+    let columns = (0..col_count).map(|i| stmt.column_name(i).unwrap_or("?").to_string()).collect();
+    let mut out = Vec::new();
+    let mut rows = stmt.query([]).map_err(|e| format!("SQLite error: {}", e))?;
+    while out.len() < max_rows {
+        let Some(row) = rows.next().map_err(|e| format!("SQLite error: {}", e))? else { break };
+        out.push(extract_sqlite_row(row, col_count));
+    }
+    Ok((columns, out))
+}
+
 pub fn export_rows(conn: &SqliteConn, sql: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
     let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
     let mut stmt = c.prepare(sql).map_err(|e| format!("SQLite error: {}", e))?;
@@ -667,4 +684,21 @@ pub fn execute_multi(conn: &SqliteConn, sql: &str) -> Result<Vec<QueryResult>, S
         });
     }
     Ok(results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_readonly_rejects_writes_and_transaction_control() {
+        let conn: SqliteConn = Arc::new(Mutex::new(rusqlite::Connection::open_in_memory().unwrap()));
+        conn.lock().unwrap().execute_batch("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1);").unwrap();
+        for sql in ["BEGIN", "SAVEPOINT s", "COMMIT", "DELETE FROM t", "SELECT 1; DELETE FROM t"] {
+            assert!(query_readonly(&conn, sql, 10).is_err(), "{sql} should be rejected");
+        }
+        let (cols, rows) = query_readonly(&conn, "SELECT x FROM t", 10).unwrap();
+        assert_eq!((cols, rows), (vec!["x".to_string()], vec![vec![Some("1".to_string())]]));
+        assert!(conn.lock().unwrap().is_autocommit());
+    }
 }

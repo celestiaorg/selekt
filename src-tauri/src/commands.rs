@@ -20,11 +20,21 @@ fn pg_err_str(e: tokio_postgres::Error) -> String {
             msg.push_str(&format!("\nHint: {}", hint));
         }
         if let Some(pos) = db.position() {
-            msg.push_str(&format!("\nPosition: {:?}", pos));
+            msg.push_str(&format!("\nPosition: {}", format_error_position(pos)));
         }
         msg
     } else {
         e.to_string()
+    }
+}
+
+fn format_error_position(pos: &tokio_postgres::error::ErrorPosition) -> String {
+    use tokio_postgres::error::ErrorPosition;
+    match pos {
+        ErrorPosition::Original(p) => format!("character {}", p),
+        ErrorPosition::Internal { position, query } => {
+            format!("character {} of internal query: {}", position, query)
+        }
     }
 }
 
@@ -1250,6 +1260,17 @@ fn build_ai_prompts(request: &AiRequest, active_table_detail: Option<&str>) -> (
            * pie: parts of a whole (use sparingly, only for <8 slices)\n\
            * scatter: correlation between two numeric variables\n\
          - Do NOT run the query separately first then pass the data — just use query_chart directly.\n\
+         - When the user asks for a report, dashboard, summary, or analysis spanning several \
+           questions, use create_report instead of a series of query_chart calls. Investigate \
+           first with run_readonly_query, then build one report laid out like a BI dashboard: a \
+           row of quarter-width KPI blocks (with compare_key for period-over-period change), a short \
+           markdown summary of findings, half-width charts side by side, and full-width tables or \
+           pivots for detail. Add a date-range filter (start_date/end_date) when the data is \
+           time-based. Format money as currency and ratios as percent.\n\
+         - To change an existing report (fix an erroring block, tweak a chart, add/remove/reorder \
+           blocks, rename), use edit_report with targeted ops on block ids — never resend the whole \
+           report. If you don't have the block ids from earlier in this chat, call get_report first \
+           (without report_id it lists saved reports). Only use create_report for new reports.\n\
          - Think like an analyst, not a transcriber. \"How are sales doing?\" usually means a \
            time-series with a clear grain, plus a comparison (vs. previous period, top categories). \
            Pick the grain that fits the time range (day for weeks, week for months, month for \
@@ -1545,7 +1566,10 @@ const AI_TOOLS_OPENAI: &str = r#"[
   {"type":"function","function":{"name":"export_csv","description":"Export query results to a CSV file. Opens a save dialog for the user to choose where to save. Use when the user asks to export, download, or save data as CSV.","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"The SQL query whose results to export"}},"required":["sql"]}}},
   {"type":"function","function":{"name":"export_json","description":"Export query results to a JSON file. Opens a save dialog for the user to choose where to save. Use when the user asks to export, download, or save data as JSON.","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"The SQL query whose results to export"}},"required":["sql"]}}},
   {"type":"function","function":{"name":"copy_results","description":"Copy current query results to the clipboard as tab-separated text. Use when the user asks to copy results.","parameters":{"type":"object","properties":{},"required":[]}}},
-  {"type":"function","function":{"name":"query_chart","description":"Run a SQL query and render the results as a chart inline in the chat. The query is executed server-side and data never passes through you — this is token-efficient for large result sets. Write SQL that returns columns suitable for the chart type (e.g. a label column and one or more numeric columns).","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"SQL query that returns the chart data (label column + numeric columns)"},"chart_type":{"type":"string","enum":["bar","line","area","pie","scatter"],"description":"The type of chart to render"},"title":{"type":"string","description":"Chart title"},"x_key":{"type":"string","description":"Column name from query results for the X axis / labels"},"y_key":{"type":"string","description":"Column name from query results for the primary Y axis values"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"}}},"description":"Optional: multiple Y columns for multi-series charts"}},"required":["sql","chart_type","title","x_key","y_key"]}}}
+  {"type":"function","function":{"name":"query_chart","description":"Run a SQL query and render the results as a chart inline in the chat. The query is executed server-side and data never passes through you — this is token-efficient for large result sets. Write SQL that returns columns suitable for the chart type (e.g. a label column and one or more numeric columns).","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"SQL query that returns the chart data (label column + numeric columns)"},"chart_type":{"type":"string","enum":["bar","line","area","pie","scatter"],"description":"The type of chart to render"},"title":{"type":"string","description":"Chart title"},"x_key":{"type":"string","description":"Column name from query results for the X axis / labels"},"y_key":{"type":"string","description":"Column name from query results for the primary Y axis values"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"}}},"description":"Optional: multiple Y columns for multi-series charts"}},"required":["sql","chart_type","title","x_key","y_key"]}}},
+  {"type":"function","function":{"name":"create_report","description":"Build or revise a saved report (dashboard) and open it in its own tab. Use for reports, dashboards, summaries, or analyses that combine narrative with KPIs, charts, and tables. Queries run server-side; results never pass through you. The tool result lists each block's row count and columns or its error, so you can fix problems with edit_report. Layout: blocks flow left-to-right in a 12-column grid; set width to place them side by side (e.g. four quarter-width KPIs, then two half-width charts, then a full-width table). Filters: declare filters and reference them in any block SQL as {{name}} (unquoted; it becomes a properly quoted literal, or NULL when empty), e.g. WHERE created_at >= {{start_date}} AND ({{region}} IS NULL OR region = {{region}}). Formats for numbers: number, integer, compact, percent (0.12 -> 12%), currency (USD) or currency:EUR, etc.","parameters":{"type":"object","properties":{"report_id":{"type":"string","description":"Rewrite this existing report from scratch. Prefer edit_report for changes; omit to create a new report."},"title":{"type":"string","description":"Report title"},"filters":{"type":"array","description":"Optional user-adjustable inputs shown above the report","items":{"type":"object","properties":{"name":{"type":"string","description":"Placeholder name used as {{name}} in SQL"},"label":{"type":"string"},"type":{"type":"string","enum":["date","text","number","select"]},"default":{"type":"string","description":"Initial value (YYYY-MM-DD for dates). Omit for no filter (NULL)."},"options":{"type":"array","items":{"type":"string"},"description":"select: fixed options"},"options_sql":{"type":"string","description":"select: query whose first column supplies the options"}},"required":["name","type"]}},"blocks":{"type":"array","description":"Ordered report blocks","items":{"type":"object","properties":{"type":{"type":"string","enum":["markdown","kpi","chart","table","pivot","heatmap","map"],"description":"markdown: narrative text. kpi: single headline number (one row; or several ordered rows with x_key for a trend sparkline, where the last row is current and the one before is the comparison). chart: bar/line/etc. table: rows (column_formats per column). pivot: cross-tab of row_key x column_key summing value_key. heatmap: pivot shaded by value. map: countries (region_key = country name or ISO alpha-2/numeric code, value_key) or points (lat_key, lng_key, optional value_key/label_key)."},"width":{"type":"string","enum":["full","two_thirds","half","third","quarter"],"description":"Grid width (default full; kpi defaults to quarter)"},"title":{"type":"string"},"text":{"type":"string","description":"markdown: content"},"sql":{"type":"string","description":"Query for every non-markdown block; may use {{filter}} placeholders"},"format":{"type":"string","description":"Number format: number | integer | compact | percent | currency | currency:<ISO code>"},"value_key":{"type":"string","description":"kpi/pivot/heatmap/map: value column (kpi defaults to first numeric column)"},"compare_key":{"type":"string","description":"kpi: column holding the previous-period value for a % change"},"compare_label":{"type":"string","description":"kpi: e.g. 'vs last month'"},"target_key":{"type":"string","description":"kpi: column holding a goal; shows a progress bar"},"lower_is_better":{"type":"boolean","description":"kpi: color decreases green (e.g. churn, latency)"},"chart_type":{"type":"string","enum":["bar","horizontal_bar","line","area","pie","scatter","combo","funnel"],"description":"chart: type. combo mixes bars and lines via series[].type"},"x_key":{"type":"string","description":"chart: label/X column. kpi: ordering column for trend mode"},"y_key":{"type":"string","description":"chart: primary value column"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"},"type":{"type":"string","enum":["bar","line","area"]}}},"description":"chart: multiple value columns (type used by combo)"},"stacked":{"type":"boolean","description":"chart: stack series (bar/horizontal_bar/area)"},"column_formats":{"type":"object","additionalProperties":{"type":"string"},"description":"table: column name -> number format"},"row_key":{"type":"string","description":"pivot/heatmap: row label column"},"column_key":{"type":"string","description":"pivot/heatmap: column label column"},"mode":{"type":"string","enum":["countries","points"],"description":"map: mode"},"region_key":{"type":"string","description":"map countries: country column"},"lat_key":{"type":"string"},"lng_key":{"type":"string"},"label_key":{"type":"string"}},"required":["type"]}}},"required":["title","blocks"]}}},
+  {"type":"function","function":{"name":"get_report","description":"Read a saved report's definition (title, filters, and every block with its id, type, and SQL) so you can edit it. Call without report_id to list saved reports for this connection. Only needed when the block ids aren't already in this conversation.","parameters":{"type":"object","properties":{"report_id":{"type":"string","description":"Report to read; omit to list saved reports"}},"required":[]}}},
+  {"type":"function","function":{"name":"edit_report","description":"Make targeted changes to a saved report instead of resending it with create_report. Ops apply in order and are all-or-nothing; target blocks by their exact 6-character id (e.g. k7q2xf) as returned by create_report/get_report; copy ids verbatim, never guess them. update: shallow-merge fields into a block (set a field to null to remove it). replace: swap a block's whole definition, keeping its id. add: insert a new block after/before a block id (default: end). remove: delete a block. move: reposition a block after/before another id. set_title / set_filters: change report title or replace the whole filters list. The report re-runs and reopens in the app; the result lists every block's id with its row count or error.","parameters":{"type":"object","properties":{"report_id":{"type":"string"},"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["update","replace","add","remove","move","set_title","set_filters"]},"id":{"type":"string","description":"Target block id (update, replace, remove, move)"},"after":{"type":"string","description":"add/move: place after this block id"},"before":{"type":"string","description":"add/move: place before this block id"},"block":{"type":"object","properties":{"type":{"type":"string","enum":["markdown","kpi","chart","table","pivot","heatmap","map"],"description":"markdown: narrative text. kpi: single headline number (one row; or several ordered rows with x_key for a trend sparkline, where the last row is current and the one before is the comparison). chart: bar/line/etc. table: rows (column_formats per column). pivot: cross-tab of row_key x column_key summing value_key. heatmap: pivot shaded by value. map: countries (region_key = country name or ISO alpha-2/numeric code, value_key) or points (lat_key, lng_key, optional value_key/label_key)."},"width":{"type":"string","enum":["full","two_thirds","half","third","quarter"],"description":"Grid width (default full; kpi defaults to quarter)"},"title":{"type":"string"},"text":{"type":"string","description":"markdown: content"},"sql":{"type":"string","description":"Query for every non-markdown block; may use {{filter}} placeholders"},"format":{"type":"string","description":"Number format: number | integer | compact | percent | currency | currency:<ISO code>"},"value_key":{"type":"string","description":"kpi/pivot/heatmap/map: value column (kpi defaults to first numeric column)"},"compare_key":{"type":"string","description":"kpi: column holding the previous-period value for a % change"},"compare_label":{"type":"string","description":"kpi: e.g. 'vs last month'"},"target_key":{"type":"string","description":"kpi: column holding a goal; shows a progress bar"},"lower_is_better":{"type":"boolean","description":"kpi: color decreases green (e.g. churn, latency)"},"chart_type":{"type":"string","enum":["bar","horizontal_bar","line","area","pie","scatter","combo","funnel"],"description":"chart: type. combo mixes bars and lines via series[].type"},"x_key":{"type":"string","description":"chart: label/X column. kpi: ordering column for trend mode"},"y_key":{"type":"string","description":"chart: primary value column"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"},"type":{"type":"string","enum":["bar","line","area"]}}},"description":"chart: multiple value columns (type used by combo)"},"stacked":{"type":"boolean","description":"chart: stack series (bar/horizontal_bar/area)"},"column_formats":{"type":"object","additionalProperties":{"type":"string"},"description":"table: column name -> number format"},"row_key":{"type":"string","description":"pivot/heatmap: row label column"},"column_key":{"type":"string","description":"pivot/heatmap: column label column"},"mode":{"type":"string","enum":["countries","points"],"description":"map: mode"},"region_key":{"type":"string","description":"map countries: country column"},"lat_key":{"type":"string"},"lng_key":{"type":"string"},"label_key":{"type":"string"}},"description":"update: only the fields to change. replace/add: a full block definition (same shape as create_report blocks)."},"title":{"type":"string","description":"set_title"},"filters":{"type":"array","items":{"type":"object"},"description":"set_filters: the complete new filters list (same shape as create_report filters)"}},"required":["op"]}}},"required":["report_id","ops"]}}}
 ]"#;
 
 pub const AI_TOOLS_ANTHROPIC: &str = r#"[
@@ -1567,8 +1591,345 @@ pub const AI_TOOLS_ANTHROPIC: &str = r#"[
   {"name":"export_csv","description":"Export query results to a CSV file. Opens a save dialog for the user to choose where to save. Use when the user asks to export, download, or save data as CSV.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The SQL query whose results to export"}},"required":["sql"]}},
   {"name":"export_json","description":"Export query results to a JSON file. Opens a save dialog for the user to choose where to save. Use when the user asks to export, download, or save data as JSON.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The SQL query whose results to export"}},"required":["sql"]}},
   {"name":"copy_results","description":"Copy current query results to the clipboard as tab-separated text. Use when the user asks to copy results.","input_schema":{"type":"object","properties":{},"required":[]}},
-  {"name":"query_chart","description":"Run a SQL query and render the results as a chart inline in the chat. The query is executed server-side and data never passes through you — this is token-efficient for large result sets. Write SQL that returns columns suitable for the chart type (e.g. a label column and one or more numeric columns).","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"SQL query that returns the chart data (label column + numeric columns)"},"chart_type":{"type":"string","enum":["bar","line","area","pie","scatter"],"description":"The type of chart to render"},"title":{"type":"string","description":"Chart title"},"x_key":{"type":"string","description":"Column name from query results for the X axis / labels"},"y_key":{"type":"string","description":"Column name from query results for the primary Y axis values"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"}}},"description":"Optional: multiple Y columns for multi-series charts"}},"required":["sql","chart_type","title","x_key","y_key"]}}
+  {"name":"query_chart","description":"Run a SQL query and render the results as a chart inline in the chat. The query is executed server-side and data never passes through you — this is token-efficient for large result sets. Write SQL that returns columns suitable for the chart type (e.g. a label column and one or more numeric columns).","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"SQL query that returns the chart data (label column + numeric columns)"},"chart_type":{"type":"string","enum":["bar","line","area","pie","scatter"],"description":"The type of chart to render"},"title":{"type":"string","description":"Chart title"},"x_key":{"type":"string","description":"Column name from query results for the X axis / labels"},"y_key":{"type":"string","description":"Column name from query results for the primary Y axis values"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"}}},"description":"Optional: multiple Y columns for multi-series charts"}},"required":["sql","chart_type","title","x_key","y_key"]}},
+  {"name":"create_report","description":"Build or revise a saved report (dashboard) and open it in its own tab. Use for reports, dashboards, summaries, or analyses that combine narrative with KPIs, charts, and tables. Queries run server-side; results never pass through you. The tool result lists each block's row count and columns or its error, so you can fix problems with edit_report. Layout: blocks flow left-to-right in a 12-column grid; set width to place them side by side (e.g. four quarter-width KPIs, then two half-width charts, then a full-width table). Filters: declare filters and reference them in any block SQL as {{name}} (unquoted; it becomes a properly quoted literal, or NULL when empty), e.g. WHERE created_at >= {{start_date}} AND ({{region}} IS NULL OR region = {{region}}). Formats for numbers: number, integer, compact, percent (0.12 -> 12%), currency (USD) or currency:EUR, etc.","input_schema":{"type":"object","properties":{"report_id":{"type":"string","description":"Rewrite this existing report from scratch. Prefer edit_report for changes; omit to create a new report."},"title":{"type":"string","description":"Report title"},"filters":{"type":"array","description":"Optional user-adjustable inputs shown above the report","items":{"type":"object","properties":{"name":{"type":"string","description":"Placeholder name used as {{name}} in SQL"},"label":{"type":"string"},"type":{"type":"string","enum":["date","text","number","select"]},"default":{"type":"string","description":"Initial value (YYYY-MM-DD for dates). Omit for no filter (NULL)."},"options":{"type":"array","items":{"type":"string"},"description":"select: fixed options"},"options_sql":{"type":"string","description":"select: query whose first column supplies the options"}},"required":["name","type"]}},"blocks":{"type":"array","description":"Ordered report blocks","items":{"type":"object","properties":{"type":{"type":"string","enum":["markdown","kpi","chart","table","pivot","heatmap","map"],"description":"markdown: narrative text. kpi: single headline number (one row; or several ordered rows with x_key for a trend sparkline, where the last row is current and the one before is the comparison). chart: bar/line/etc. table: rows (column_formats per column). pivot: cross-tab of row_key x column_key summing value_key. heatmap: pivot shaded by value. map: countries (region_key = country name or ISO alpha-2/numeric code, value_key) or points (lat_key, lng_key, optional value_key/label_key)."},"width":{"type":"string","enum":["full","two_thirds","half","third","quarter"],"description":"Grid width (default full; kpi defaults to quarter)"},"title":{"type":"string"},"text":{"type":"string","description":"markdown: content"},"sql":{"type":"string","description":"Query for every non-markdown block; may use {{filter}} placeholders"},"format":{"type":"string","description":"Number format: number | integer | compact | percent | currency | currency:<ISO code>"},"value_key":{"type":"string","description":"kpi/pivot/heatmap/map: value column (kpi defaults to first numeric column)"},"compare_key":{"type":"string","description":"kpi: column holding the previous-period value for a % change"},"compare_label":{"type":"string","description":"kpi: e.g. 'vs last month'"},"target_key":{"type":"string","description":"kpi: column holding a goal; shows a progress bar"},"lower_is_better":{"type":"boolean","description":"kpi: color decreases green (e.g. churn, latency)"},"chart_type":{"type":"string","enum":["bar","horizontal_bar","line","area","pie","scatter","combo","funnel"],"description":"chart: type. combo mixes bars and lines via series[].type"},"x_key":{"type":"string","description":"chart: label/X column. kpi: ordering column for trend mode"},"y_key":{"type":"string","description":"chart: primary value column"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"},"type":{"type":"string","enum":["bar","line","area"]}}},"description":"chart: multiple value columns (type used by combo)"},"stacked":{"type":"boolean","description":"chart: stack series (bar/horizontal_bar/area)"},"column_formats":{"type":"object","additionalProperties":{"type":"string"},"description":"table: column name -> number format"},"row_key":{"type":"string","description":"pivot/heatmap: row label column"},"column_key":{"type":"string","description":"pivot/heatmap: column label column"},"mode":{"type":"string","enum":["countries","points"],"description":"map: mode"},"region_key":{"type":"string","description":"map countries: country column"},"lat_key":{"type":"string"},"lng_key":{"type":"string"},"label_key":{"type":"string"}},"required":["type"]}}},"required":["title","blocks"]}},
+  {"name":"get_report","description":"Read a saved report's definition (title, filters, and every block with its id, type, and SQL) so you can edit it. Call without report_id to list saved reports for this connection. Only needed when the block ids aren't already in this conversation.","input_schema":{"type":"object","properties":{"report_id":{"type":"string","description":"Report to read; omit to list saved reports"}},"required":[]}},
+  {"name":"edit_report","description":"Make targeted changes to a saved report instead of resending it with create_report. Ops apply in order and are all-or-nothing; target blocks by their exact 6-character id (e.g. k7q2xf) as returned by create_report/get_report; copy ids verbatim, never guess them. update: shallow-merge fields into a block (set a field to null to remove it). replace: swap a block's whole definition, keeping its id. add: insert a new block after/before a block id (default: end). remove: delete a block. move: reposition a block after/before another id. set_title / set_filters: change report title or replace the whole filters list. The report re-runs and reopens in the app; the result lists every block's id with its row count or error.","input_schema":{"type":"object","properties":{"report_id":{"type":"string"},"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["update","replace","add","remove","move","set_title","set_filters"]},"id":{"type":"string","description":"Target block id (update, replace, remove, move)"},"after":{"type":"string","description":"add/move: place after this block id"},"before":{"type":"string","description":"add/move: place before this block id"},"block":{"type":"object","properties":{"type":{"type":"string","enum":["markdown","kpi","chart","table","pivot","heatmap","map"],"description":"markdown: narrative text. kpi: single headline number (one row; or several ordered rows with x_key for a trend sparkline, where the last row is current and the one before is the comparison). chart: bar/line/etc. table: rows (column_formats per column). pivot: cross-tab of row_key x column_key summing value_key. heatmap: pivot shaded by value. map: countries (region_key = country name or ISO alpha-2/numeric code, value_key) or points (lat_key, lng_key, optional value_key/label_key)."},"width":{"type":"string","enum":["full","two_thirds","half","third","quarter"],"description":"Grid width (default full; kpi defaults to quarter)"},"title":{"type":"string"},"text":{"type":"string","description":"markdown: content"},"sql":{"type":"string","description":"Query for every non-markdown block; may use {{filter}} placeholders"},"format":{"type":"string","description":"Number format: number | integer | compact | percent | currency | currency:<ISO code>"},"value_key":{"type":"string","description":"kpi/pivot/heatmap/map: value column (kpi defaults to first numeric column)"},"compare_key":{"type":"string","description":"kpi: column holding the previous-period value for a % change"},"compare_label":{"type":"string","description":"kpi: e.g. 'vs last month'"},"target_key":{"type":"string","description":"kpi: column holding a goal; shows a progress bar"},"lower_is_better":{"type":"boolean","description":"kpi: color decreases green (e.g. churn, latency)"},"chart_type":{"type":"string","enum":["bar","horizontal_bar","line","area","pie","scatter","combo","funnel"],"description":"chart: type. combo mixes bars and lines via series[].type"},"x_key":{"type":"string","description":"chart: label/X column. kpi: ordering column for trend mode"},"y_key":{"type":"string","description":"chart: primary value column"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"},"type":{"type":"string","enum":["bar","line","area"]}}},"description":"chart: multiple value columns (type used by combo)"},"stacked":{"type":"boolean","description":"chart: stack series (bar/horizontal_bar/area)"},"column_formats":{"type":"object","additionalProperties":{"type":"string"},"description":"table: column name -> number format"},"row_key":{"type":"string","description":"pivot/heatmap: row label column"},"column_key":{"type":"string","description":"pivot/heatmap: column label column"},"mode":{"type":"string","enum":["countries","points"],"description":"map: mode"},"region_key":{"type":"string","description":"map countries: country column"},"lat_key":{"type":"string"},"lng_key":{"type":"string"},"label_key":{"type":"string"}},"description":"update: only the fields to change. replace/add: a full block definition (same shape as create_report blocks)."},"title":{"type":"string","description":"set_title"},"filters":{"type":"array","items":{"type":"object"},"description":"set_filters: the complete new filters list (same shape as create_report filters)"}},"required":["op"]}}},"required":["report_id","ops"]}}
 ]"#;
+
+/// The connection's report session, opened on first use and reopened if it has dropped.
+async fn report_client(
+    db: &SharedDbManager,
+    connection_id: &str,
+) -> Result<std::sync::Arc<tokio::sync::Mutex<tokio_postgres::Client>>, String> {
+    // A locked client is mid-query, so it is alive.
+    let alive = |c: &tokio::sync::Mutex<tokio_postgres::Client>| c.try_lock().map_or(true, |c| !c.is_closed());
+    let config = {
+        let manager = db.lock().await;
+        match manager.report_clients.get(connection_id) {
+            Some((c, _)) if alive(c) => return Ok(c.clone()),
+            _ => manager.get_config(connection_id)?,
+        }
+    };
+    let (client, handle) = crate::db::pg_connect(&config, |_| {}).await?;
+    let mut manager = db.lock().await;
+    if let Some((c, _)) = manager.report_clients.get(connection_id).filter(|(c, _)| alive(c)) {
+        handle.abort();
+        return Ok(c.clone());
+    }
+    let client = std::sync::Arc::new(tokio::sync::Mutex::new(client));
+    if let Some((_, old)) = manager.report_clients.insert(connection_id.to_string(), (client.clone(), handle)) {
+        old.abort();
+    }
+    Ok(client)
+}
+
+/// Run a read-only query and fetch at most `max_rows` rows. Postgres uses a cursor inside a
+/// READ ONLY transaction with a statement timeout on a dedicated session, so writes are rejected,
+/// editor statements are unaffected, and the server stops after `max_rows`; SQLite rejects
+/// statements that are not read-only queries.
+async fn query_string_rows(
+    db: &SharedDbManager,
+    connection_id: &str,
+    sql: &str,
+    max_rows: usize,
+) -> Result<(Vec<String>, Vec<Vec<Option<String>>>), String> {
+    let conn = db.lock().await.get_conn(connection_id)?;
+    match conn {
+        DbConn::Sqlite(c) => {
+            let sql_owned = sql.to_string();
+            tokio::task::spawn_blocking(move || crate::sqlite::query_readonly(&c, &sql_owned, max_rows))
+                .await.map_err(|e| e.to_string())?
+        }
+        DbConn::Postgres(_) => {
+            let client = report_client(db, connection_id).await?;
+            let sql = sql.to_string();
+            // Spawned so the ROLLBACK still runs if the caller is dropped mid-query.
+            let result = tokio::spawn(async move {
+                let client = client.lock().await;
+                let result = async {
+                    client.batch_execute("BEGIN READ ONLY; SET LOCAL statement_timeout = '30s'").await?;
+                    // Extended protocol: Postgres rejects multiple statements here, so the SQL
+                    // cannot COMMIT its way out of the read-only transaction.
+                    client.execute(&format!("DECLARE selekt_report NO SCROLL CURSOR FOR {}", sql), &[]).await?;
+                    let stmt = client.prepare(&format!("FETCH {} FROM selekt_report", max_rows)).await?;
+                    let rows = client.query(&stmt, &[]).await?;
+                    Ok::<_, tokio_postgres::Error>((stmt, rows))
+                }.await;
+                client.batch_execute("ROLLBACK").await.ok();
+                result
+            }).await.map_err(|e| e.to_string())?;
+            let (stmt, rows) = result.map_err(pg_err_str)?;
+            let columns = stmt.columns().iter().map(|c| c.name().to_string()).collect();
+            let rows = rows.iter().map(|row| {
+                row.columns().iter().enumerate().map(|(i, col)| extract_cell(row, i, col)).collect()
+            }).collect();
+            Ok((columns, rows))
+        }
+    }
+}
+
+// simplify: every data block keeps at most this many rows; raise it or add paging if reports need full exports.
+const REPORT_ROW_LIMIT: usize = 2000;
+
+/// Report writes are compare-and-swap; on a concurrent change the run is redone on the fresh report.
+const REPORT_SAVE_ATTEMPTS: usize = 3;
+const REPORT_BUSY: &str = "The report changed while it was running; try again";
+
+/// Render a filter value as a SQL literal: numbers are validated, everything else is quoted, empty is NULL.
+fn filter_literal(filter_type: &str, value: &serde_json::Value) -> String {
+    let s = match value {
+        serde_json::Value::Null => return "NULL".into(),
+        serde_json::Value::String(s) => s.trim().to_string(),
+        other => other.to_string(),
+    };
+    if s.is_empty() {
+        return "NULL".into();
+    }
+    if filter_type == "number" {
+        return s.parse::<f64>().map(|n| n.to_string()).unwrap_or_else(|_| "NULL".into());
+    }
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// Replace `{{name}}` placeholders with literals; unknown names are left untouched.
+fn apply_filters(sql: &str, literals: &std::collections::HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut rest = sql;
+    while let Some(start) = rest.find("{{") {
+        let Some(len) = rest[start + 2..].find("}}") else { break };
+        let end = start + 4 + len;
+        out.push_str(&rest[..start]);
+        match literals.get(rest[start + 2..start + 2 + len].trim()) {
+            Some(lit) => out.push_str(lit),
+            None => out.push_str(&rest[start..end]),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+// No 0/o/1/l/i, so ids survive being read back and retyped by a model.
+const BLOCK_ID_ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
+const BLOCK_ID_LEN: usize = 6;
+
+fn is_block_id(id: &str) -> bool {
+    id.len() == BLOCK_ID_LEN && id.bytes().all(|c| BLOCK_ID_ALPHABET.contains(&c))
+}
+
+fn new_block_id() -> String {
+    uuid::Uuid::new_v4().as_bytes()[..BLOCK_ID_LEN]
+        .iter()
+        .map(|b| BLOCK_ID_ALPHABET[*b as usize % BLOCK_ID_ALPHABET.len()] as char)
+        .collect()
+}
+
+/// Give every block a unique random id. Random rather than sequential so a mistyped id
+/// fails loudly instead of hitting a neighbouring block. Ids not in the server format
+/// (model-invented or legacy) are replaced. Returns true if anything changed.
+fn ensure_block_ids(spec: &mut serde_json::Value) -> bool {
+    let Some(blocks) = spec["blocks"].as_array_mut() else { return false };
+    let mut used = std::collections::HashSet::new();
+    let mut missing = Vec::new();
+    for (i, b) in blocks.iter().enumerate() {
+        match b["id"].as_str().filter(|id| is_block_id(id)) {
+            Some(id) if used.insert(id.to_string()) => {}
+            _ => missing.push(i),
+        }
+    }
+    for &i in &missing {
+        let id = std::iter::repeat_with(new_block_id).find(|id| !used.contains(id)).unwrap();
+        used.insert(id.clone());
+        blocks[i]["id"] = id.into();
+    }
+    !missing.is_empty()
+}
+
+fn find_block(blocks: &[serde_json::Value], id: &serde_json::Value) -> Result<usize, String> {
+    let id = id.as_str().ok_or("missing block id")?;
+    blocks.iter().position(|b| b["id"] == id).ok_or_else(|| format!("no block with id {}", id))
+}
+
+/// Insertion point for add/move: after/before a block id, else the end.
+fn block_slot(blocks: &[serde_json::Value], op: &serde_json::Value) -> Result<usize, String> {
+    if !op["after"].is_null() {
+        Ok(find_block(blocks, &op["after"])? + 1)
+    } else if !op["before"].is_null() {
+        find_block(blocks, &op["before"])
+    } else {
+        Ok(blocks.len())
+    }
+}
+
+/// Apply edit_report ops in order. All-or-nothing: any failing op leaves the spec untouched.
+fn apply_report_ops(spec: &serde_json::Value, ops: &[serde_json::Value]) -> Result<serde_json::Value, String> {
+    let mut spec = spec.clone();
+    ensure_block_ids(&mut spec);
+    for (i, op) in ops.iter().enumerate() {
+        let name = op["op"].as_str().unwrap_or("");
+        let fail = |e: String| format!("op {} ({}): {}", i, name, e);
+        match name {
+            "set_title" => {
+                spec["title"] = op["title"].as_str().ok_or_else(|| fail("missing title".into()))?.into();
+            }
+            "set_filters" => {
+                if !op["filters"].is_array() {
+                    return Err(fail("filters must be an array".into()));
+                }
+                spec["filters"] = op["filters"].clone();
+            }
+            _ => {
+                if !spec["blocks"].is_array() {
+                    spec["blocks"] = serde_json::json!([]);
+                }
+                let blocks = spec["blocks"].as_array_mut().unwrap();
+                match name {
+                    "update" => {
+                        let idx = find_block(blocks, &op["id"]).map_err(fail)?;
+                        let changes = op["block"].as_object().ok_or_else(|| fail("block must be an object".into()))?;
+                        let target = blocks[idx].as_object_mut().unwrap();
+                        for (k, v) in changes {
+                            if k == "id" {
+                                continue;
+                            }
+                            if v.is_null() {
+                                target.remove(k);
+                            } else {
+                                target.insert(k.clone(), v.clone());
+                            }
+                        }
+                    }
+                    "replace" => {
+                        let idx = find_block(blocks, &op["id"]).map_err(fail)?;
+                        if !op["block"].is_object() {
+                            return Err(fail("block must be an object".into()));
+                        }
+                        let id = blocks[idx]["id"].clone();
+                        blocks[idx] = op["block"].clone();
+                        blocks[idx]["id"] = id;
+                    }
+                    "add" => {
+                        if !op["block"].is_object() {
+                            return Err(fail("block must be an object".into()));
+                        }
+                        let at = block_slot(blocks, op).map_err(fail)?;
+                        blocks.insert(at, op["block"].clone());
+                    }
+                    "remove" => {
+                        let idx = find_block(blocks, &op["id"]).map_err(fail)?;
+                        blocks.remove(idx);
+                    }
+                    "move" => {
+                        let idx = find_block(blocks, &op["id"]).map_err(fail)?;
+                        let b = blocks.remove(idx);
+                        match block_slot(blocks, op) {
+                            Ok(at) => blocks.insert(at, b),
+                            Err(e) => return Err(fail(e)),
+                        }
+                    }
+                    _ => return Err(fail("unknown op; use update, replace, add, remove, move, set_title, set_filters".into())),
+                }
+            }
+        }
+        ensure_block_ids(&mut spec);
+    }
+    Ok(spec)
+}
+
+/// Run every query in a report spec. Returns the stored result plus one note per block for the agent.
+pub async fn run_report(
+    db: &SharedDbManager,
+    connection_id: &str,
+    spec: &serde_json::Value,
+    filter_values: &serde_json::Value,
+) -> (serde_json::Value, Vec<String>) {
+    let mut notes = Vec::new();
+    let mut literals = std::collections::HashMap::new();
+    let mut filters = Vec::new();
+    for f in spec["filters"].as_array().into_iter().flatten() {
+        let name = f["name"].as_str().unwrap_or_default();
+        let value = filter_values.get(name).unwrap_or(&f["default"]);
+        literals.insert(name.to_string(), filter_literal(f["type"].as_str().unwrap_or("text"), value));
+        let mut resolved = f.clone();
+        if let Some(sql) = f["options_sql"].as_str() {
+            match query_string_rows(db, connection_id, sql, REPORT_ROW_LIMIT).await {
+                Ok((_, rows)) => {
+                    resolved["options"] = rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
+                }
+                Err(e) => notes.push(format!("filter {}: options_sql error: {}", name, e)),
+            }
+        }
+        filters.push(resolved);
+    }
+
+    let mut blocks = Vec::new();
+    for b in spec["blocks"].as_array().into_iter().flatten() {
+        let mut out = b.clone();
+        let kind = b["type"].as_str().unwrap_or("markdown");
+        let label = match b["title"].as_str().filter(|t| !t.is_empty()) {
+            Some(t) => format!("{} {} \"{}\"", b["id"].as_str().unwrap_or("?"), kind, t),
+            None => format!("{} {}", b["id"].as_str().unwrap_or("?"), kind),
+        };
+        if kind == "markdown" {
+            let text = b["text"].as_str().unwrap_or("");
+            notes.push(format!("{}: {}", label, truncate_utf8_public(&text.replace('\n', " "), 60)));
+        }
+        if let Some(sql) = b["sql"].as_str().filter(|_| kind != "markdown") {
+            match query_string_rows(db, connection_id, &apply_filters(sql, &literals), REPORT_ROW_LIMIT + 1).await {
+                Ok((columns, mut rows)) => {
+                    let count = if rows.len() > REPORT_ROW_LIMIT { format!("{}+", REPORT_ROW_LIMIT) } else { rows.len().to_string() };
+                    notes.push(format!("{}: {} rows, columns: {}", label, count, columns.join(", ")));
+                    out["total_rows"] = rows.len().into();
+                    rows.truncate(REPORT_ROW_LIMIT);
+                    out["columns"] = columns.into();
+                    out["rows"] = serde_json::to_value(rows).unwrap_or_default();
+                }
+                Err(e) => {
+                    notes.push(format!("{}: ERROR {}", label, e));
+                    out["error"] = e.into();
+                }
+            }
+        }
+        blocks.push(out);
+    }
+
+    let result = serde_json::json!({
+        "blocks": blocks,
+        "filters": filters,
+        "refreshed_at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+    });
+    (result, notes)
+}
+
+fn chart_spec_from(
+    input: &serde_json::Value,
+    columns: &[String],
+    rows: &[Vec<Option<String>>],
+) -> serde_json::Value {
+    let data: Vec<serde_json::Value> = rows.iter().map(|row| {
+        let obj: serde_json::Map<String, serde_json::Value> = columns.iter().zip(row).map(|(col, v)| {
+            let val = match v {
+                None => serde_json::Value::Null,
+                Some(v) => v.parse::<f64>().map(|n| serde_json::json!(n))
+                    .unwrap_or_else(|_| serde_json::Value::String(v.clone())),
+            };
+            (col.clone(), val)
+        }).collect();
+        serde_json::Value::Object(obj)
+    }).collect();
+    let mut spec = serde_json::json!({
+        "chart_type": input["chart_type"].as_str().unwrap_or("bar"),
+        "title": input["title"].as_str().unwrap_or("Chart"),
+        "data": data,
+        "x_key": input["x_key"].as_str().unwrap_or("label"),
+        "y_key": input["y_key"].as_str().unwrap_or("value"),
+    });
+    if let Some(s) = input.get("series") {
+        spec["series"] = s.clone();
+    }
+    spec
+}
 
 /// Public wrapper for MCP server to call into the tool executor.
 pub async fn execute_tool_public(
@@ -1653,94 +2014,110 @@ async fn execute_tool(
             let sql = tool_input["sql"]
                 .as_str()
                 .ok_or("Missing sql parameter")?;
-            let chart_type = tool_input["chart_type"].as_str().unwrap_or("bar");
-            let title = tool_input["title"].as_str().unwrap_or("Chart");
-            let x_key = tool_input["x_key"].as_str().unwrap_or("label");
-            let y_key = tool_input["y_key"].as_str().unwrap_or("value");
-            let series = tool_input.get("series");
-
-            if is_sqlite {
-                let manager = db.lock().await;
-                let conn = manager.get_conn(connection_id)?;
-                drop(manager);
-                if let DbConn::Sqlite(c) = conn {
-                    let sql_owned = sql.to_string();
-                    let qr = tokio::task::spawn_blocking(move || crate::sqlite::execute_query(&c, &sql_owned))
-                        .await.map_err(|e| e.to_string())??;
-                    if qr.rows.is_empty() {
-                        return Ok("Query returned 0 rows — nothing to chart.".to_string());
-                    }
-                    let data: Vec<serde_json::Value> = qr.rows.iter().map(|row| {
-                        let mut obj = serde_json::Map::new();
-                        for (i, col) in qr.columns.iter().enumerate() {
-                            if let Some(ref v) = row[i] {
-                                if let Ok(n) = v.parse::<f64>() {
-                                    obj.insert(col.name.clone(), serde_json::json!(n));
-                                } else {
-                                    obj.insert(col.name.clone(), serde_json::Value::String(v.clone()));
-                                }
-                            } else {
-                                obj.insert(col.name.clone(), serde_json::Value::Null);
-                            }
-                        }
-                        serde_json::Value::Object(obj)
-                    }).collect();
-                    let mut chart_spec = serde_json::json!({
-                        "chart_type": chart_type, "title": title,
-                        "data": data, "x_key": x_key, "y_key": y_key,
-                    });
-                    if let Some(s) = series { chart_spec["series"] = s.clone(); }
-                    let _ = on_event.send(AiStreamEvent::UiAction {
-                        action: "show_chart".to_string(), params: chart_spec.to_string(),
-                    });
-                    return Ok(format!("Chart rendered with {} data points.", data.len()));
-                }
-            }
-
-            let manager = db.lock().await;
-            let client = manager.get_client(connection_id)?;
-            drop(manager);
-
-            let rows = client.query(sql, &[]).await.map_err(pg_err_str)?;
+            let (columns, mut rows) = query_string_rows(db, connection_id, sql, REPORT_ROW_LIMIT + 1).await?;
             if rows.is_empty() {
                 return Ok("Query returned 0 rows — nothing to chart.".to_string());
             }
-
-            let columns: Vec<String> = rows[0].columns().iter().map(|c| c.name().to_string()).collect();
-            let data: Vec<serde_json::Value> = rows.iter().map(|row| {
-                let mut obj = serde_json::Map::new();
-                for (i, col) in columns.iter().enumerate() {
-                    let val = extract_cell(row, i, row.columns().get(i).unwrap());
-                    if let Some(ref v) = val {
-                        if let Ok(n) = v.parse::<f64>() {
-                            obj.insert(col.clone(), serde_json::json!(n));
-                        } else {
-                            obj.insert(col.clone(), serde_json::Value::String(v.clone()));
-                        }
-                    } else {
-                        obj.insert(col.clone(), serde_json::Value::Null);
-                    }
-                }
-                serde_json::Value::Object(obj)
-            }).collect();
-
-            let mut chart_spec = serde_json::json!({
-                "chart_type": chart_type,
-                "title": title,
-                "data": data,
-                "x_key": x_key,
-                "y_key": y_key,
-            });
-            if let Some(s) = series {
-                chart_spec["series"] = s.clone();
-            }
-
+            let capped = rows.len() > REPORT_ROW_LIMIT;
+            rows.truncate(REPORT_ROW_LIMIT);
+            let chart_spec = chart_spec_from(tool_input, &columns, &rows);
+            let n = chart_spec["data"].as_array().map_or(0, |d| d.len());
             let _ = on_event.send(AiStreamEvent::UiAction {
                 action: "show_chart".to_string(),
                 params: chart_spec.to_string(),
             });
+            if capped {
+                Ok(format!(
+                    "Chart rendered with only the first {} rows; the query returned more, so the chart is partial. Aggregate in SQL (GROUP BY) to chart the full result.",
+                    REPORT_ROW_LIMIT
+                ))
+            } else {
+                Ok(format!("Chart rendered with {} data points.", n))
+            }
+        }
 
-            Ok(format!("Chart rendered with {} data points.", data.len()))
+        "create_report" => {
+            let title = tool_input["title"].as_str().unwrap_or("Report");
+            if !tool_input["blocks"].as_array().is_some_and(|b| b.iter().all(|b| b.is_object())) {
+                return Err("blocks must be an array of block objects".into());
+            }
+            let app_db = app.state::<AppDb>();
+            let existing = tool_input["report_id"].as_str()
+                .and_then(|id| app_db.get_report(id).ok().flatten())
+                .filter(|r| r.connection_id == connection_id);
+            let id = existing.as_ref().map_or_else(|| uuid::Uuid::new_v4().to_string(), |r| r.id.clone());
+            let mut spec = tool_input.clone();
+            if let Some(o) = spec.as_object_mut() {
+                o.remove("report_id");
+            }
+            ensure_block_ids(&mut spec);
+            let filter_values = serde_json::json!({});
+            let (result, notes) = run_report(db, connection_id, &spec, &filter_values).await;
+            app_db.save_report(&id, connection_id, title, &spec, &filter_values, &result)
+                .map_err(|e| e.to_string())?;
+            let _ = on_event.send(AiStreamEvent::UiAction {
+                action: "show_report".to_string(),
+                params: serde_json::json!({"id": id, "title": title}).to_string(),
+            });
+            Ok(format!(
+                "Report \"{}\" {} (report_id: {}). Use edit_report with these block ids for follow-up changes.\n{}",
+                title,
+                if existing.is_some() { "rewritten" } else { "saved and opened in a new tab" },
+                id,
+                notes.join("\n")
+            ))
+        }
+
+        "get_report" => {
+            let app_db = app.state::<AppDb>();
+            let Some(id) = tool_input["report_id"].as_str().filter(|s| !s.is_empty()) else {
+                let list = app_db.list_reports(connection_id).map_err(|e| e.to_string())?;
+                if list.is_empty() {
+                    return Ok("No saved reports for this connection.".into());
+                }
+                let lines: Vec<String> = list.iter()
+                    .map(|r| format!("{}  \"{}\"  (updated {})", r.id, r.title, r.updated_at))
+                    .collect();
+                return Ok(format!("Saved reports:\n{}", lines.join("\n")));
+            };
+            let report = app_db.get_report(id).map_err(|e| e.to_string())?
+                .filter(|r| r.connection_id == connection_id)
+                .ok_or_else(|| format!("No report {} on this connection", id))?;
+            let mut spec = report.spec.clone();
+            if ensure_block_ids(&mut spec) {
+                app_db.update_report_if_unchanged(&report, &report.title, &spec, &report.filter_values, &report.result)
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(format!(
+                "Report definition (block ids are what edit_report targets):\n{}\nCurrent filter values: {}",
+                serde_json::to_string_pretty(&spec).unwrap_or_default(),
+                report.filter_values
+            ))
+        }
+
+        "edit_report" => {
+            let id = tool_input["report_id"].as_str().ok_or("Missing report_id")?;
+            let ops = tool_input["ops"].as_array().filter(|o| !o.is_empty()).ok_or("Missing ops")?;
+            let app_db = app.state::<AppDb>();
+            for _ in 0..REPORT_SAVE_ATTEMPTS {
+                let report = app_db.get_report(id).map_err(|e| e.to_string())?
+                    .filter(|r| r.connection_id == connection_id)
+                    .ok_or_else(|| format!("No report {} on this connection", id))?;
+                let spec = apply_report_ops(&report.spec, ops)?;
+                let title = spec["title"].as_str().unwrap_or(&report.title).to_string();
+                let (result, notes) = run_report(db, connection_id, &spec, &report.filter_values).await;
+                if !app_db.update_report_if_unchanged(&report, &title, &spec, &report.filter_values, &result)
+                    .map_err(|e| e.to_string())?
+                {
+                    continue;
+                }
+                let _ = on_event.send(AiStreamEvent::UiAction {
+                    action: "show_report".to_string(),
+                    params: serde_json::json!({"id": id, "title": title}).to_string(),
+                });
+                return Ok(format!("Applied {} edit(s) to \"{}\". Blocks now:\n{}", ops.len(), title, notes.join("\n")));
+            }
+            Err(REPORT_BUSY.into())
         }
 
         "export_csv" | "export_json" => {
@@ -5737,6 +6114,50 @@ pub async fn saved_query_delete(
     app_db.delete_saved_query(&id).map_err(|e| e.to_string())
 }
 
+// ── Reports ────────────────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn report_list(
+    app_db: State<'_, AppDb>,
+    connection_id: String,
+) -> Result<Vec<crate::app_db::ReportSummary>, String> {
+    app_db.list_reports(&connection_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn report_get(
+    app_db: State<'_, AppDb>,
+    id: String,
+) -> Result<crate::app_db::ReportRow, String> {
+    app_db.get_report(&id).map_err(|e| e.to_string())?.ok_or_else(|| "Report not found".into())
+}
+
+#[tauri::command]
+pub async fn report_run(
+    app_db: State<'_, AppDb>,
+    db: State<'_, SharedDbManager>,
+    id: String,
+    filter_values: serde_json::Value,
+) -> Result<crate::app_db::ReportRow, String> {
+    for _ in 0..REPORT_SAVE_ATTEMPTS {
+        let report = app_db.get_report(&id).map_err(|e| e.to_string())?.ok_or("Report not found")?;
+        db.lock().await.get_conn(&report.connection_id)?;
+        let (result, _) = run_report(&db, &report.connection_id, &report.spec, &filter_values).await;
+        if app_db
+            .update_report_if_unchanged(&report, &report.title, &report.spec, &filter_values, &result)
+            .map_err(|e| e.to_string())?
+        {
+            return app_db.get_report(&id).map_err(|e| e.to_string())?.ok_or_else(|| "Report not found".into());
+        }
+    }
+    Err(REPORT_BUSY.into())
+}
+
+#[tauri::command]
+pub async fn report_delete(app_db: State<'_, AppDb>, id: String) -> Result<(), String> {
+    app_db.delete_report(&id).map_err(|e| e.to_string())
+}
+
 // ─── AI provider status ───
 
 #[tauri::command]
@@ -6286,6 +6707,102 @@ pub async fn save_text_file(
             Ok(true)
         }
         None => Ok(false),
+    }
+}
+
+#[cfg(test)]
+mod report_tests {
+    use super::{apply_filters, chart_spec_from, filter_literal};
+    use std::collections::HashMap;
+
+    #[test]
+    fn error_position_is_human_readable() {
+        use tokio_postgres::error::ErrorPosition;
+        assert_eq!(super::format_error_position(&ErrorPosition::Original(15)), "character 15");
+        assert_eq!(
+            super::format_error_position(&ErrorPosition::Internal { position: 3, query: "SELECT x".into() }),
+            "character 3 of internal query: SELECT x"
+        );
+    }
+
+    #[test]
+    fn block_ids_are_random_and_stable() {
+        use super::{ensure_block_ids, is_block_id};
+        let mut spec = serde_json::json!({"blocks": [
+            {"type": "kpi"}, {"id": "b1", "type": "chart"}, {"id": "k7q2xf", "type": "table"}, {"id": "k7q2xf", "type": "map"}
+        ]});
+        assert!(ensure_block_ids(&mut spec));
+        let ids: Vec<String> = spec["blocks"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap().to_string()).collect();
+        assert!(ids.iter().all(|id| is_block_id(id)), "{ids:?}");
+        assert_eq!(ids[2], "k7q2xf");
+        assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 4);
+        assert!(!ensure_block_ids(&mut spec));
+    }
+
+    #[test]
+    fn report_ops_target_blocks_by_id() {
+        use super::{apply_report_ops, is_block_id};
+        let spec = serde_json::json!({"title": "T", "blocks": [
+            {"id": "aaaaaa", "type": "kpi", "title": "Revenue", "sql": "a"},
+            {"id": "bbbbbb", "type": "chart", "title": "Trend", "sql": "b", "stacked": true},
+            {"id": "cccccc", "type": "table", "sql": "c"}
+        ]});
+        let ops = serde_json::json!([
+            {"op": "update", "id": "bbbbbb", "block": {"title": "Weekly trend", "stacked": null, "id": "zzz"}},
+            {"op": "add", "after": "aaaaaa", "block": {"id": "b2", "type": "markdown", "text": "hi"}},
+            {"op": "move", "id": "cccccc", "before": "aaaaaa"},
+            {"op": "remove", "id": "aaaaaa"},
+            {"op": "set_title", "title": "New"}
+        ]);
+        let out = apply_report_ops(&spec, ops.as_array().unwrap()).unwrap();
+        let blocks = out["blocks"].as_array().unwrap();
+        let ids: Vec<&str> = blocks.iter().map(|b| b["id"].as_str().unwrap()).collect();
+        assert_eq!((ids[0], ids[2]), ("cccccc", "bbbbbb"));
+        assert!(is_block_id(ids[1]) && ids[1] != "b2", "added block gets a server id, got {}", ids[1]);
+        assert_eq!(blocks[2]["title"], "Weekly trend");
+        assert!(blocks[2].get("stacked").is_none());
+        assert_eq!(blocks[1]["text"], "hi");
+        assert_eq!(out["title"], "New");
+
+        let typo = serde_json::json!([{"op": "remove", "id": "bbbbbb"}, {"op": "remove", "id": "aaaaab"}]);
+        let err = apply_report_ops(&spec, typo.as_array().unwrap()).unwrap_err();
+        assert!(err.contains("op 1 (remove)") && err.contains("aaaaab"), "{err}");
+    }
+
+    #[test]
+    fn tool_definitions_are_valid_json() {
+        for tools in [super::AI_TOOLS_OPENAI, super::AI_TOOLS_ANTHROPIC] {
+            serde_json::from_str::<Vec<serde_json::Value>>(tools).unwrap();
+        }
+    }
+
+    #[test]
+    fn filters_become_escaped_literals() {
+        let mut lits = HashMap::new();
+        lits.insert("region".to_string(), filter_literal("select", &serde_json::json!("O'Hare")));
+        lits.insert("min".to_string(), filter_literal("number", &serde_json::json!("5; DROP TABLE x")));
+        lits.insert("start".to_string(), filter_literal("date", &serde_json::json!("")));
+        assert_eq!(
+            apply_filters("WHERE r = {{ region }} AND n > {{min}} AND d >= {{start}} AND {{other}}", &lits),
+            "WHERE r = 'O''Hare' AND n > NULL AND d >= NULL AND {{other}}"
+        );
+        assert_eq!(filter_literal("number", &serde_json::json!(42)), "42");
+    }
+
+    #[test]
+    fn chart_spec_parses_numbers_and_keeps_nulls() {
+        let input = serde_json::json!({"chart_type": "line", "title": "T", "x_key": "day", "y_key": "n"});
+        let cols = vec!["day".to_string(), "n".to_string()];
+        let rows = vec![
+            vec![Some("2026-01-01".to_string()), Some("3.5".to_string())],
+            vec![Some("2026-01-02".to_string()), None],
+        ];
+        let spec = chart_spec_from(&input, &cols, &rows);
+        assert_eq!(spec["chart_type"], "line");
+        assert_eq!(spec["data"][0]["day"], "2026-01-01");
+        assert_eq!(spec["data"][0]["n"], 3.5);
+        assert!(spec["data"][1]["n"].is_null());
+        assert!(spec.get("series").is_none());
     }
 }
 

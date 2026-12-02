@@ -18,12 +18,14 @@ import {
   ChartBar,
   Paperclip,
   FileText,
+  FloppyDisk,
+  Notebook,
   GitFork,
 } from "@phosphor-icons/react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { AiChart } from "./AiChart";
-import { useStore, type Chat } from "@/lib/store";
+import { openReportTab, useStore, type Chat } from "@/lib/store";
 import {
   aiAssistStream,
   executeQuery,
@@ -888,6 +890,13 @@ function ChatView({ chatId }: { chatId: string }) {
                 const charts = [...(current?.charts ?? []), actionParams as import("@/lib/types").ChartSpec];
                 updateMsg(assistantId, { charts });
                 scroll();
+              } else if (event.data.action === "show_report") {
+                const report = actionParams as { id: string; title: string };
+                const current = useStore.getState().chats[chatId]?.messages.find((m) => m.id === assistantId);
+                const reports = [...(current?.reports ?? []).filter((r) => r.id !== report.id), report];
+                updateMsg(assistantId, { reports });
+                openReportTab(report.id, report.title);
+                scroll();
               } else {
                 handleUiAction(event.data.action, actionParams);
               }
@@ -1180,7 +1189,7 @@ function ConversationEntry({
   onContinue?: () => void;
   onFork?: () => void;
 }) {
-  const { role, blocks, thinking, charts } = message;
+  const { role, blocks, thinking, charts, reports } = message;
 
   if (role === "user") {
     const userText = blocks.filter((b): b is import("@/lib/types").LlmContentBlock & { type: "text" } => b.type === "text").map((b) => b.text).join("\n");
@@ -1289,6 +1298,17 @@ function ConversationEntry({
           </div>
         </div>
       ))}
+      {reports?.map((r) => (
+        <button
+          key={r.id}
+          onClick={() => openReportTab(r.id, r.title)}
+          className="w-full flex items-center gap-2 px-3 h-9 rounded border border-line bg-inset hover:bg-hover transition-colors text-left"
+        >
+          <Notebook size={14} weight="duotone" className="text-accent shrink-0" />
+          <span className="text-body text-text truncate flex-1">{r.title}</span>
+          <span className="text-tiny text-text-4 uppercase tracking-wider">Open report</span>
+        </button>
+      ))}
       {!streaming && blocks.some((b) => b.type === "text" && b.text.trim()) && (
         <div className="flex items-center gap-1.5 text-tiny text-text-4">
           {message.durationMs != null && <span>completed in {formatDuration(message.durationMs)}</span>}
@@ -1371,6 +1391,14 @@ function formatToolSummary(name: string, input: string): { label: string; detail
       return { label: "Export JSON", detail: sql ? truncate(sql.replace(/\s+/g, " ").trim(), 60) : "" };
     case "copy_results":
       return { label: "Copy results", detail: "to clipboard" };
+    case "create_report":
+      return { label: "Create report", detail: (parsed.title as string) || "" };
+    case "edit_report": {
+      const ops = Array.isArray(parsed.ops) ? parsed.ops.length : 0;
+      return { label: "Edit report", detail: `${ops} change${ops === 1 ? "" : "s"}` };
+    }
+    case "get_report":
+      return { label: parsed.report_id ? "Read report" : "List reports", detail: "" };
     case "show_chart":
     case "query_chart":
       return { label: "Show chart", detail: (parsed.title as string) || "" };
@@ -1531,7 +1559,7 @@ function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max) + "..." : s;
 }
 
-function Fmt({ content }: { content: string }) {
+export function Fmt({ content }: { content: string }) {
   return (
     <div className="ai-prose selectable">
       <ReactMarkdown

@@ -13,6 +13,7 @@ import {
   Pulse,
   ClockCounterClockwise,
   Graph,
+  Notebook,
   GitDiff,
   Broadcast,
   Keyboard,
@@ -232,6 +233,16 @@ export function CommandPalette() {
         icon: Graph,
         run: () => {
           addTab({ id: `erd-${schema}`, type: "erd", title: `ERD: ${schema}`, schema });
+          setOpen(false);
+        },
+      },
+      {
+        id: "cmd-reports",
+        kind: "command",
+        label: "Reports",
+        icon: Notebook,
+        run: () => {
+          addTab({ id: "reports", type: "reports", title: "Reports" });
           setOpen(false);
         },
       },

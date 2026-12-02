@@ -21,6 +21,8 @@ import type {
   ServerActivity,
   QueryHistoryRow,
   SavedQueryRow,
+  ReportRow,
+  ReportSummary,
   ChatSession,
   LlmMessageWithContents,
 } from "./types";
@@ -393,6 +395,24 @@ export async function savedQueryUpdate(
 
 export async function savedQueryDelete(id: string): Promise<void> {
   return invoke("saved_query_delete", { id });
+}
+
+// ── Reports ────────────────────────────────────────────────────────────
+
+export async function reportList(connectionId: string): Promise<ReportSummary[]> {
+  return invoke("report_list", { connectionId });
+}
+
+export async function reportGet(id: string): Promise<ReportRow> {
+  return invoke("report_get", { id });
+}
+
+export async function reportRun(id: string, filterValues: Record<string, string>): Promise<ReportRow> {
+  return invoke("report_run", { id, filterValues });
+}
+
+export async function reportDelete(id: string): Promise<void> {
+  return invoke("report_delete", { id });
 }
 
 // ── Chat persistence ───────────────────────────────────────────────────
