@@ -8,14 +8,14 @@
 
 ## Features
 
-- **Connections** — PostgreSQL (with SSL or a managed SSH tunnel) and SQLite files; passwords stay in the OS keychain
-- **Schema browser** — Every object in your database, with right-click actions and table creation
-- **Data grid** — Sort, filter (including plain-English filters), edit, import, and export rows
-- **SQL editor** — Autocomplete, multi-statement scripts, query plans, snippets, history, and saved queries with placeholders
-- **Database tools** — ER diagrams, schema diff, active sessions, LISTEN/NOTIFY monitor, backup and restore
-- **AI assistant** — Multi-chat panel that runs queries, opens tables, applies filters, and draws charts through Selekt's built-in MCP server
-- **AI in the editor** — Generate with `⌘I`, rewrite a selection with `⌘K`, ghost-text completions, and one-click error fixes
-- **Reports** — Dashboards from a prompt: KPIs, charts, tables, and maps with filters, saved per connection
+- **Connections**: PostgreSQL (with SSL or a managed SSH tunnel) and SQLite files; passwords stay in the OS keychain
+- **Schema browser**: Every object in your database, with right-click actions and table creation
+- **Data grid**: Sort, filter (including plain-English filters), edit, import, and export rows
+- **SQL editor**: Autocomplete, multi-statement scripts, query plans, snippets, history, and saved queries with placeholders
+- **Database tools**: ER diagrams, schema diff, active sessions, LISTEN/NOTIFY monitor, backup and restore
+- **AI assistant**: Multi-chat panel that runs queries, opens tables, applies filters, and draws charts through Selekt's built-in MCP server
+- **AI in the editor**: Generate with `⌘I`, rewrite a selection with `⌘K`, ghost-text completions, and one-click error fixes
+- **Reports**: Dashboards from a prompt: KPIs, charts, tables, and maps with filters, saved per connection
 
 ## Requirements
 

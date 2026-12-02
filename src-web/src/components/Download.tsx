@@ -1,5 +1,5 @@
 import { Reveal } from "./Reveal";
-import { AppleIcon } from "./icons";
+import { AppleIcon, LinuxIcon } from "./icons";
 
 const RELEASES_URL = "https://github.com/celestiaorg/selekt/releases/latest";
 
@@ -37,51 +37,15 @@ export function Download() {
         </p>
 
         <div className="download-buttons">
-          <a href={RELEASES_URL} className="dl-btn">
+          <a href={RELEASES_URL} className="btn-primary">
             <AppleIcon />
-            <div className="dl-btn-label">
-              <span className="dl-btn-small">Download for</span>
-              <span className="dl-btn-os">macOS</span>
-            </div>
+            Download for macOS
           </a>
-
-          {/* TODO: uncomment when Windows/Linux builds are ready
-          <a href="#" className="dl-btn">
-            <WindowsIcon />
-            <div className="dl-btn-label">
-              <span className="dl-btn-small">Download for</span>
-              <span className="dl-btn-os">Windows</span>
-            </div>
+          <a href={RELEASES_URL} className="btn-secondary">
+            <LinuxIcon />
+            Download for Linux
           </a>
-
-          <a href="#" className="dl-btn">
-            <img
-              src="images/linux.svg"
-              alt=""
-              style={{
-                width: 20,
-                height: 20,
-                filter: "brightness(0) invert(0.85)",
-              }}
-            />
-            <div className="dl-btn-label">
-              <span className="dl-btn-small">Download for</span>
-              <span className="dl-btn-os">Linux</span>
-            </div>
-          </a>
-          */}
         </div>
-
-        <p
-          style={{
-            fontFamily: "var(--font-mono)",
-            fontSize: 12,
-            color: "var(--text-4)",
-            letterSpacing: "0.04em",
-          }}
-        >
-          v0.1.0 &middot; MIT License
-        </p>
       </Reveal>
     </section>
   );

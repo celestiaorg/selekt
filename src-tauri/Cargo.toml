@@ -3,7 +3,7 @@ name = "selekt"
 version = "0.1.0"
 description = "A beautiful PostgreSQL client with AI assistance"
 authors = ["you"]
-license = "MIT"
+license = "Apache-2.0"
 edition = "2021"
 rust-version = "1.94"
 

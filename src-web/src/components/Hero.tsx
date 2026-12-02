@@ -30,7 +30,7 @@ export function Hero() {
         <div className="hero-actions">
           <a href="#download" className="btn-primary">
             <DownloadIcon />
-            Download for Mac
+            Download
           </a>
           <a href={GITHUB_URL} className="btn-secondary" target="_blank" rel="noopener">
             <GitHubIcon />
@@ -38,7 +38,7 @@ export function Hero() {
           </a>
         </div>
 
-        <p className="hero-meta">macOS &mdash; Supports PostgreSQL &amp; SQLite</p>
+        <p className="hero-meta">macOS &amp; Linux &middot; Supports PostgreSQL &amp; SQLite</p>
       </div>
     </section>
   );

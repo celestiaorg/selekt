@@ -523,6 +523,25 @@ ORDER BY revenue DESC NULLS LAST;`;
     },
   },
 
+  "ghost-text": {
+    file: "ghost-text.png",
+    run: async () => {
+      canned.ai_complete_sql = () => `orders o ON o.customer_id = c.id
+WHERE o.status = 'shipped'
+GROUP BY c.name, c.plan
+ORDER BY revenue DESC;`;
+      store().setAiSettings({ ...store().aiSettings, autocomplete: true });
+      await queryTab("SQL Query", "");
+      const view = await editorView();
+      const sql = `SELECT c.name, c.plan, SUM(o.total) AS revenue
+FROM customers c
+JOIN `;
+      view.dispatch({ changes: { from: 0, insert: sql }, selection: { anchor: sql.length } });
+      view.focus();
+      await waitFor("ghost text", () => el(".cm-ghost-text"));
+    },
+  },
+
   "nl-filter": {
     file: "nl-filter.png",
     run: async () => {
@@ -560,6 +579,22 @@ ORDER BY revenue DESC NULLS LAST;`;
       });
       await waitFor("suggested fix", () => byText("span", "Suggested fix"));
       await nudgeSplit("pg-editor", -5);
+    },
+  },
+
+  "ai-actions": {
+    file: "ai-actions.png",
+    run: async () => {
+      openTabs([ordersTab], ordersTab);
+      const row = await waitFor(
+        "orders row",
+        () =>
+          [...document.querySelectorAll("button")].find(
+            (b) => b.textContent?.trim() === "orders" && b.parentElement?.classList.contains("group"),
+          )?.parentElement,
+      );
+      rightClick(row);
+      await menu();
     },
   },
 
@@ -698,18 +733,7 @@ const docsScenes: Record<string, Scene> = {
 
   "docs-sidebar-menu": {
     file: `${DOCS}sidebar-menu.png`,
-    run: async () => {
-      openTabs([ordersTab], ordersTab);
-      const row = await waitFor(
-        "orders row",
-        () =>
-          [...document.querySelectorAll("button")].find(
-            (b) => b.textContent?.trim() === "orders" && b.parentElement?.classList.contains("group"),
-          )?.parentElement,
-      );
-      rightClick(row);
-      await menu();
-    },
+    run: scenes["ai-actions"].run,
     crop: async () => {
       const side = await sidebar();
       const m = await menu();

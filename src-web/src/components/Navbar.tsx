@@ -34,9 +34,6 @@ export function Navbar() {
         <a href="#features" className="nav-link">
           Features
         </a>
-        <a href="#ai" className="nav-link">
-          AI
-        </a>
         <a href="#toolbox" className="nav-link">
           Toolbox
         </a>

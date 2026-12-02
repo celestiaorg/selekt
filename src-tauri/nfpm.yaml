@@ -6,7 +6,7 @@ platform: linux
 version: ${VERSION}
 maintainer: Selekt
 description: A PostgreSQL client with AI assistance
-license: MIT
+license: Apache-2.0
 
 # Files only: /usr and friends belong to Arch's filesystem package.
 # Icon sizes follow tauri.conf.json bundle.icon.

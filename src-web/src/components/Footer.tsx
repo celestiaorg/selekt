@@ -7,7 +7,6 @@ const LINKS = [
   { label: "GitHub", href: GITHUB_URL },
   { label: "Releases", href: `${GITHUB_URL}/releases` },
   { label: "Issues", href: `${GITHUB_URL}/issues` },
-  { label: "License", href: `${GITHUB_URL}/blob/main/LICENSE` },
 ] as const;
 
 export function Footer() {
@@ -17,7 +16,6 @@ export function Footer() {
         <div className="footer-inner">
           <div className="footer-left">
             <Wordmark className="footer-wordmark" />
-            <span className="footer-copy">&copy; 2026 Selekt</span>
           </div>
           <div className="footer-links">
             {LINKS.map((l) => (

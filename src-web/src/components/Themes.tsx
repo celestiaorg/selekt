@@ -29,8 +29,8 @@ export function Themes() {
             lineHeight: 1.7,
           }}
         >
-          Nine carefully tuned accent palettes, each with matching syntax highlighting, selection colors, and glow
-          effects. All on the same warm dark canvas.
+          Nine carefully tuned accent palettes. Color-code your connections and know at a glance which database
+          you&rsquo;re on.
         </p>
 
         <div className="theme-swatches">

@@ -100,7 +100,6 @@ body::before {
   justify-content: space-between;
   background: rgba(15, 14, 12, 0.8);
   backdrop-filter: blur(20px) saturate(1.4);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border-bottom: 1px solid var(--line-soft);
   transition: background 0.3s;
 }
@@ -410,7 +409,7 @@ body::before {
   pointer-events: none;
 }
 
-/* ── Features Grid ───────────────────────────────────── */
+/* ── Sections ────────────────────────────────────────── */
 .features {
   padding: 100px 0;
 }
@@ -436,31 +435,19 @@ body::before {
   max-width: 600px;
 }
 
-.features-grid {
+/* ── Toolbox ─────────────────────────────────────────── */
+/* The 1px gap over a line-colored background draws the inner grid lines at any column count. */
+.toolbox-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  background: var(--line-soft);
 }
 
 .feature-card {
-  padding: 36px 40px;
-  position: relative;
-  border-bottom: 1px solid var(--line-soft);
+  padding: 28px 32px;
+  background: var(--bg);
   transition: background 0.2s;
-}
-.feature-card:nth-child(odd) {
-  border-right: 1px solid var(--line-soft);
-}
-.feature-card:nth-last-child(-n + 2) {
-  border-bottom: none;
-}
-/* An odd card count: the last card spans the row. */
-.feature-card:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
-  border-right: none;
-}
-.feature-card:nth-last-child(2):nth-child(even) {
-  border-bottom: 1px solid var(--line-soft);
 }
 .feature-card:hover {
   background: var(--bg-2);
@@ -490,32 +477,6 @@ body::before {
   max-width: 420px;
 }
 
-/* ── Toolbox ─────────────────────────────────────────── */
-.toolbox-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 32px 40px;
-}
-
-.toolbox-item {
-  padding-left: 16px;
-  border-left: 1px solid var(--line-soft);
-}
-
-.toolbox-title {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text);
-  margin-bottom: 6px;
-}
-
-.toolbox-desc {
-  font-size: 13px;
-  color: var(--text-3);
-  line-height: 1.6;
-}
-
 /* ── Feature Showcase (text + positioned screenshot) ── */
 .feat-showcase {
   background: var(--bg-2);
@@ -531,7 +492,6 @@ body::before {
   background: rgba(39, 37, 34, 0.7);
   border-radius: 16px;
   backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
   box-shadow:
     0 0 48px 84px rgba(0, 0, 0, 0.55),
     0 0 0 18px rgba(39, 37, 34, 0.22);
@@ -604,19 +564,40 @@ body::before {
   margin-bottom: 0;
 }
 
-.split-detail {
+.split-desc code,
+.feature-desc code {
   font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-3);
-  line-height: 1.8;
-}
-
-.split-detail code {
+  font-size: 0.85em;
   color: var(--accent);
   background: var(--accent-soft);
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.split-desc kbd,
+.feature-desc kbd {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  color: var(--text);
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+/* The ⌘ glyph renders at x-height in every font, so modifiers in a combo are scaled up. */
+.split-desc kbd kbd,
+.feature-desc kbd kbd {
+  all: unset;
+}
+.split-desc kbd kbd:not(:last-child),
+.feature-desc kbd kbd:not(:last-child) {
+  font-size: 1.5em;
+  line-height: 0;
+  vertical-align: -0.05em;
+  margin-right: 1px;
 }
 
 /* ── Themes Section ─────────────────────────────────── */
@@ -662,38 +643,6 @@ body::before {
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-
-/* ── Code Block ──────────────────────────────────────── */
-.code-block {
-  background: var(--bg-2);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 24px 28px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--text-2);
-  text-align: left;
-  overflow-x: auto;
-  margin-top: 32px;
-}
-
-.code-block .kw {
-  color: var(--accent);
-}
-.code-block .str {
-  color: var(--ok);
-}
-.code-block .fn {
-  color: var(--info);
-}
-.code-block .cm {
-  color: var(--text-4);
-  font-style: italic;
-}
-.code-block .op {
-  color: var(--text-3);
 }
 
 /* ── Download / CTA ─────────────────────────────────── */
@@ -742,56 +691,6 @@ body::before {
   margin-bottom: 32px;
 }
 
-.dl-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  color: var(--text);
-  background: var(--bg-2);
-  padding: 16px 28px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  cursor: pointer;
-  transition:
-    border-color 0.2s,
-    background 0.2s,
-    transform 0.15s;
-}
-.dl-btn:hover {
-  border-color: var(--accent-deep);
-  background: var(--bg-3);
-  color: var(--text);
-  transform: translateY(-2px);
-}
-
-.dl-btn svg {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-}
-
-.dl-btn-label {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-
-.dl-btn-small {
-  font-size: 10px;
-  color: var(--text-3);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.dl-btn-os {
-  font-weight: 600;
-}
-
 /* ── Footer ─────────────────────────────────────────── */
 .footer {
   padding: 48px 0;
@@ -813,13 +712,6 @@ body::before {
 .footer-wordmark {
   height: 16px;
   opacity: 0.5;
-}
-
-.footer-copy {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-4);
-  letter-spacing: 0.04em;
 }
 
 .footer-links {
@@ -883,7 +775,7 @@ body::before {
 }
 
 /* Staggered feature cards */
-.features-grid.visible .feature-card {
+.toolbox-grid.visible .feature-card {
   opacity: 0;
   animation: fadeUp 0.5s forwards;
   animation-delay: calc(var(--i, 0) * 0.06s);
@@ -891,7 +783,6 @@ body::before {
 
 /* ── Responsive ─────────────────────────────────────── */
 @media (max-width: 900px) {
-  .features-grid,
   .toolbox-grid {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -926,18 +817,8 @@ body::before {
   .hero {
     padding: 120px 0 60px;
   }
-  .features-grid,
   .toolbox-grid {
     grid-template-columns: 1fr;
-  }
-  .feature-card {
-    border-bottom: 1px solid var(--line-soft);
-  }
-  .feature-card:nth-child(odd) {
-    border-right: none;
-  }
-  .feature-card:last-child {
-    border-bottom: none;
   }
   .footer-inner {
     flex-direction: column;
@@ -948,7 +829,7 @@ body::before {
     flex-direction: column;
     gap: 8px;
   }
-  .dl-btn {
+  .download-buttons a {
     width: 100%;
     justify-content: center;
   }

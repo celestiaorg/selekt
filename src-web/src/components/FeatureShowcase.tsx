@@ -5,7 +5,6 @@ interface FeatureShowcaseProps {
   label: string;
   title: string;
   description: ReactNode;
-  detail?: ReactNode;
   imageSrc: string;
   imageAlt: string;
   imageFrom: "left" | "right";
@@ -18,7 +17,6 @@ export function FeatureShowcase({
   label,
   title,
   description,
-  detail,
   imageSrc,
   imageAlt,
   imageFrom,
@@ -33,7 +31,6 @@ export function FeatureShowcase({
           <div className="split-label">{label}</div>
           <h2 className="split-title">{title}</h2>
           <p className={`split-desc${compactDescription ? " compact" : ""}`}>{description}</p>
-          {detail && <div className="split-detail">{detail}</div>}
         </div>
       </div>
       <div className={`feat-showcase-screen from-${imageFrom}`}>

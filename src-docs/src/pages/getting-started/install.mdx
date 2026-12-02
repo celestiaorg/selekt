@@ -34,8 +34,8 @@ pnpm tauri build   # build an installable app
 
 ## Where Selekt keeps your data
 
-- **Saved connections** are in `selekt.db`; their passwords are in the macOS Keychain (on Linux, the Secret Service keyring, or a `secrets.json` readable only by you when none is running).
-- **Query history, saved queries, and AI chats** are in a SQLite file, `selekt.db`, in the app data folder (`~/Library/Application Support/com.selekt.desktop/` on macOS).
+- **Saved connections, query history, saved queries, AI chats, and reports** are in a SQLite file, `selekt.db`, in the app data folder (`~/Library/Application Support/com.selekt.desktop/` on macOS).
+- **Passwords** are in the macOS Keychain. On Linux they are in the Secret Service keyring, or, when none is running, in a `secrets.json` file readable only by you.
 - **Open tabs and editor text** are restored per connection when you reconnect.
 
 Nothing is sent anywhere except to your database and, when you use AI features, to the AI provider you chose.
