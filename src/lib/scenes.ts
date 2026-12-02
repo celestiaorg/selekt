@@ -54,7 +54,10 @@ const SALES = `FROM orders o
 JOIN customers c ON c.id = o.customer_id
 WHERE o.created_at >= {{from}} AND o.created_at < {{to}}::date + 1
   AND ({{plan}} IS NULL OR c.plan = {{plan}})`;
-const SALES_ITEMS = SALES.replace("FROM orders o", "FROM order_items oi\nJOIN products p ON p.id = oi.product_id\nJOIN orders o ON o.id = oi.order_id");
+const SALES_ITEMS = SALES.replace(
+  "FROM orders o",
+  "FROM order_items oi\nJOIN products p ON p.id = oi.product_id\nJOIN orders o ON o.id = oi.order_id",
+);
 const monthly = (select: string, where = "\n  AND o.status <> 'cancelled'") =>
   `SELECT date_trunc('month', o.created_at)::date AS month, ${select}\n${SALES}${where}\nGROUP BY 1\nORDER BY 1`;
 
@@ -68,35 +71,87 @@ const SALES_REPORT = {
   ],
   blocks: [
     {
-      type: "kpi", title: "Revenue", format: "currency", x_key: "month", value_key: "revenue",
-      target_key: "target", compare_label: "vs last month",
+      type: "kpi",
+      title: "Revenue",
+      format: "currency",
+      x_key: "month",
+      value_key: "revenue",
+      target_key: "target",
+      compare_label: "vs last month",
       sql: monthly("SUM(o.total) AS revenue, 20000 AS target"),
     },
-    { type: "kpi", title: "Orders", format: "integer", x_key: "month", compare_label: "vs last month", sql: monthly("COUNT(*) AS orders") },
-    { type: "kpi", title: "Avg order value", format: "currency", x_key: "month", compare_label: "vs last month", sql: monthly("AVG(o.total) AS avg_order") },
     {
-      type: "kpi", title: "Cancellation rate", format: "percent", x_key: "month", compare_label: "vs last month", lower_is_better: true,
+      type: "kpi",
+      title: "Orders",
+      format: "integer",
+      x_key: "month",
+      compare_label: "vs last month",
+      sql: monthly("COUNT(*) AS orders"),
+    },
+    {
+      type: "kpi",
+      title: "Avg order value",
+      format: "currency",
+      x_key: "month",
+      compare_label: "vs last month",
+      sql: monthly("AVG(o.total) AS avg_order"),
+    },
+    {
+      type: "kpi",
+      title: "Cancellation rate",
+      format: "percent",
+      x_key: "month",
+      compare_label: "vs last month",
+      lower_is_better: true,
       sql: monthly("AVG((o.status = 'cancelled')::int) AS cancel_rate", ""),
     },
     {
-      type: "chart", chart_type: "combo", width: "two_thirds", title: "Revenue and orders by month", format: "currency", x_key: "month",
-      series: [{ key: "revenue", label: "Revenue", type: "bar" }, { key: "orders", label: "Orders", type: "line" }],
+      type: "chart",
+      chart_type: "combo",
+      width: "two_thirds",
+      title: "Revenue and orders by month",
+      format: "currency",
+      x_key: "month",
+      series: [
+        { key: "revenue", label: "Revenue", type: "bar" },
+        { key: "orders", label: "Orders", type: "line" },
+      ],
       sql: `SELECT to_char(date_trunc('month', o.created_at), 'Mon') AS month, SUM(o.total) AS revenue, COUNT(*) AS orders\n${SALES}\n  AND o.status <> 'cancelled'\nGROUP BY date_trunc('month', o.created_at)\nORDER BY date_trunc('month', o.created_at)`,
     },
     {
-      type: "chart", chart_type: "horizontal_bar", width: "third", title: "Revenue by category", format: "currency", x_key: "category", y_key: "revenue",
+      type: "chart",
+      chart_type: "horizontal_bar",
+      width: "third",
+      title: "Revenue by category",
+      format: "currency",
+      x_key: "category",
+      y_key: "revenue",
       sql: `SELECT p.category, SUM(oi.quantity * oi.unit_price) AS revenue\n${SALES_ITEMS}\n  AND o.status <> 'cancelled'\nGROUP BY 1\nORDER BY 2 DESC`,
     },
     {
-      type: "map", mode: "countries", width: "two_thirds", title: "Revenue by country", region_key: "country", value_key: "revenue", format: "currency",
+      type: "map",
+      mode: "countries",
+      width: "two_thirds",
+      title: "Revenue by country",
+      region_key: "country",
+      value_key: "revenue",
+      format: "currency",
       sql: `SELECT c.country, SUM(o.total) AS revenue\n${SALES}\n  AND o.status <> 'cancelled'\nGROUP BY 1`,
     },
     {
-      type: "table", width: "third", title: "Top customers", column_formats: { orders: "integer", revenue: "currency" },
+      type: "table",
+      width: "third",
+      title: "Top customers",
+      column_formats: { orders: "integer", revenue: "currency" },
       sql: `SELECT c.name AS customer, COUNT(*) AS orders, SUM(o.total) AS revenue\n${SALES}\n  AND o.status <> 'cancelled'\nGROUP BY c.id, c.name\nORDER BY revenue DESC\nLIMIT 12`,
     },
     {
-      type: "heatmap", title: "Revenue by category and month", format: "compact", row_key: "category", column_key: "month", value_key: "revenue",
+      type: "heatmap",
+      title: "Revenue by category and month",
+      format: "compact",
+      row_key: "category",
+      column_key: "month",
+      value_key: "revenue",
       sql: `SELECT p.category, to_char(date_trunc('month', o.created_at), 'Mon YY') AS month, SUM(oi.quantity * oi.unit_price) AS revenue\n${SALES_ITEMS}\n  AND o.status <> 'cancelled'\nGROUP BY 1, date_trunc('month', o.created_at)\nORDER BY date_trunc('month', o.created_at), 1`,
     },
   ],
@@ -105,7 +160,11 @@ const SALES_REPORT = {
 /** Saves SALES_REPORT through the real create_report tool, so every block query runs against the demo DB. */
 async function createSalesReport() {
   for (const r of await reportList(DEMO.id)) await reportDelete(r.id);
-  const result = await invoke<string>("dev_run_tool", { connectionId: DEMO.id, name: "create_report", input: SALES_REPORT });
+  const result = await invoke<string>("dev_run_tool", {
+    connectionId: DEMO.id,
+    name: "create_report",
+    input: SALES_REPORT,
+  });
   const id = result.match(/report_id: ([\w-]+)/)?.[1];
   if (!id) throw new Error(`create_report failed: ${result}`);
   if (result.includes("ERROR")) throw new Error(result);
@@ -116,7 +175,13 @@ async function openSalesReport() {
   const { id, result } = await createSalesReport();
   const tab: Tab = { id: `report-${id}`, type: "report", title: SALES_REPORT.title, reportId: id };
   openTabs([tab], tab);
-  await waitFor("report blocks", () => byText("span", "Top customers") && el("[data-map] svg path") && document.querySelectorAll(".recharts-surface").length >= 6);
+  await waitFor(
+    "report blocks",
+    () =>
+      byText("span", "Top customers") &&
+      el("[data-map] svg path") &&
+      document.querySelectorAll(".recharts-surface").length >= 6,
+  );
   await sleep(1200); // chart entry animations
   return { id, result };
 }
@@ -186,7 +251,8 @@ function rightClick(target: Element) {
 /** Pick `value` in the `Select` dropdown labelled `label`. */
 async function choose(label: string, value: string) {
   (await waitFor(label, () => el(`button[aria-label="${label}"]`))).click();
-  const option = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === value);
+  const option = () =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === value);
   (await waitFor(`${label}: ${value}`, option)).click();
 }
 
@@ -230,8 +296,16 @@ async function connect() {
   store().setActiveConnection(null);
   // History, saved queries, and reports belong to a saved connection. No password, so the keychain is never touched.
   await saveStoredConnection({
-    id: DEMO.id, name: DEMO.name, host: DEMO.host, port: DEMO.port, database: DEMO.database,
-    username: DEMO.user, ssl_mode: DEMO.ssl_mode, color: null, db_type: DEMO.db_type, file_path: null,
+    id: DEMO.id,
+    name: DEMO.name,
+    host: DEMO.host,
+    port: DEMO.port,
+    database: DEMO.database,
+    username: DEMO.user,
+    ssl_mode: DEMO.ssl_mode,
+    color: null,
+    db_type: DEMO.db_type,
+    file_path: null,
   });
   await connectDb(DEMO);
   await resetDemoDb();
@@ -303,7 +377,13 @@ async function queryTab(title: string, sql: string, extraTabs: Tab[] = []): Prom
   }
 }
 
-const ordersTab: Tab = { id: "content-public-orders", type: "content", title: "orders", schema: "public", table: "orders" };
+const ordersTab: Tab = {
+  id: "content-public-orders",
+  type: "content",
+  title: "orders",
+  schema: "public",
+  table: "orders",
+};
 
 /** Opens the AI panel on a single chat holding `messages`. */
 function showChat(title: string, messages: AiMessage[]) {
@@ -315,10 +395,11 @@ function showChat(title: string, messages: AiMessage[]) {
   store().setAiPanelOpen(true);
 }
 
-const editorView = () => waitFor("editor", () => {
-  const dom = el(".cm-editor");
-  return dom && EditorView.findFromDOM(dom);
-});
+const editorView = () =>
+  waitFor("editor", () => {
+    const dom = el(".cm-editor");
+    return dom && EditorView.findFromDOM(dom);
+  });
 
 // ── Scenes ────────────────────────────────────────────────────────────────
 type Scene = { file: string; run: () => Promise<void>; crop?: () => Rect | Promise<Rect> };
@@ -408,7 +489,9 @@ LIMIT 5;`,
       });
       await queryTab("SQL Query", "");
       (await waitFor("Generate button", () => el('button[title^="Generate SQL"]'))).click();
-      const input = await waitFor("generate bar", () => el<HTMLInputElement>('input[placeholder^="Describe the query"]'));
+      const input = await waitFor("generate bar", () =>
+        el<HTMLInputElement>('input[placeholder^="Describe the query"]'),
+      );
       type(input, prompt);
       pressEnter(input);
       await waitFor("generated results", () => store().queryResult);
@@ -504,7 +587,10 @@ GROUP BY p.category
 ORDER BY revenue DESC;`,
       );
       (await waitFor("Explain button", () => el('button[title="Explain Analyze"]'))).click();
-      await waitFor("plan", () => !el('button[title="Explain Analyze"] .animate-spin') && byText("div, span", "Hash Join"));
+      await waitFor(
+        "plan",
+        () => !el('button[title="Explain Analyze"] .animate-spin') && byText("div, span", "Hash Join"),
+      );
       await nudgeSplit("pg-editor", -4);
       await nudgeSplit("pg-query-result", -4);
     },
@@ -526,7 +612,12 @@ ORDER BY revenue DESC;`,
         {
           id: "scene-user",
           role: "user",
-          blocks: [{ type: "text", text: "Build a sales dashboard for the last 12 months: revenue, orders, where our customers are, and top customers. Let me filter by plan." }],
+          blocks: [
+            {
+              type: "text",
+              text: "Build a sales dashboard for the last 12 months: revenue, orders, where our customers are, and top customers. Let me filter by plan.",
+            },
+          ],
           timestamp: now,
         },
         {
@@ -560,12 +651,12 @@ ORDER BY revenue DESC;`,
   },
 };
 
-
 // ── Docs scenes (src-docs/src/images) ─────────────────────────────────────
 const DOCS = "src-docs/src/images/";
 const menu = () => waitFor("context menu", () => el(".fixed.z-\\[9999\\]"));
 const sidebar = () => waitFor("sidebar", () => byText("button", "Tables")?.closest(".h-full.flex.flex-col") ?? null);
-const gridRow = (i: number) => waitFor(`grid row ${i}`, () => document.querySelectorAll<HTMLTableRowElement>("tbody tr[data-index]")[i]);
+const gridRow = (i: number) =>
+  waitFor(`grid row ${i}`, () => document.querySelectorAll<HTMLTableRowElement>("tbody tr[data-index]")[i]);
 
 const docsScenes: Record<string, Scene> = {
   "docs-editor": { file: `${DOCS}editor.png`, run: scenes.hero.run },
@@ -578,7 +669,15 @@ const docsScenes: Record<string, Scene> = {
       store().setActiveConnection(null);
       store().setSavedConnections([
         { ...DEMO, name: "Demo" },
-        { ...DEMO, id: "scene-prod", name: "Production", host: "db.internal", port: 5432, database: "app", color: "rose" },
+        {
+          ...DEMO,
+          id: "scene-prod",
+          name: "Production",
+          host: "db.internal",
+          port: 5432,
+          database: "app",
+          color: "rose",
+        },
       ]);
       (await waitFor("New Connection", () => byText("button", "New Connection"))).click();
       const input = (ph: string, i = 0) =>
@@ -601,9 +700,12 @@ const docsScenes: Record<string, Scene> = {
     file: `${DOCS}sidebar-menu.png`,
     run: async () => {
       openTabs([ordersTab], ordersTab);
-      const row = await waitFor("orders row", () =>
-        [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "orders" && b.parentElement?.classList.contains("group"))
-          ?.parentElement,
+      const row = await waitFor(
+        "orders row",
+        () =>
+          [...document.querySelectorAll("button")].find(
+            (b) => b.textContent?.trim() === "orders" && b.parentElement?.classList.contains("group"),
+          )?.parentElement,
       );
       rightClick(row);
       await menu();
@@ -676,7 +778,13 @@ const docsScenes: Record<string, Scene> = {
       ];
       await historyClear(DEMO.id);
       for (const [sql, ms, rows] of entries) await historyRecord(DEMO.id, DEMO.database, sql, ms, rows, false);
-      if (!(await savedQueryList(DEMO.id)).length) await savedQueryCreate(DEMO.id, "Orders for a customer", "SELECT *\nFROM orders\nWHERE customer_id = ${customer_id}\n  AND created_at > ${since};", DEMO.database);
+      if (!(await savedQueryList(DEMO.id)).length)
+        await savedQueryCreate(
+          DEMO.id,
+          "Orders for a customer",
+          "SELECT *\nFROM orders\nWHERE customer_id = ${customer_id}\n  AND created_at > ${since};",
+          DEMO.database,
+        );
       await queryTab("SQL Query", "");
       store().setHistoryOpen(true);
       await waitFor("history entries", () => byText("pre, code, div", "SELECT status"));
@@ -748,9 +856,17 @@ const docsScenes: Record<string, Scene> = {
       await sleep(100);
       // Hover the top market to show the tooltip.
       const paths = [...document.querySelectorAll<SVGPathElement>('[data-map] path[fill="var(--color-accent)"]')];
-      const top = paths.reduce((a, b) => (Number(b.getAttribute("fill-opacity")) > Number(a.getAttribute("fill-opacity")) ? b : a));
+      const top = paths.reduce((a, b) =>
+        Number(b.getAttribute("fill-opacity")) > Number(a.getAttribute("fill-opacity")) ? b : a,
+      );
       const r = top.getBoundingClientRect();
-      top.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: r.left + r.width * 0.6, clientY: r.top + r.height * 0.6 }));
+      top.dispatchEvent(
+        new MouseEvent("mousemove", {
+          bubbles: true,
+          clientX: r.left + r.width * 0.6,
+          clientY: r.top + r.height * 0.6,
+        }),
+      );
       await waitFor("map tooltip", () => el("[data-map] > .absolute"));
     },
     crop: () => {
@@ -872,7 +988,13 @@ const docsScenes: Record<string, Scene> = {
   "docs-structure": {
     file: `${DOCS}table-structure.png`,
     run: async () => {
-      const tab: Tab = { id: "structure-public-orders", type: "structure", title: "orders", schema: "public", table: "orders" };
+      const tab: Tab = {
+        id: "structure-public-orders",
+        type: "structure",
+        title: "orders",
+        schema: "public",
+        table: "orders",
+      };
       openTabs([tab], tab);
       await waitFor("columns", () => byText("td, span, div", "customer_id"));
     },
@@ -882,7 +1004,13 @@ const docsScenes: Record<string, Scene> = {
   "docs-cell-inspect": {
     file: `${DOCS}cell-inspect.png`,
     run: async () => {
-      const tab: Tab = { id: "content-public-events", type: "content", title: "events", schema: "public", table: "events" };
+      const tab: Tab = {
+        id: "content-public-events",
+        type: "content",
+        title: "events",
+        schema: "public",
+        table: "events",
+      };
       openTabs([tab], tab);
       const row = await gridRow(2);
       const col = [...document.querySelectorAll("thead th")].findIndex((th) => th.textContent?.includes("metadata"));
@@ -896,7 +1024,12 @@ const docsScenes: Record<string, Scene> = {
   "docs-placeholders": {
     file: `${DOCS}placeholders.png`,
     run: async () => {
-      await savedQueryCreate(DEMO.id, "Orders for a customer", "SELECT *\nFROM orders\nWHERE customer_id = ${customer_id}\n  AND created_at > ${since};", DEMO.database);
+      await savedQueryCreate(
+        DEMO.id,
+        "Orders for a customer",
+        "SELECT *\nFROM orders\nWHERE customer_id = ${customer_id}\n  AND created_at > ${since};",
+        DEMO.database,
+      );
       await queryTab("SQL Query", "");
       store().setHistoryOpen(true);
       (await waitFor("Saved tab", () => byText("button", "Saved"))).click();
@@ -995,7 +1128,10 @@ const docsScenes: Record<string, Scene> = {
       await executeQuery(holder, "BEGIN");
       await executeQuery(holder, "UPDATE orders SET status = 'confirmed' WHERE id = 12");
       await executeQuery(await session(2, "analyst", "psql"), "SELECT count(*) FROM customers");
-      await executeQuery(await session(3, "checkout", "billing-worker"), "SELECT id, total FROM orders WHERE status = 'delivered'");
+      await executeQuery(
+        await session(3, "checkout", "billing-worker"),
+        "SELECT id, total FROM orders WHERE status = 'delivered'",
+      );
       const report = await session(4, "analyst", "metabase");
       await executeQuery(report, "SET statement_timeout = '60s'");
       background(report, "SELECT * FROM reporting.monthly_cohorts(DATE '2026-01-01')");
@@ -1007,13 +1143,18 @@ const docsScenes: Record<string, Scene> = {
       await waitFor("sessions", () => byText("td, span", "metabase"));
       // Expand the blocked update and the report to show their full queries.
       for (const text of ["transactionid", "metabase"]) {
-        [...document.querySelectorAll("tbody tr")].find((tr) => tr.textContent?.includes(text))!.querySelector("td")!.click();
+        [...document.querySelectorAll("tbody tr")]
+          .find((tr) => tr.textContent?.includes(text))!
+          .querySelector("td")!
+          .click();
         await sleep(100);
       }
     },
     crop: async () => {
       const r = await mainArea();
-      const rows = [...document.querySelectorAll("tbody tr")].filter((tr) => SCENE_APPS.some((a) => tr.textContent?.includes(a)));
+      const rows = [...document.querySelectorAll("tbody tr")].filter((tr) =>
+        SCENE_APPS.some((a) => tr.textContent?.includes(a)),
+      );
       return { ...r, h: rows[rows.length - 1].getBoundingClientRect().bottom + 1 - r.y };
     },
   },

@@ -28,7 +28,9 @@ const ghostField = StateField.define<Ghost | null>({
   },
   provide: (f) =>
     EditorView.decorations.from(f, (g): DecorationSet =>
-      g ? Decoration.set([Decoration.widget({ widget: new GhostWidget(g.text), side: 1 }).range(g.pos)]) : Decoration.none,
+      g
+        ? Decoration.set([Decoration.widget({ widget: new GhostWidget(g.text), side: 1 }).range(g.pos)])
+        : Decoration.none,
     ),
 });
 

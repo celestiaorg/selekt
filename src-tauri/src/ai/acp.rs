@@ -27,7 +27,9 @@ pub(super) async fn run(
     recorder: Option<&SharedRecorder>,
 ) -> Result<Reply, String> {
     let mut acp = Acp::spawn(agent, path, args, on_event.cloned(), recorder.cloned())?;
-    let result = acp.turn(model, system_prompt, prompt, mcp_url, session).await;
+    let result = acp
+        .turn(model, system_prompt, prompt, mcp_url, session)
+        .await;
     acp.finish(result).await
 }
 
@@ -47,7 +49,10 @@ struct Acp {
 
 /// Selekt's MCP tool names, used to auto-approve only Selekt tool calls.
 fn selekt_tool_names() -> Vec<String> {
-    super::tools::TOOLS.iter().map(|t| t.name.to_string()).collect()
+    super::tools::TOOLS
+        .iter()
+        .map(|t| t.name.to_string())
+        .collect()
 }
 
 impl Acp {
@@ -71,35 +76,63 @@ impl Acp {
         let stdin = child.stdin.take().ok_or("no stdin")?;
         let stderr = drain_stderr(&mut child);
         let lines = BufReader::new(child.stdout.take().ok_or("no stdout")?).lines();
-        Ok(Self { agent, child, stdin, lines, stderr, next_id: 0, text: String::new(), on_event, replaying: false, recorder })
+        Ok(Self {
+            agent,
+            child,
+            stdin,
+            lines,
+            stderr,
+            next_id: 0,
+            text: String::new(),
+            on_event,
+            replaying: false,
+            recorder,
+        })
     }
 
     async fn write(&mut self, msg: Value) -> Result<(), String> {
         let mut line = msg.to_string();
         line.push('\n');
-        self.stdin.write_all(line.as_bytes()).await.map_err(|e| e.to_string())
+        self.stdin
+            .write_all(line.as_bytes())
+            .await
+            .map_err(|e| e.to_string())
     }
 
     /// Send a request and pump messages until its response arrives.
     async fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
         self.next_id += 1;
         let id = self.next_id;
-        self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
+        self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+            .await?;
         loop {
-            let line = self.lines.next_line().await.map_err(|e| e.to_string())?
+            let line = self
+                .lines
+                .next_line()
+                .await
+                .map_err(|e| e.to_string())?
                 .ok_or_else(|| format!("{} exited during {}", self.agent.bin, method))?;
-            let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+            let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
             match (msg.get("method").and_then(Value::as_str), msg.get("id")) {
                 (Some(m), Some(req_id)) => {
-                    let reply = if m == "session/request_permission" { permission_reply(&msg["params"]) } else { Value::Null };
-                    self.write(json!({"jsonrpc": "2.0", "id": req_id, "result": reply})).await?;
+                    let reply = if m == "session/request_permission" {
+                        permission_reply(&msg["params"])
+                    } else {
+                        Value::Null
+                    };
+                    self.write(json!({"jsonrpc": "2.0", "id": req_id, "result": reply}))
+                        .await?;
                 }
                 (Some("session/update"), None) => self.on_update(&msg["params"]["update"]),
                 (_, Some(v)) if v.as_u64() == Some(id) => {
                     return match msg.get("error") {
-                        Some(e) => Err(e["data"]["message"].as_str()
+                        Some(e) => Err(e["data"]["message"]
+                            .as_str()
                             .or_else(|| e["message"].as_str())
-                            .unwrap_or("ACP error").to_string()),
+                            .unwrap_or("ACP error")
+                            .to_string()),
                         None => Ok(msg["result"].clone()),
                     };
                 }
@@ -119,7 +152,12 @@ impl Acp {
                     if let Some(r) = &self.recorder {
                         r.lock().unwrap().text(t);
                     }
-                    send(self.on_event.as_ref(), AiStreamEvent::Delta { content: t.to_string() });
+                    send(
+                        self.on_event.as_ref(),
+                        AiStreamEvent::Delta {
+                            content: t.to_string(),
+                        },
+                    );
                 }
             }
             Some("agent_thought_chunk") => {
@@ -141,24 +179,32 @@ impl Acp {
 
     /// `session/new`, signing in with the agent's first auth method when it asks
     /// and `auth` is set.
-    async fn new_session(&mut self, init: &Value, mcp_url: Option<&str>, auth: bool) -> Result<Value, String> {
+    async fn new_session(
+        &mut self,
+        init: &Value,
+        mcp_url: Option<&str>,
+        auth: bool,
+    ) -> Result<Value, String> {
         let servers: Vec<Value> = mcp_url
             .map(|url| json!({"type": "http", "name": "selekt", "url": url, "headers": []}))
-            .into_iter().collect();
+            .into_iter()
+            .collect();
         let params = json!({"cwd": work_dir(), "mcpServers": servers});
         match self.request("session/new", params.clone()).await {
-            Err(e) if e.to_lowercase().contains("auth") && !auth => {
-                Err(format!("Not signed in. Run `{}` in a terminal.", self.agent.login))
-            }
+            Err(e) if e.to_lowercase().contains("auth") && !auth => Err(format!(
+                "Not signed in. Run `{}` in a terminal.",
+                self.agent.login
+            )),
             Err(e) if e.to_lowercase().contains("auth") => {
                 let method = init["authMethods"][0]["id"].clone();
                 let login = self.agent.login;
                 tokio::time::timeout(
                     std::time::Duration::from_secs(15),
                     self.request("authenticate", json!({"methodId": method})),
-                ).await
-                    .map_err(|_| format!("Not signed in. Run `{}` in a terminal.", login))?
-                    .map_err(|e| format!("{} (run `{}` in a terminal)", e, login))?;
+                )
+                .await
+                .map_err(|_| format!("Not signed in. Run `{}` in a terminal.", login))?
+                .map_err(|e| format!("{} (run `{}` in a terminal)", e, login))?;
                 self.request("session/new", params).await
             }
             r => r,
@@ -166,10 +212,16 @@ impl Acp {
     }
 
     /// Reopens `id` with `session/resume`, else `session/load` (its replay muted).
-    async fn reopen_session(&mut self, init: &Value, id: &str, mcp_url: Option<&str>) -> Result<Value, String> {
+    async fn reopen_session(
+        &mut self,
+        init: &Value,
+        id: &str,
+        mcp_url: Option<&str>,
+    ) -> Result<Value, String> {
         let servers: Vec<Value> = mcp_url
             .map(|url| json!({"type": "http", "name": "selekt", "url": url, "headers": []}))
-            .into_iter().collect();
+            .into_iter()
+            .collect();
         let params = json!({"sessionId": id, "cwd": work_dir(), "mcpServers": servers});
         let caps = &init["agentCapabilities"];
         let mut session = if caps["sessionCapabilities"]["resume"].is_object() {
@@ -198,37 +250,66 @@ impl Acp {
     ) -> Result<(TokenUsage, String), String> {
         let init = self.initialize().await?;
         let (session, text) = match want {
-            Session::Resume(id) => (self.reopen_session(&init, id, mcp_url).await?, prompt.to_string()),
-            _ => (self.new_session(&init, mcp_url, true).await?, format!("{}\n\n{}", system_prompt, prompt)),
+            Session::Resume(id) => (
+                self.reopen_session(&init, id, mcp_url).await?,
+                prompt.to_string(),
+            ),
+            _ => (
+                self.new_session(&init, mcp_url, true).await?,
+                format!("{}\n\n{}", system_prompt, prompt),
+            ),
         };
         let sid = session["sessionId"].clone();
         if let Some(m) = model {
             match model_option(&session) {
                 Some(o) if o["currentValue"].as_str() == Some(m) => {}
                 Some(o) if option_values(o).any(|v| v == m) || !session["models"].is_object() => {
-                    self.request("session/set_config_option",
-                        json!({"sessionId": sid, "configId": o["id"], "value": m})).await?;
+                    self.request(
+                        "session/set_config_option",
+                        json!({"sessionId": sid, "configId": o["id"], "value": m}),
+                    )
+                    .await?;
                 }
                 _ if session["models"]["currentModelId"].as_str() != Some(m) => {
-                    self.request("session/set_model", json!({"sessionId": sid, "modelId": m})).await?;
+                    self.request("session/set_model", json!({"sessionId": sid, "modelId": m}))
+                        .await?;
                 }
                 _ => {}
             }
         }
-        let done = self.request("session/prompt", json!({
-            "sessionId": sid,
-            "prompt": [{"type": "text", "text": text}],
-        })).await?;
+        let done = self
+            .request(
+                "session/prompt",
+                json!({
+                    "sessionId": sid,
+                    "prompt": [{"type": "text", "text": text}],
+                }),
+            )
+            .await?;
         // Grok reports usage only under `_meta`.
-        let usage = if done["usage"].is_object() { &done["usage"] } else { &done["_meta"]["usage"] };
-        Ok((TokenUsage::acp(usage), sid.as_str().unwrap_or_default().to_string()))
+        let usage = if done["usage"].is_object() {
+            &done["usage"]
+        } else {
+            &done["_meta"]["usage"]
+        };
+        Ok((
+            TokenUsage::acp(usage),
+            sid.as_str().unwrap_or_default().to_string(),
+        ))
     }
 
-    async fn finish(mut self, result: Result<(TokenUsage, String), String>) -> Result<Reply, String> {
+    async fn finish(
+        mut self,
+        result: Result<(TokenUsage, String), String>,
+    ) -> Result<Reply, String> {
         let _ = self.child.kill().await;
         let stderr = self.stderr.await.unwrap_or_default();
         match result {
-            Ok((usage, sid)) => Ok(Reply { text: self.text, usage, session: Some(sid).filter(|s| !s.is_empty()) }),
+            Ok((usage, sid)) => Ok(Reply {
+                text: self.text,
+                usage,
+                session: Some(sid).filter(|s| !s.is_empty()),
+            }),
             Err(e) => {
                 if !stderr.trim().is_empty() {
                     log::warn!("[AI] {} stderr: {}", self.agent.bin, stderr.trim());
@@ -246,20 +327,34 @@ fn permission_reply(params: &Value) -> Value {
     let names = selekt_tool_names();
     let is_sep = |c: char| "_-:./".contains(c);
     // A bare tool name, or one namespaced by the `selekt` server (`mcp__selekt__run_sql`).
-    let is_ours = |label: &str| names.iter().any(|n| {
-        label.strip_suffix(n.as_str())
-            .is_some_and(|prefix| {
+    let is_ours = |label: &str| {
+        names.iter().any(|n| {
+            label.strip_suffix(n.as_str()).is_some_and(|prefix| {
                 prefix.is_empty()
                     || (prefix.ends_with(is_sep)
                         && prefix.chars().all(|c| c.is_alphanumeric() || is_sep(c))
                         && prefix.split(is_sep).filter(|s| !s.is_empty()).last() == Some("selekt"))
             })
-    });
+        })
+    };
     let call = &params["toolCall"];
-    let risky = matches!(call["kind"].as_str(), Some("execute" | "edit" | "delete" | "move" | "fetch"));
-    let ours = !risky && ["title", "name"].iter().any(|k| call[k].as_str().is_some_and(is_ours));
-    let wanted: &[&str] = if ours { &["allow_once", "allow_always"] } else { &["reject_once", "reject_always"] };
-    let option = params["options"].as_array().into_iter().flatten()
+    let risky = matches!(
+        call["kind"].as_str(),
+        Some("execute" | "edit" | "delete" | "move" | "fetch")
+    );
+    let ours = !risky
+        && ["title", "name"]
+            .iter()
+            .any(|k| call[k].as_str().is_some_and(is_ours));
+    let wanted: &[&str] = if ours {
+        &["allow_once", "allow_always"]
+    } else {
+        &["reject_once", "reject_always"]
+    };
+    let option = params["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .find(|o| wanted.contains(&o["kind"].as_str().unwrap_or("")));
     match option {
         Some(o) => json!({"outcome": {"outcome": "selected", "optionId": o["optionId"]}}),
@@ -268,36 +363,66 @@ fn permission_reply(params: &Value) -> Value {
 }
 
 /// Models an ACP agent offers, read from a throwaway session.
-pub(super) async fn models(agent: &'static Provider, path: &str, args: &[&str]) -> Result<Vec<AgentModel>, String> {
+pub(super) async fn models(
+    agent: &'static Provider,
+    path: &str,
+    args: &[&str],
+) -> Result<Vec<AgentModel>, String> {
     let mut acp = Acp::spawn(agent, path, args, None, None)?;
     let probe = async {
         let init = acp.initialize().await?;
         acp.new_session(&init, None, false).await
     };
-    let session = tokio::time::timeout(std::time::Duration::from_secs(45), probe).await
+    let session = tokio::time::timeout(std::time::Duration::from_secs(45), probe)
+        .await
         .map_err(|_| "Timed out listing models".to_string())?;
     let _ = acp.child.kill().await;
     let session = session?;
     let pick = |v: &Value, id: &str, name: &str| AgentModel {
         value: v[id].as_str().unwrap_or("").to_string(),
-        label: v[name].as_str().or(v[id].as_str()).unwrap_or("").to_string(),
+        label: v[name]
+            .as_str()
+            .or(v[id].as_str())
+            .unwrap_or("")
+            .to_string(),
     };
     let from_option: Vec<AgentModel> = model_option(&session)
-        .map(|o| o["options"].as_array().into_iter().flatten().map(|v| pick(v, "value", "name")).collect())
+        .map(|o| {
+            o["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|v| pick(v, "value", "name"))
+                .collect()
+        })
         .unwrap_or_default();
-    let from_models: Vec<AgentModel> = session["models"]["availableModels"].as_array().into_iter().flatten()
-        .map(|v| pick(v, "modelId", "name")).collect();
-    Ok(if from_models.len() > from_option.len() { from_models } else { from_option })
+    let from_models: Vec<AgentModel> = session["models"]["availableModels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| pick(v, "modelId", "name"))
+        .collect();
+    Ok(if from_models.len() > from_option.len() {
+        from_models
+    } else {
+        from_option
+    })
 }
 
 /// The session's `model` config option (OpenCode, Antigravity), if any.
 fn model_option(session: &Value) -> Option<&Value> {
-    session["configOptions"].as_array()?.iter()
+    session["configOptions"]
+        .as_array()?
+        .iter()
         .find(|o| o["id"] == "model" || o["category"] == "model")
 }
 
 fn option_values(o: &Value) -> impl Iterator<Item = &str> {
-    o["options"].as_array().into_iter().flatten().filter_map(|v| v["value"].as_str())
+    o["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["value"].as_str())
 }
 
 #[cfg(test)]
@@ -310,18 +435,34 @@ mod tests {
             {"optionId": "a", "kind": "allow_once"},
             {"optionId": "r", "kind": "reject_once"},
         ]);
-        let pick = |call| super::permission_reply(&json!({"toolCall": call, "options": options}))["outcome"]["optionId"].clone();
+        let pick = |call| {
+            super::permission_reply(&json!({"toolCall": call, "options": options}))["outcome"]
+                ["optionId"]
+                .clone()
+        };
         assert_eq!(pick(json!({"title": "selekt_list_tables"})), "a");
         assert_eq!(pick(json!({"name": "mcp_selekt_run_readonly_query"})), "a");
-        assert_eq!(pick(json!({"title": "describe_table", "kind": "other"})), "a");
+        assert_eq!(
+            pick(json!({"title": "describe_table", "kind": "other"})),
+            "a"
+        );
         assert_eq!(pick(json!({"title": "rm -rf /", "kind": "execute"})), "r");
-        assert_eq!(pick(json!({"title": "psql -c 'drop table x' #list_tables", "kind": "execute"})), "r");
+        assert_eq!(
+            pick(json!({"title": "psql -c 'drop table x' #list_tables", "kind": "execute"})),
+            "r"
+        );
         assert_eq!(pick(json!({"title": "not_list_tables_really"})), "r");
         assert_eq!(pick(json!({"name": "mcp_neon_run_sql"})), "r");
         assert_eq!(pick(json!({"title": "supabase_list_tables"})), "r");
-        assert_eq!(pick(json!({"title": "mcp__selekt__list_tables", "kind": "execute"})), "r");
+        assert_eq!(
+            pick(json!({"title": "mcp__selekt__list_tables", "kind": "execute"})),
+            "r"
+        );
         assert_eq!(pick(json!({"title": "mcp__selekt__list_tables"})), "a");
-        assert_eq!(pick(json!({"title": "bash", "rawInput": {"command": "selekt_list_tables"}})), "r");
+        assert_eq!(
+            pick(json!({"title": "bash", "rawInput": {"command": "selekt_list_tables"}})),
+            "r"
+        );
         let none = super::permission_reply(&json!({"toolCall": {"title": "bash"}, "options": []}));
         assert_eq!(none["outcome"]["outcome"], "cancelled");
     }

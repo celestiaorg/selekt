@@ -37,8 +37,17 @@ pub(super) async fn run(
         cmd.arg("resume");
     }
     cmd.args(["--json", "--skip-git-repo-check"])
-        .args(["-c", r#"sandbox_mode="read-only""#, "-c", r#"approval_policy="never""#])
-        .arg("-c").arg(format!("developer_instructions={}", toml_str(system_prompt)));
+        .args([
+            "-c",
+            r#"sandbox_mode="read-only""#,
+            "-c",
+            r#"approval_policy="never""#,
+        ])
+        .arg("-c")
+        .arg(format!(
+            "developer_instructions={}",
+            toml_str(system_prompt)
+        ));
     if let Session::Ephemeral = session {
         cmd.arg("--ephemeral");
     }
@@ -46,8 +55,12 @@ pub(super) async fn run(
         cmd.arg("-m").arg(m);
     }
     if let Some(url) = mcp_url {
-        cmd.arg("-c").arg(format!("mcp_servers.selekt.url={}", toml_str(url)))
-            .args(["-c", r#"mcp_servers.selekt.default_tools_approval_mode="approve""#]);
+        cmd.arg("-c")
+            .arg(format!("mcp_servers.selekt.url={}", toml_str(url)))
+            .args([
+                "-c",
+                r#"mcp_servers.selekt.default_tools_approval_mode="approve""#,
+            ]);
     }
     cmd.arg("--");
     if let Session::Resume(id) = session {
@@ -66,13 +79,24 @@ pub(super) async fn run(
     };
     let mut error: Option<String> = None;
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
-        let Ok(ev) = serde_json::from_str::<Value>(&line) else { continue };
+        let Ok(ev) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
         let item = &ev["item"];
-        match (ev["type"].as_str().unwrap_or(""), item["type"].as_str().unwrap_or("")) {
+        match (
+            ev["type"].as_str().unwrap_or(""),
+            item["type"].as_str().unwrap_or(""),
+        ) {
             ("item.completed", "agent_message") => {
                 let mut chunk = item["text"].as_str().unwrap_or("").to_string();
                 if !text.is_empty() && !chunk.is_empty() {
-                    let sep = if text.ends_with("\n\n") { "" } else if text.ends_with('\n') { "\n" } else { "\n\n" };
+                    let sep = if text.ends_with("\n\n") {
+                        ""
+                    } else if text.ends_with('\n') {
+                        "\n"
+                    } else {
+                        "\n\n"
+                    };
                     chunk.insert_str(0, sep);
                 }
                 text.push_str(&chunk);
@@ -84,7 +108,9 @@ pub(super) async fn run(
                 let thought = item["text"].as_str().unwrap_or("").to_string();
                 record(&|r| r.thinking(&thought));
             }
-            ("thread.started", _) => thread = ev["thread_id"].as_str().map(str::to_string).or(thread),
+            ("thread.started", _) => {
+                thread = ev["thread_id"].as_str().map(str::to_string).or(thread)
+            }
             ("turn.failed", _) => error = ev["error"]["message"].as_str().map(str::to_string),
             // Transient stream errors are retried; only the turn's outcome counts.
             ("error", _) => error = ev["message"].as_str().map(str::to_string),
@@ -103,22 +129,43 @@ pub(super) async fn run(
     if !status.success() {
         return Err(format!("Codex exited with {}: {}", status, stderr.trim()));
     }
-    let session = if let Session::Ephemeral = session { None } else { thread };
-    Ok(Reply { text, usage, session })
+    let session = if let Session::Ephemeral = session {
+        None
+    } else {
+        thread
+    };
+    Ok(Reply {
+        text,
+        usage,
+        session,
+    })
 }
 
 /// Models Codex lists for the signed-in account.
-pub(super) async fn status(path: &str, signed_out: impl Fn() -> String) -> Result<Vec<AgentModel>, String> {
+pub(super) async fn status(
+    path: &str,
+    signed_out: impl Fn() -> String,
+) -> Result<Vec<AgentModel>, String> {
     if !output(path, &["login", "status"]).await?.status.success() {
         return Err(signed_out());
     }
     let out = output(path, &["debug", "models"]).await?;
     let json: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
-    let mut listed: Vec<&Value> = json["models"].as_array().into_iter().flatten()
-        .filter(|m| m["visibility"] == "list").collect();
+    let mut listed: Vec<&Value> = json["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["visibility"] == "list")
+        .collect();
     listed.sort_by_key(|m| m["priority"].as_i64().unwrap_or(i64::MAX));
-    Ok(listed.iter().filter_map(|m| {
-        let slug = m["slug"].as_str()?;
-        Some(AgentModel::new(slug, m["display_name"].as_str().unwrap_or(slug)))
-    }).collect())
+    Ok(listed
+        .iter()
+        .filter_map(|m| {
+            let slug = m["slug"].as_str()?;
+            Some(AgentModel::new(
+                slug,
+                m["display_name"].as_str().unwrap_or(slug),
+            ))
+        })
+        .collect())
 }

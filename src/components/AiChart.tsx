@@ -22,16 +22,7 @@ import { formatNumber } from "@/lib/number-format";
 
 export type { ChartSpec };
 
-const PALETTE = [
-  "var(--color-accent)",
-  "#6db3c9",
-  "#7dba6a",
-  "#c779b5",
-  "#d4956a",
-  "#e8584d",
-  "#a89e8a",
-  "#f0b440",
-];
+const PALETTE = ["var(--color-accent)", "#6db3c9", "#7dba6a", "#c779b5", "#d4956a", "#e8584d", "#a89e8a", "#f0b440"];
 
 // Dates, or timestamps as rendered by the backend (optional fraction and zone).
 const DATE_LABEL = /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?: ?(?:UTC|Z|[+-]\d{2}(?::?\d{2})?))?)?$/;
@@ -44,7 +35,14 @@ function formatAxisValue(v: unknown): string {
   return v.toLocaleString();
 }
 
-export function ChartTooltip({ active, payload, label, format, plainKeys, formatLabel }: {
+export function ChartTooltip({
+  active,
+  payload,
+  label,
+  format,
+  plainKeys,
+  formatLabel,
+}: {
   active?: boolean;
   payload?: { name: string; value: number; color: string; dataKey?: unknown }[];
   label?: string;
@@ -69,10 +67,22 @@ export function ChartTooltip({ active, payload, label, format, plainKeys, format
         </div>
       )}
       {payload.map((p, i) => (
-        <div key={i} style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--color-text)", display: "flex", alignItems: "center", gap: 8 }}>
+        <div
+          key={i}
+          style={{
+            fontFamily: "var(--font-mono)",
+            fontSize: 12,
+            color: "var(--color-text)",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
           <span style={{ width: 8, height: 8, borderRadius: 2, background: p.color, flexShrink: 0 }} />
           <span style={{ color: "var(--color-text-3)" }}>{p.name}</span>
-          <span style={{ marginLeft: "auto", fontWeight: 600 }}>{format && !plainKeys?.has(String(p.dataKey)) ? formatNumber(p.value, format) : formatAxisValue(p.value)}</span>
+          <span style={{ marginLeft: "auto", fontWeight: 600 }}>
+            {format && !plainKeys?.has(String(p.dataKey)) ? formatNumber(p.value, format) : formatAxisValue(p.value)}
+          </span>
         </div>
       ))}
     </div>
@@ -84,13 +94,7 @@ function seriesKind(chartType: ChartSpec["chart_type"], s: ChartSeries, i: numbe
   return chartType === "line" ? "line" : chartType === "area" ? "area" : "bar";
 }
 
-export function AiChart({
-  spec,
-  height,
-}: {
-  spec: ChartSpec;
-  height?: number;
-}) {
+export function AiChart({ spec, height }: { spec: ChartSpec; height?: number }) {
   const { chart_type, data, x_key, y_key, series, stacked, format } = spec;
   const keys = series?.length ? series : [{ key: y_key, label: y_key }];
   const fmtAxis = (v: unknown) => (format ? formatNumber(v, format, true) : formatAxisValue(v));
@@ -132,7 +136,11 @@ export function AiChart({
     !horizontal && !stacked && keys.length > 1 ? keys.filter((k) => peakOf(k.key) * 20 < peak).map((k) => k.key) : [],
   );
   const tooltip = (
-    <ChartTooltip format={format} plainKeys={rightKeys} formatLabel={dateLabels ? (v) => fmtDate(v, true) : undefined} />
+    <ChartTooltip
+      format={format}
+      plainKeys={rightKeys}
+      formatLabel={dateLabels ? (v) => fmtDate(v, true) : undefined}
+    />
   );
 
   const axisProps = {
@@ -217,10 +225,7 @@ export function AiChart({
             <XAxis dataKey={x_key} {...axisProps} name={x_key} />
             <YAxis dataKey={y_key} {...axisProps} width={56} name={y_key} tickFormatter={fmtAxis} />
             <Tooltip content={tooltip} />
-            <Scatter
-              data={numericData.map((d, i) => ({ ...d, fill: color(i) }))}
-              fill={PALETTE[0]}
-            />
+            <Scatter data={numericData.map((d, i) => ({ ...d, fill: color(i) }))} fill={PALETTE[0]} />
           </ScatterChart>
         ) : (
           <ComposedChart
@@ -245,7 +250,13 @@ export function AiChart({
                 <XAxis {...xAxisProps} />
                 <YAxis {...axisProps} width={56} tickFormatter={fmtAxis} />
                 {rightKeys.size > 0 && (
-                  <YAxis yAxisId="right" orientation="right" {...axisProps} width={44} tickFormatter={formatAxisValue} />
+                  <YAxis
+                    yAxisId="right"
+                    orientation="right"
+                    {...axisProps}
+                    width={44}
+                    tickFormatter={formatAxisValue}
+                  />
                 )}
               </>
             )}

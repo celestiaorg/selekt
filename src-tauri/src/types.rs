@@ -114,14 +114,32 @@ pub struct AiRequest {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "event", content = "data")]
 pub enum AiStreamEvent {
-    Delta { content: String },
-    Done { content: String, sql: Option<String> },
-    Error { message: String },
-    ToolCall { name: String, input: String },
-    ToolResult { name: String, summary: String },
-    UiAction { action: String, params: String },
+    Delta {
+        content: String,
+    },
+    Done {
+        content: String,
+        sql: Option<String>,
+    },
+    Error {
+        message: String,
+    },
+    ToolCall {
+        name: String,
+        input: String,
+    },
+    ToolResult {
+        name: String,
+        summary: String,
+    },
+    UiAction {
+        action: String,
+        params: String,
+    },
     Thinking,
-    ToolLimitReached { rounds: usize },
+    ToolLimitReached {
+        rounds: usize,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -484,7 +502,10 @@ impl TokenUsage {
 
     /// Codex `turn.completed.usage`, whose `input_tokens` includes cached input.
     pub fn codex(u: &serde_json::Value) -> Self {
-        let (read, write) = (tokens(u, "cached_input_tokens"), tokens(u, "cache_write_input_tokens"));
+        let (read, write) = (
+            tokens(u, "cached_input_tokens"),
+            tokens(u, "cache_write_input_tokens"),
+        );
         Self {
             input: (tokens(u, "input_tokens") - read - write).max(0),
             output: tokens(u, "output_tokens"),
@@ -520,7 +541,12 @@ impl TokenUsage {
         } else {
             ((input - read - write).max(0), output)
         };
-        Self { input, output, cache_creation: write, cache_read: read }
+        Self {
+            input,
+            output,
+            cache_creation: write,
+            cache_read: read,
+        }
     }
 }
 
@@ -540,15 +566,59 @@ mod tests {
 
     #[test]
     fn usage_shapes_normalize_to_uncached_input() {
-        let t = |input, output, cache_creation, cache_read| TokenUsage { input, output, cache_creation, cache_read };
-        assert_eq!(TokenUsage::anthropic(&json!({"input_tokens": 2, "output_tokens": 4, "cache_creation_input_tokens": 22850, "cache_read_input_tokens": 0})), t(2, 4, 22850, 0));
-        assert_eq!(TokenUsage::codex(&json!({"input_tokens": 100, "cached_input_tokens": 60, "cache_write_input_tokens": 10, "output_tokens": 5})), t(30, 5, 10, 60));
-        assert_eq!(TokenUsage::openai(&json!({"prompt_tokens": 100, "completion_tokens": 7, "prompt_tokens_details": {"cached_tokens": 40}})), t(60, 7, 0, 40));
-        assert_eq!(TokenUsage::openai(&json!({"prompt_tokens": 9, "completion_tokens": 1})), t(9, 1, 0, 0));
-        assert_eq!(TokenUsage::acp(&json!({"inputTokens": 50, "outputTokens": 3, "cachedReadTokens": 20})), t(30, 3, 0, 20));
-        assert_eq!(TokenUsage::acp(&json!({"inputTokens": 17775, "outputTokens": 4, "totalTokens": 17791, "thoughtTokens": 12})), t(17775, 16, 0, 0), "OpenCode");
-        assert_eq!(TokenUsage::acp(&json!({"inputTokens": 22486, "outputTokens": 27, "totalTokens": 22513, "cachedReadTokens": 2560, "cacheCreationTokens": 0, "reasoningTokens": 26})), t(19926, 27, 0, 2560), "Grok");
-        assert_eq!(TokenUsage::acp(&json!({"inputTokens": 2149, "outputTokens": 22, "cachedReadTokens": 12005, "cachedWriteTokens": 0, "thoughtTokens": 20, "totalTokens": 14176})), t(2149, 22, 0, 12005), "Antigravity");
+        let t = |input, output, cache_creation, cache_read| TokenUsage {
+            input,
+            output,
+            cache_creation,
+            cache_read,
+        };
+        assert_eq!(
+            TokenUsage::anthropic(
+                &json!({"input_tokens": 2, "output_tokens": 4, "cache_creation_input_tokens": 22850, "cache_read_input_tokens": 0})
+            ),
+            t(2, 4, 22850, 0)
+        );
+        assert_eq!(
+            TokenUsage::codex(
+                &json!({"input_tokens": 100, "cached_input_tokens": 60, "cache_write_input_tokens": 10, "output_tokens": 5})
+            ),
+            t(30, 5, 10, 60)
+        );
+        assert_eq!(
+            TokenUsage::openai(
+                &json!({"prompt_tokens": 100, "completion_tokens": 7, "prompt_tokens_details": {"cached_tokens": 40}})
+            ),
+            t(60, 7, 0, 40)
+        );
+        assert_eq!(
+            TokenUsage::openai(&json!({"prompt_tokens": 9, "completion_tokens": 1})),
+            t(9, 1, 0, 0)
+        );
+        assert_eq!(
+            TokenUsage::acp(&json!({"inputTokens": 50, "outputTokens": 3, "cachedReadTokens": 20})),
+            t(30, 3, 0, 20)
+        );
+        assert_eq!(
+            TokenUsage::acp(
+                &json!({"inputTokens": 17775, "outputTokens": 4, "totalTokens": 17791, "thoughtTokens": 12})
+            ),
+            t(17775, 16, 0, 0),
+            "OpenCode"
+        );
+        assert_eq!(
+            TokenUsage::acp(
+                &json!({"inputTokens": 22486, "outputTokens": 27, "totalTokens": 22513, "cachedReadTokens": 2560, "cacheCreationTokens": 0, "reasoningTokens": 26})
+            ),
+            t(19926, 27, 0, 2560),
+            "Grok"
+        );
+        assert_eq!(
+            TokenUsage::acp(
+                &json!({"inputTokens": 2149, "outputTokens": 22, "cachedReadTokens": 12005, "cachedWriteTokens": 0, "thoughtTokens": 20, "totalTokens": 14176})
+            ),
+            t(2149, 22, 0, 12005),
+            "Antigravity"
+        );
         let mut sum = t(1, 2, 3, 4);
         sum += t(1, 1, 1, 1);
         assert_eq!(sum, t(2, 3, 4, 5));

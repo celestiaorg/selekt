@@ -32,13 +32,7 @@ function pickInitialColor(saved?: string): string {
   return themes[Math.floor(Math.random() * themes.length)].id;
 }
 
-export function ConnectionForm({
-  connectError,
-  initial,
-  onSave,
-  onSaveAndConnect,
-  onCancel,
-}: Props) {
+export function ConnectionForm({ connectError, initial, onSave, onSaveAndConnect, onCancel }: Props) {
   const [dbType, setDbType] = useState<"postgres" | "sqlite">(initial?.db_type ?? "postgres");
   const [name, setName] = useState(initial?.name ?? "");
   const [host, setHost] = useState(initial?.host ?? "");
@@ -48,9 +42,7 @@ export function ConnectionForm({
   const [password, setPassword] = useState(initial?.password ?? "");
   const [sslMode, setSslMode] = useState(initial?.ssl_mode ?? "disable");
   const [filePath, setFilePath] = useState(initial?.file_path ?? "");
-  const [color, setColor] = useState(() =>
-    pickInitialColor(initial?.color)
-  );
+  const [color, setColor] = useState(() => pickInitialColor(initial?.color));
   const [showPassword, setShowPassword] = useState(false);
 
   // SSH tunnel state
@@ -78,7 +70,7 @@ export function ConnectionForm({
 
     // URI format: postgres[ql]://[user[:password]@]host[:port][/database][?params]
     const uriMatch = s.match(
-      /^postgres(?:ql)?:\/\/(?:([^:@]+)(?::([^@]*))?@)?([^/:?]+)(?::([^/?]*))?(?:\/([^?]*))?(?:\?(.*))?$/i
+      /^postgres(?:ql)?:\/\/(?:([^:@]+)(?::([^@]*))?@)?([^/:?]+)(?::([^/?]*))?(?:\/([^?]*))?(?:\?(.*))?$/i,
     );
     if (uriMatch) {
       const [, u, pw, h, p, db, qs] = uriMatch;
@@ -128,7 +120,7 @@ export function ConnectionForm({
     }
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -142,53 +134,74 @@ export function ConnectionForm({
 
   const isValid = true;
 
-  const buildConfig = useCallback(
-    (): ConnectionConfig => {
-      if (dbType === "sqlite") {
-        const fileName = filePath.split("/").pop()?.replace(/\.\w+$/, "") ?? "database";
-        return {
-          id: configIdRef.current,
-          name: name.trim() || fileName,
-          host: "",
-          port: 0,
-          database: fileName,
-          user: "",
-          password: "",
-          ssl_mode: "disable",
-          color,
-          db_type: "sqlite",
-          file_path: filePath,
-        };
-      }
-      const h = host.trim() || "localhost";
-      const p = parseInt(port) || 5432;
-      const db = database.trim() || "postgres";
-      const u = user.trim() || "postgres";
-      const sshConfig: SshConfig | undefined = sshEnabled ? {
-        enabled: true,
-        host: sshHost.trim(),
-        port: parseInt(sshPort) || 22,
-        user: sshUser.trim(),
-        auth_method: sshAuthMethod,
-        password: sshAuthMethod === "password" ? sshPassword : undefined,
-        key_path: sshAuthMethod === "key" ? sshKeyPath : undefined,
-      } : undefined;
+  const buildConfig = useCallback((): ConnectionConfig => {
+    if (dbType === "sqlite") {
+      const fileName =
+        filePath
+          .split("/")
+          .pop()
+          ?.replace(/\.\w+$/, "") ?? "database";
       return {
         id: configIdRef.current,
-        name: name.trim() || `${db}@${h}`,
-        host: h,
-        port: p,
-        database: db,
-        user: u,
-        password,
-        ssl_mode: sslMode,
+        name: name.trim() || fileName,
+        host: "",
+        port: 0,
+        database: fileName,
+        user: "",
+        password: "",
+        ssl_mode: "disable",
         color,
-        db_type: "postgres",
-        ssh_config: sshConfig,
+        db_type: "sqlite",
+        file_path: filePath,
       };
-    },
-    [name, host, port, database, user, password, sslMode, color, dbType, filePath, sshEnabled, sshHost, sshPort, sshUser, sshAuthMethod, sshPassword, sshKeyPath]
-  );
+    }
+    const h = host.trim() || "localhost";
+    const p = parseInt(port) || 5432;
+    const db = database.trim() || "postgres";
+    const u = user.trim() || "postgres";
+    const sshConfig: SshConfig | undefined = sshEnabled
+      ? {
+          enabled: true,
+          host: sshHost.trim(),
+          port: parseInt(sshPort) || 22,
+          user: sshUser.trim(),
+          auth_method: sshAuthMethod,
+          password: sshAuthMethod === "password" ? sshPassword : undefined,
+          key_path: sshAuthMethod === "key" ? sshKeyPath : undefined,
+        }
+      : undefined;
+    return {
+      id: configIdRef.current,
+      name: name.trim() || `${db}@${h}`,
+      host: h,
+      port: p,
+      database: db,
+      user: u,
+      password,
+      ssl_mode: sslMode,
+      color,
+      db_type: "postgres",
+      ssh_config: sshConfig,
+    };
+  }, [
+    name,
+    host,
+    port,
+    database,
+    user,
+    password,
+    sslMode,
+    color,
+    dbType,
+    filePath,
+    sshEnabled,
+    sshHost,
+    sshPort,
+    sshUser,
+    sshAuthMethod,
+    sshPassword,
+    sshKeyPath,
+  ]);
 
   const testTunnelId = `${configIdRef.current}::test`;
 
@@ -246,7 +259,11 @@ export function ConnectionForm({
     if (selected && typeof selected === "string") {
       setFilePath(selected);
       if (!name.trim()) {
-        const fileName = selected.split("/").pop()?.replace(/\.\w+$/, "") ?? "";
+        const fileName =
+          selected
+            .split("/")
+            .pop()
+            ?.replace(/\.\w+$/, "") ?? "";
         setName(fileName);
       }
     }
@@ -275,10 +292,7 @@ export function ConnectionForm({
   return (
     <div className="h-full flex flex-col bg-bg relative" onKeyDown={handleKeyDown}>
       <div className="grain" />
-      <div
-        className="drag-region h-12 shrink-0"
-        onMouseDown={() => getCurrentWindow().startDragging()}
-      />
+      <div className="drag-region h-12 shrink-0" onMouseDown={() => getCurrentWindow().startDragging()} />
 
       <div className="flex-1 overflow-auto px-8 py-4">
         <div className="max-w-[560px] mx-auto animate-fade-in">
@@ -287,18 +301,12 @@ export function ConnectionForm({
             type="button"
             className="no-drag group flex items-center gap-2 text-text-3 hover:text-accent mb-6 transition-colors text-small tracking-wider uppercase"
           >
-            <ArrowLeft
-              size={11}
-              weight="bold"
-              className="group-hover:-translate-x-0.5 transition-transform"
-            />
+            <ArrowLeft size={11} weight="bold" className="group-hover:-translate-x-0.5 transition-transform" />
             Back to connections
           </button>
 
           <div className="mb-6">
-            <div className="label-eyebrow text-accent/80 mb-2">
-              {initial ? "EDIT CONNECTION" : "NEW CONNECTION"}
-            </div>
+            <div className="label-eyebrow text-accent/80 mb-2">{initial ? "EDIT CONNECTION" : "NEW CONNECTION"}</div>
             <h2 className="font-display font-bold text-[28px] text-text leading-tight">
               {initial ? (
                 <>
@@ -310,19 +318,19 @@ export function ConnectionForm({
                 </>
               )}
             </h2>
-            <p className="text-body text-text-3 mt-1.5">
-              Credentials stored locally only.
-            </p>
+            <p className="text-body text-text-3 mt-1.5">Credentials stored locally only.</p>
           </div>
 
           <div className="space-y-4">
             {/* Database Type */}
             <FormField label="Database Type">
               <div className="grid grid-cols-2 gap-1.5">
-                {([
-                  { value: "postgres" as const, label: "PostgreSQL" },
-                  { value: "sqlite" as const, label: "SQLite" },
-                ] as const).map((opt) => (
+                {(
+                  [
+                    { value: "postgres" as const, label: "PostgreSQL" },
+                    { value: "sqlite" as const, label: "SQLite" },
+                  ] as const
+                ).map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
@@ -355,10 +363,7 @@ export function ConnectionForm({
                         title={t.name}
                         style={{
                           backgroundColor: hex,
-                          boxShadow:
-                            color === t.id
-                              ? `0 0 0 2px var(--color-bg), 0 0 0 3px ${hex}`
-                              : "none",
+                          boxShadow: color === t.id ? `0 0 0 2px var(--color-bg), 0 0 0 3px ${hex}` : "none",
                         }}
                       />
                     );
@@ -370,7 +375,11 @@ export function ConnectionForm({
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder={dbType === "sqlite" ? (filePath.split("/").pop() || "my.db") : `${database || "mydb"}@${host || "localhost"}`}
+                  placeholder={
+                    dbType === "sqlite"
+                      ? filePath.split("/").pop() || "my.db"
+                      : `${database || "mydb"}@${host || "localhost"}`
+                  }
                   className={inputCls(null)}
                 />
               </div>
@@ -505,12 +514,16 @@ export function ConnectionForm({
                     }`}
                   >
                     <ShieldCheck size={14} weight="duotone" className={sshEnabled ? "text-accent" : "text-text-3"} />
-                    <span className={`text-small tracking-wider uppercase font-semibold ${sshEnabled ? "text-accent" : "text-text-3"}`}>
+                    <span
+                      className={`text-small tracking-wider uppercase font-semibold ${sshEnabled ? "text-accent" : "text-text-3"}`}
+                    >
                       SSH Tunnel
                     </span>
-                    <span className={`ml-auto text-tiny tracking-wider uppercase font-semibold px-2 py-0.5 rounded ${
-                      sshEnabled ? "bg-accent/20 text-accent" : "bg-panel-2 text-text-4"
-                    }`}>
+                    <span
+                      className={`ml-auto text-tiny tracking-wider uppercase font-semibold px-2 py-0.5 rounded ${
+                        sshEnabled ? "bg-accent/20 text-accent" : "bg-panel-2 text-text-4"
+                      }`}
+                    >
                       {sshEnabled ? "ON" : "OFF"}
                     </span>
                   </button>
@@ -598,25 +611,27 @@ export function ConnectionForm({
             {/* Result */}
             {testResult && (
               <div className="flex items-start gap-3 p-3 rounded border border-ok/25 bg-ok-soft animate-fade-in">
-                <CheckCircle
-                  size={14}
-                  weight="fill"
-                  className="text-ok shrink-0 mt-0.5"
-                />
+                <CheckCircle size={14} weight="fill" className="text-ok shrink-0 mt-0.5" />
                 <div className="min-w-0">
                   <div className="text-tiny tracking-wider uppercase font-semibold text-ok mb-1">
                     Connection successful
                   </div>
-                  <div className="font-mono text-small text-ok/80 break-all leading-relaxed">
-                    {testResult}
-                  </div>
+                  <div className="font-mono text-small text-ok/80 break-all leading-relaxed">{testResult}</div>
                 </div>
               </div>
             )}
             {testError ? (
               <ConnectionErrorBox key={testError} error={testError} getConfig={buildConfig} />
-            ) : submitted && !testResult && connectError && (
-              <ConnectionErrorBox key={connectError.error} error={connectError.error} getConfig={() => connectError.config} />
+            ) : (
+              submitted &&
+              !testResult &&
+              connectError && (
+                <ConnectionErrorBox
+                  key={connectError.error}
+                  error={connectError.error}
+                  getConfig={() => connectError.config}
+                />
+              )
             )}
 
             {/* Actions */}
@@ -629,7 +644,9 @@ export function ConnectionForm({
               >
                 {connecting && <CircleNotch size={13} className="animate-spin" />}
                 {initial ? "Save & Reconnect" : "Save & Connect"}
-                <kbd className="ml-1 text-tiny font-semibold text-bg/70 border border-bg/25 rounded px-1.5 py-px">⌘↵</kbd>
+                <kbd className="ml-1 text-tiny font-semibold text-bg/70 border border-bg/25 rounded px-1.5 py-px">
+                  ⌘↵
+                </kbd>
               </button>
 
               <div className="grid grid-cols-2 gap-2">
@@ -667,9 +684,7 @@ function FieldLabel({ children }: { children: React.ReactNode }) {
 
 function inputCls(error: string | null) {
   return `w-full h-9 px-3 rounded bg-inset border font-mono text-body text-text placeholder:text-text-4 transition-colors focus:bg-bg ${
-    error
-      ? "border-bad/50 focus:border-bad"
-      : "border-line-soft focus:border-accent"
+    error ? "border-bad/50 focus:border-bad" : "border-line-soft focus:border-accent"
   }`;
 }
 
@@ -691,9 +706,7 @@ function FormField({
           {label}
           {required && <span className="text-accent ml-1">*</span>}
         </FieldLabel>
-        {error && (
-          <span className="text-tiny text-bad">{error}</span>
-        )}
+        {error && <span className="text-tiny text-bad">{error}</span>}
       </div>
       {children}
     </div>
@@ -712,15 +725,16 @@ export function ConnectionErrorBox({ error, getConfig }: { error: string; getCon
     }
     const config = getConfig();
     // Only non-secret parameters: never passwords, SSH keys or key paths.
-    const details = config.db_type === "sqlite"
-      ? "type: sqlite"
-      : [
-          `type: ${config.db_type}`,
-          `host: ${config.host}`,
-          `port: ${config.port}`,
-          `sslmode: ${config.ssl_mode}`,
-          `ssh tunnel: ${config.ssh_config?.enabled ? "on" : "off"}`,
-        ].join("\n");
+    const details =
+      config.db_type === "sqlite"
+        ? "type: sqlite"
+        : [
+            `type: ${config.db_type}`,
+            `host: ${config.host}`,
+            `port: ${config.port}`,
+            `sslmode: ${config.ssl_mode}`,
+            `ssh tunnel: ${config.ssh_config?.enabled ? "on" : "off"}`,
+          ].join("\n");
     setAsking(true);
     try {
       setAdvice(await aiTroubleshootConnection(error, details, settings));

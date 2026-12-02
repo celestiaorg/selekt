@@ -70,9 +70,18 @@ export function Select({
       const above = r.top - margin - 4;
       const up = below < 200 && above > below;
       const maxHeight = Math.min(300, up ? above : below);
-      setPos(up ? { left, width, maxHeight, bottom: window.innerHeight - r.top + 4 } : { left, width, maxHeight, top: r.bottom + 4 });
+      setPos(
+        up
+          ? { left, width, maxHeight, bottom: window.innerHeight - r.top + 4 }
+          : { left, width, maxHeight, top: r.bottom + 4 },
+      );
       setQuery("");
-      setActive(Math.max(0, all.findIndex((o) => o.value === value)));
+      setActive(
+        Math.max(
+          0,
+          all.findIndex((o) => o.value === value),
+        ),
+      );
       requestAnimationFrame(() => menuRef.current?.querySelector<HTMLElement>("input, [role=listbox]")?.focus());
     }
     setOpen(!open);

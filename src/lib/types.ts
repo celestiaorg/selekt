@@ -121,7 +121,18 @@ export interface ServerActivity {
   backend_type: string | null;
 }
 
-export type TabType = "content" | "structure" | "query" | "chart" | "activity" | "object_detail" | "erd" | "schema-diff" | "notify" | "report" | "reports";
+export type TabType =
+  | "content"
+  | "structure"
+  | "query"
+  | "chart"
+  | "activity"
+  | "object_detail"
+  | "erd"
+  | "schema-diff"
+  | "notify"
+  | "report"
+  | "reports";
 
 export type ObjectKind = "function" | "trigger" | "sequence" | "enum" | "extension" | "role";
 

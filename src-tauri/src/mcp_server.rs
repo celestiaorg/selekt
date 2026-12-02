@@ -107,12 +107,21 @@ impl McpSession {
         let ctx = McpConversationContext {
             connection_id: connection_id.to_string(),
             toolset,
-            on_event: on_event.cloned().unwrap_or_else(|| Channel::new(|_| Ok(()))),
+            on_event: on_event
+                .cloned()
+                .unwrap_or_else(|| Channel::new(|_| Ok(()))),
             app_handle: app.clone(),
             recorder,
         };
-        conversations.lock().await.insert(key.clone(), Arc::new(ctx));
-        Self { url: format!("http://{}/mcp/{}", state.addr, key), key, conversations }
+        conversations
+            .lock()
+            .await
+            .insert(key.clone(), Arc::new(ctx));
+        Self {
+            url: format!("http://{}/mcp/{}", state.addr, key),
+            key,
+            conversations,
+        }
     }
 
     pub async fn close(self) {
@@ -187,38 +196,45 @@ async fn handle_mcp_post(
     let id = request.id.unwrap_or(serde_json::Value::Null);
 
     let response = match request.method.as_str() {
-        "initialize" => {
-            JsonRpcResponse::success(
-                id,
-                serde_json::json!({
-                    "protocolVersion": "2025-03-26",
-                    "capabilities": {
-                        "tools": {}
-                    },
-                    "serverInfo": {
-                        "name": "selekt",
-                        "version": env!("CARGO_PKG_VERSION")
-                    }
-                }),
-            )
-        }
+        "initialize" => JsonRpcResponse::success(
+            id,
+            serde_json::json!({
+                "protocolVersion": "2025-03-26",
+                "capabilities": {
+                    "tools": {}
+                },
+                "serverInfo": {
+                    "name": "selekt",
+                    "version": env!("CARGO_PKG_VERSION")
+                }
+            }),
+        ),
 
         "notifications/initialized" | "notifications/cancelled" => {
             return (StatusCode::ACCEPTED, "").into_response();
         }
 
         "tools/list" => {
-            let toolset = state.conversations.lock().await.get(&key).map(|ctx| ctx.toolset);
-            let tools: Vec<_> = toolset.into_iter().flat_map(Toolset::tools).map(Tool::to_mcp).collect();
+            let toolset = state
+                .conversations
+                .lock()
+                .await
+                .get(&key)
+                .map(|ctx| ctx.toolset);
+            let tools: Vec<_> = toolset
+                .into_iter()
+                .flat_map(Toolset::tools)
+                .map(Tool::to_mcp)
+                .collect();
             JsonRpcResponse::success(id, serde_json::json!({ "tools": tools }))
         }
 
         "tools/call" => {
-            let tool_name = request.params["name"]
-                .as_str()
-                .unwrap_or("")
-                .to_string();
-            let arguments = request.params.get("arguments").cloned()
+            let tool_name = request.params["name"].as_str().unwrap_or("").to_string();
+            let arguments = request
+                .params
+                .get("arguments")
+                .cloned()
                 .unwrap_or(serde_json::json!({}));
 
             log::info!(
@@ -231,7 +247,8 @@ async fn handle_mcp_post(
             let ctx = conversations.get(&key).cloned();
             drop(conversations);
 
-            let tool_use_id = request.params["_meta"]["toolUseId"].as_str()
+            let tool_use_id = request.params["_meta"]["toolUseId"]
+                .as_str()
                 .map(str::to_string)
                 .unwrap_or_else(|| format!("mcp-{}", uuid::Uuid::now_v7()));
             let recorder = ctx.as_ref().and_then(|c| c.recorder.clone());
@@ -242,7 +259,9 @@ async fn handle_mcp_post(
                 });
             }
             if let Some(r) = &recorder {
-                r.lock().unwrap().tool_use(&tool_use_id, &tool_name, arguments.clone());
+                r.lock()
+                    .unwrap()
+                    .tool_use(&tool_use_id, &tool_name, arguments.clone());
             }
 
             let result = if let Some(ref ctx) = ctx {
@@ -262,14 +281,19 @@ async fn handle_mcp_post(
             if let Some(ref ctx) = ctx {
                 let (summary, full_result, is_err) = match &result {
                     Ok(text) => (truncate_utf8(text, 200), text.clone(), false),
-                    Err(e) => { let msg = format!("Error: {}", e); (msg.clone(), msg, true) }
+                    Err(e) => {
+                        let msg = format!("Error: {}", e);
+                        (msg.clone(), msg, true)
+                    }
                 };
                 let _ = ctx.on_event.send(crate::types::AiStreamEvent::ToolResult {
                     name: tool_name.clone(),
                     summary,
                 });
                 if let Some(r) = &recorder {
-                    r.lock().unwrap().tool_result(&tool_use_id, &full_result, is_err);
+                    r.lock()
+                        .unwrap()
+                        .tool_result(&tool_use_id, &full_result, is_err);
                 }
             }
 

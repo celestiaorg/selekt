@@ -30,7 +30,10 @@ pub async fn get_columns(
     schema: String,
     table: String,
 ) -> Result<Vec<ColumnDetail>, String> {
-    conn(&db, &connection_id).await?.get_columns(&schema, &table).await
+    conn(&db, &connection_id)
+        .await?
+        .get_columns(&schema, &table)
+        .await
 }
 
 #[tauri::command]
@@ -40,7 +43,10 @@ pub async fn get_indexes(
     schema: String,
     table: String,
 ) -> Result<Vec<IndexInfo>, String> {
-    conn(&db, &connection_id).await?.get_indexes(&schema, &table).await
+    conn(&db, &connection_id)
+        .await?
+        .get_indexes(&schema, &table)
+        .await
 }
 
 #[tauri::command]
@@ -50,7 +56,10 @@ pub async fn get_constraints(
     schema: String,
     table: String,
 ) -> Result<Vec<ConstraintInfo>, String> {
-    conn(&db, &connection_id).await?.get_constraints(&schema, &table).await
+    conn(&db, &connection_id)
+        .await?
+        .get_constraints(&schema, &table)
+        .await
 }
 
 #[tauri::command]
@@ -59,7 +68,10 @@ pub async fn get_functions(
     connection_id: String,
     schema: String,
 ) -> Result<Vec<FunctionInfo>, String> {
-    conn(&db, &connection_id).await?.get_functions(&schema).await
+    conn(&db, &connection_id)
+        .await?
+        .get_functions(&schema)
+        .await
 }
 
 #[tauri::command]
@@ -69,7 +81,10 @@ pub async fn get_foreign_keys(
     schema: String,
     table: String,
 ) -> Result<Vec<ForeignKeyDetail>, String> {
-    conn(&db, &connection_id).await?.get_foreign_keys(&schema, &table).await
+    conn(&db, &connection_id)
+        .await?
+        .get_foreign_keys(&schema, &table)
+        .await
 }
 
 /// All FK edges in a schema in one round trip, keyed by the referencing table.
@@ -79,7 +94,10 @@ pub async fn get_schema_foreign_keys(
     connection_id: String,
     schema: String,
 ) -> Result<HashMap<String, Vec<ForeignKeyDetail>>, String> {
-    conn(&db, &connection_id).await?.get_schema_foreign_keys(&schema).await
+    conn(&db, &connection_id)
+        .await?
+        .get_schema_foreign_keys(&schema)
+        .await
 }
 
 #[tauri::command]
@@ -88,7 +106,10 @@ pub async fn get_completion_schema(
     connection_id: String,
     schema: String,
 ) -> Result<HashMap<String, Vec<String>>, String> {
-    conn(&db, &connection_id).await?.get_completion_schema(&schema).await
+    conn(&db, &connection_id)
+        .await?
+        .get_completion_schema(&schema)
+        .await
 }
 
 /// Compact table listing for the main AI chat: table names, column names with
@@ -116,7 +137,10 @@ pub async fn get_sequences(
     connection_id: String,
     schema: String,
 ) -> Result<Vec<SequenceInfo>, String> {
-    conn(&db, &connection_id).await?.get_sequences(&schema).await
+    conn(&db, &connection_id)
+        .await?
+        .get_sequences(&schema)
+        .await
 }
 
 #[tauri::command]

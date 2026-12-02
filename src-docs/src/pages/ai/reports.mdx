@@ -3,18 +3,22 @@ title: Reports
 description: Ask the AI assistant for a dashboard and get a saved report with KPIs, charts, tables, maps, and filters
 ---
 
-import report from "../../images/report.png"
-import reportAi from "../../images/report-ai.png"
-import reportFilters from "../../images/report-filters.png"
-import reportKpis from "../../images/report-kpis.png"
-import reportMap from "../../images/report-map.png"
-import reportHeatmap from "../../images/report-heatmap.png"
+import report from "../../images/report.png";
+import reportAi from "../../images/report-ai.png";
+import reportFilters from "../../images/report-filters.png";
+import reportKpis from "../../images/report-kpis.png";
+import reportMap from "../../images/report-map.png";
+import reportHeatmap from "../../images/report-heatmap.png";
 
 # Reports
 
 A report is a saved dashboard that the [AI assistant](/ai/assistant) builds for you: KPIs, charts, tables, heatmaps, and maps on a grid, with filters on top. Each report opens in its own tab, and you can refresh it any time.
 
-<img src={report} alt="A sales report with KPIs, a monthly revenue chart, revenue by category, and a revenue map" className="shot" />
+<img
+  src={report}
+  alt="A sales report with KPIs, a monthly revenue chart, revenue by category, and a revenue map"
+  className="shot"
+/>
 
 ## Ask for a report
 
@@ -24,27 +28,36 @@ Open the AI panel (`⌘L`) and describe what you want to see. Mention "report" o
 
 The assistant looks at your schema, checks its queries, and calls its `create_report` tool. The report opens in a new tab, and the reply ends with an **Open report** link to bring it back later.
 
-<img src={reportAi} alt="The AI panel after creating a report, with the Create report step and an Open report link" width={440} className="shot" />
+<img
+  src={reportAi}
+  alt="The AI panel after creating a report, with the Create report step and an Open report link"
+  width={440}
+  className="shot"
+/>
 
 ## Blocks
 
 A report is a list of blocks. Every block except text has its own SQL query; open **SQL** at the bottom of a card to read it.
 
-| Block | What it shows |
-| --- | --- |
-| Text | Markdown: headings, notes, and explanations. |
-| KPI | One headline number. Optionally: the % change against a comparison, a progress bar toward a target, and a sparkline of the trend. |
-| Chart | Bar, horizontal bar, line, area, pie, scatter, funnel, or combo (bars and lines together). Bar and area charts can be stacked. |
-| Table | Rows with per-column number formats. Click a column header to sort. |
-| Pivot | A cross-tab of two columns that sums a value, with row and column totals. |
-| Heatmap | A cross-tab shaded by value. |
-| Map | A world map shaded by country, or points from latitude and longitude. |
+| Block   | What it shows                                                                                                                     |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Text    | Markdown: headings, notes, and explanations.                                                                                      |
+| KPI     | One headline number. Optionally: the % change against a comparison, a progress bar toward a target, and a sparkline of the trend. |
+| Chart   | Bar, horizontal bar, line, area, pie, scatter, funnel, or combo (bars and lines together). Bar and area charts can be stacked.    |
+| Table   | Rows with per-column number formats. Click a column header to sort.                                                               |
+| Pivot   | A cross-tab of two columns that sums a value, with row and column totals.                                                         |
+| Heatmap | A cross-tab shaded by value.                                                                                                      |
+| Map     | A world map shaded by country, or points from latitude and longitude.                                                             |
 
 ### KPIs
 
 A KPI shows the change since the previous period in green or red. For numbers where down is good, such as cancellation rate or latency, the assistant flips the colors. A KPI can also show progress toward a target and a sparkline of the trend.
 
-<img src={reportKpis} alt="Four KPIs: revenue with a target bar, orders, average order value, and cancellation rate, each with a sparkline" className="shot" />
+<img
+  src={reportKpis}
+  alt="Four KPIs: revenue with a target bar, orders, average order value, and cancellation rate, each with a sparkline"
+  className="shot"
+/>
 
 ### Maps
 
@@ -60,13 +73,13 @@ Country maps match country names ("Germany", "United States"), two-letter ISO co
 
 Numbers in KPIs, charts, tables, pivots, and maps use one of these formats:
 
-| Format | Example |
-| --- | --- |
-| `number` | 1,234.5 |
-| `integer` | 1,235 |
-| `compact` | 1.2K |
-| `percent` | 12% (from 0.12) |
-| `currency` | $1,234.50 |
+| Format         | Example                           |
+| -------------- | --------------------------------- |
+| `number`       | 1,234.5                           |
+| `integer`      | 1,235                             |
+| `compact`      | 1.2K                              |
+| `percent`      | 12% (from 0.12)                   |
+| `currency`     | $1,234.50                         |
 | `currency:EUR` | €1,234.50 (any ISO currency code) |
 
 ## Layout
@@ -79,11 +92,11 @@ Filters appear above the report. Changing one re-runs every block.
 
 <img src={reportFilters} alt="The report's From, To, and Plan filters, with the date picker open" className="shot" />
 
-| Type | Input |
-| --- | --- |
-| `date` | A date picker. |
-| `text` | A text field. |
-| `number` | A number field. |
+| Type     | Input                                                                                               |
+| -------- | --------------------------------------------------------------------------------------------------- |
+| `date`   | A date picker.                                                                                      |
+| `text`   | A text field.                                                                                       |
+| `number` | A number field.                                                                                     |
 | `select` | A dropdown with fixed options, or options from a query (`options_sql`). It always includes **All**. |
 
 A block's SQL refers to a filter as `{{name}}`. Before the query runs, Selekt replaces it with the filter's value as a quoted SQL literal, or with `NULL` when the filter is empty (or, for a number filter, isn't a number). That lets one query handle "no filter":

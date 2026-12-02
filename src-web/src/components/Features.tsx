@@ -51,11 +51,7 @@ export function Features() {
 
         <Reveal className="features-grid">
           {FEATURES.map((f, i) => (
-            <div
-              key={f.title}
-              className="feature-card"
-              style={{ "--i": i } as CSSProperties}
-            >
+            <div key={f.title} className="feature-card" style={{ "--i": i } as CSSProperties}>
               <div className="feature-num">{String(i + 1).padStart(2, "0")}</div>
               <div className="feature-title">{f.title}</div>
               <div className="feature-desc">{f.desc}</div>

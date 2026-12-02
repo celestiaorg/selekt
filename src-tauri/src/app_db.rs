@@ -15,16 +15,27 @@ fn run_migrations(conn: &mut Connection, through: u32) -> Result<(), rusqlite::E
             version TEXT PRIMARY KEY,
             applied_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
-        PRAGMA foreign_keys=OFF;"
+        PRAGMA foreign_keys=OFF;",
     )?;
 
     let number = |stem: &str| -> u32 {
-        stem.strip_prefix('V').and_then(|s| s.split("__").next()).and_then(|n| n.parse().ok())
+        stem.strip_prefix('V')
+            .and_then(|s| s.split("__").next())
+            .and_then(|n| n.parse().ok())
             .unwrap_or_else(|| panic!("migration {stem} must be named V<number>__<name>.sql"))
     };
-    let mut files: Vec<_> = MIGRATIONS_DIR.files()
+    let mut files: Vec<_> = MIGRATIONS_DIR
+        .files()
         .filter(|f| f.path().extension().map_or(false, |ext| ext == "sql"))
-        .map(|f| (f.path().file_stem().and_then(|s| s.to_str()).unwrap_or_default(), f))
+        .map(|f| {
+            (
+                f.path()
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default(),
+                f,
+            )
+        })
         .filter(|(stem, _)| number(stem) <= through)
         .collect();
     files.sort_by_key(|(stem, _)| number(stem));
@@ -41,11 +52,16 @@ fn run_migrations(conn: &mut Connection, through: u32) -> Result<(), rusqlite::E
             log::info!("[DB] Applying migration: {}", version);
             let tx = conn.transaction()?;
             tx.execute_batch(sql)?;
-            let violations: i64 = tx.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| row.get(0))?;
+            let violations: i64 =
+                tx.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+                    row.get(0)
+                })?;
             if violations > 0 {
                 return Err(rusqlite::Error::SqliteFailure(
                     rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
-                    Some(format!("migration {version} left {violations} foreign key violations")),
+                    Some(format!(
+                        "migration {version} left {violations} foreign key violations"
+                    )),
                 ));
             }
             tx.execute(
@@ -286,10 +302,7 @@ impl AppDb {
         .optional()
     }
 
-    pub fn list_sessions(
-        &self,
-        connection_id: &str,
-    ) -> Result<Vec<ChatSession>, rusqlite::Error> {
+    pub fn list_sessions(&self, connection_id: &str) -> Result<Vec<ChatSession>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT s.uid, s.connection_uid,
@@ -323,13 +336,23 @@ impl AppDb {
         rows.collect()
     }
 
-    pub fn set_session_model(&self, session_id: &str, model_id: &str) -> Result<(), rusqlite::Error> {
+    pub fn set_session_model(
+        &self,
+        session_id: &str,
+        model_id: &str,
+    ) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
-        conn.execute("UPDATE chat_session SET model_id = ?2 WHERE uid = ?1", params![session_id, model_id])?;
+        conn.execute(
+            "UPDATE chat_session SET model_id = ?2 WHERE uid = ?1",
+            params![session_id, model_id],
+        )?;
         Ok(())
     }
 
-    pub fn provider_session_ref(&self, session_id: &str) -> Result<Option<String>, rusqlite::Error> {
+    pub fn provider_session_ref(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<String>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.query_row(
             "SELECT provider_session_ref FROM chat_session WHERE uid = ?1",
@@ -340,9 +363,16 @@ impl AppDb {
         .map(Option::flatten)
     }
 
-    pub fn set_provider_session_ref(&self, session_id: &str, r: Option<&str>) -> Result<(), rusqlite::Error> {
+    pub fn set_provider_session_ref(
+        &self,
+        session_id: &str,
+        r: Option<&str>,
+    ) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
-        conn.execute("UPDATE chat_session SET provider_session_ref = ?2 WHERE uid = ?1", params![session_id, r])?;
+        conn.execute(
+            "UPDATE chat_session SET provider_session_ref = ?2 WHERE uid = ?1",
+            params![session_id, r],
+        )?;
         Ok(())
     }
 
@@ -418,7 +448,11 @@ impl AppDb {
         conn.commit()
     }
 
-    pub fn update_message_usage(&self, uid: &str, u: &crate::types::TokenUsage) -> Result<(), rusqlite::Error> {
+    pub fn update_message_usage(
+        &self,
+        uid: &str,
+        u: &crate::types::TokenUsage,
+    ) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "UPDATE llm_message SET input_tokens = ?2, output_tokens = ?3, cache_creation_input_tokens = ?4, cache_read_input_tokens = ?5 WHERE uid = ?1",
@@ -457,20 +491,21 @@ impl AppDb {
 
         let msg_rows = msg_stmt.query_map(params![session_id], |row| {
             Ok((
-                row.get::<_, String>(0)?, // uid
-                row.get::<_, i64>(1)?,    // idx
-                row.get::<_, String>(2)?, // role
-                row.get::<_, String>(3)?, // model_id
-                row.get::<_, i64>(4)?,    // input_tokens
-                row.get::<_, i64>(5)?,    // output_tokens
-                row.get::<_, String>(6)?, // created_at
+                row.get::<_, String>(0)?,      // uid
+                row.get::<_, i64>(1)?,         // idx
+                row.get::<_, String>(2)?,      // role
+                row.get::<_, String>(3)?,      // model_id
+                row.get::<_, i64>(4)?,         // input_tokens
+                row.get::<_, i64>(5)?,         // output_tokens
+                row.get::<_, String>(6)?,      // created_at
                 row.get::<_, Option<i64>>(7)?, // duration_ms
             ))
         })?;
 
         let mut messages = Vec::new();
         for row in msg_rows {
-            let (uid, idx, role, model_id, input_tokens, output_tokens, created_at, duration_ms) = row?;
+            let (uid, idx, role, model_id, input_tokens, output_tokens, created_at, duration_ms) =
+                row?;
             let content_rows = content_stmt.query_map(params![&uid], |crow| {
                 Ok(LlmMessageContent {
                     uid: crow.get(0)?,
@@ -537,7 +572,10 @@ impl AppDb {
                  WHERE connection_uid = ?1 AND sql LIKE '%' || ?4 || '%'
                  ORDER BY created_at DESC LIMIT ?2 OFFSET ?3",
             )?;
-            let rows = stmt.query_map(params![connection_id, limit, offset, s], Self::map_history_row)?;
+            let rows = stmt.query_map(
+                params![connection_id, limit, offset, s],
+                Self::map_history_row,
+            )?;
             rows.collect()
         } else {
             let mut stmt = conn.prepare(
@@ -546,7 +584,8 @@ impl AppDb {
                  WHERE connection_uid = ?1
                  ORDER BY created_at DESC LIMIT ?2 OFFSET ?3",
             )?;
-            let rows = stmt.query_map(params![connection_id, limit, offset], Self::map_history_row)?;
+            let rows =
+                stmt.query_map(params![connection_id, limit, offset], Self::map_history_row)?;
             rows.collect()
         }
     }
@@ -668,7 +707,14 @@ impl AppDb {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(uid) DO UPDATE SET title = ?3, spec = ?4, filter_values = ?5, result = ?6,
                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
-            params![id, connection_id, title, spec.to_string(), filter_values.to_string(), result.to_string()],
+            params![
+                id,
+                connection_id,
+                title,
+                spec.to_string(),
+                filter_values.to_string(),
+                result.to_string()
+            ],
         )?;
         Ok(())
     }
@@ -689,8 +735,13 @@ impl AppDb {
                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
              WHERE uid = ?1 AND spec = ?6 AND filter_values = ?7",
             params![
-                prev.id, title, spec.to_string(), filter_values.to_string(), result.to_string(),
-                prev.spec.to_string(), prev.filter_values.to_string()
+                prev.id,
+                title,
+                spec.to_string(),
+                filter_values.to_string(),
+                result.to_string(),
+                prev.spec.to_string(),
+                prev.filter_values.to_string()
             ],
         )?;
         Ok(n == 1)
@@ -766,7 +817,8 @@ impl AppDb {
                 color: row.get(7)?,
                 db_type: row.get(8)?,
                 file_path: row.get(9)?,
-                ssh_config: row.get::<_, Option<String>>(10)?
+                ssh_config: row
+                    .get::<_, Option<String>>(10)?
                     .and_then(|json| serde_json::from_str(&json).ok()),
             })
         })?;
@@ -775,7 +827,11 @@ impl AppDb {
 
     pub fn save_connection(&self, c: &StoredConnection) -> Result<(), rusqlite::Error> {
         let ssh_json = c.ssh_config.as_ref().map(|s| {
-            serde_json::to_string(&crate::types::SshConfig { password: None, ..s.clone() }).unwrap()
+            serde_json::to_string(&crate::types::SshConfig {
+                password: None,
+                ..s.clone()
+            })
+            .unwrap()
         });
         let conn = self.conn.lock().unwrap();
         conn.execute(
@@ -793,7 +849,8 @@ impl AppDb {
     /// Passwords left in the legacy `connections.password` column; errors once the column is gone.
     pub fn legacy_passwords(&self) -> Result<Vec<(String, String)>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT uid, password FROM connection WHERE password IS NOT NULL")?;
+        let mut stmt =
+            conn.prepare("SELECT uid, password FROM connection WHERE password IS NOT NULL")?;
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.collect()
     }
@@ -804,7 +861,9 @@ impl AppDb {
     }
 
     /// Connection uid → group name, for grouped connections only.
-    pub fn connection_groups(&self) -> Result<std::collections::HashMap<String, String>, rusqlite::Error> {
+    pub fn connection_groups(
+        &self,
+    ) -> Result<std::collections::HashMap<String, String>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT c.uid, g.name FROM connection c JOIN connection_group g ON g.uid = c.group_uid",
@@ -815,7 +874,11 @@ impl AppDb {
 
     /// Moves a connection into the group named `group` (created on demand), or out of any group
     /// when empty. Groups left without connections are deleted.
-    pub fn set_connection_group(&self, connection_id: &str, group: &str) -> Result<(), rusqlite::Error> {
+    pub fn set_connection_group(
+        &self,
+        connection_id: &str,
+        group: &str,
+    ) -> Result<(), rusqlite::Error> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
         let group = group.trim();
@@ -892,28 +955,49 @@ mod tests {
 
     fn open_with_connection_c() -> AppDb {
         let db = AppDb::open(Path::new(":memory:")).unwrap();
-        db.conn.lock().unwrap().execute_batch("INSERT INTO connection (uid, name) VALUES ('c', 'n')").unwrap();
+        db.conn
+            .lock()
+            .unwrap()
+            .execute_batch("INSERT INTO connection (uid, name) VALUES ('c', 'n')")
+            .unwrap();
         db
     }
 
     #[test]
     fn password_and_workspace_lifecycle() {
         let db = AppDb::open(Path::new(":memory:")).unwrap();
-        db.conn.lock().unwrap().execute_batch(
-            "INSERT INTO connection (uid, name, password) VALUES ('c1', 'n', 'pw')",
-        ).unwrap();
-        assert_eq!(db.legacy_passwords().unwrap(), vec![("c1".into(), "pw".into())]);
+        db.conn
+            .lock()
+            .unwrap()
+            .execute_batch("INSERT INTO connection (uid, name, password) VALUES ('c1', 'n', 'pw')")
+            .unwrap();
+        assert_eq!(
+            db.legacy_passwords().unwrap(),
+            vec![("c1".into(), "pw".into())]
+        );
 
         db.drop_password_column().unwrap();
         assert!(db.legacy_passwords().is_err());
 
         let c = StoredConnection {
-            id: "c1".into(), name: "n2".into(), host: "h".into(), port: 5432,
-            database: "d".into(), username: "u".into(), ssl_mode: "prefer".into(),
-            color: None, db_type: crate::db::DbKind::Postgres, file_path: None,
+            id: "c1".into(),
+            name: "n2".into(),
+            host: "h".into(),
+            port: 5432,
+            database: "d".into(),
+            username: "u".into(),
+            ssl_mode: "prefer".into(),
+            color: None,
+            db_type: crate::db::DbKind::Postgres,
+            file_path: None,
             ssh_config: Some(crate::types::SshConfig {
-                enabled: true, host: "bastion".into(), port: 22, user: "me".into(),
-                auth_method: "password".into(), password: Some("secret".into()), key_path: None,
+                enabled: true,
+                host: "bastion".into(),
+                port: 22,
+                user: "me".into(),
+                auth_method: "password".into(),
+                password: Some("secret".into()),
+                key_path: None,
             }),
         };
         db.save_connection(&c).unwrap();
@@ -921,26 +1005,49 @@ mod tests {
         assert_eq!((ssh.host.as_str(), ssh.password), ("bastion", None));
         db.set_connection_group("c1", " Prod ").unwrap();
         db.save_connection(&c).unwrap();
-        assert_eq!(db.connection_groups().unwrap().get("c1").map(String::as_str), Some("Prod"), "edits keep the group");
+        assert_eq!(
+            db.connection_groups()
+                .unwrap()
+                .get("c1")
+                .map(String::as_str),
+            Some("Prod"),
+            "edits keep the group"
+        );
         db.set_connection_group("c1", "").unwrap();
         assert!(db.connection_groups().unwrap().is_empty());
-        let groups: i64 = db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM connection_group", [], |r| r.get(0)).unwrap();
+        let groups: i64 = db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM connection_group", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(groups, 0, "empty groups are pruned");
 
         db.save_workspace("c1", "{}").unwrap();
-        db.record_history("h", "c1", "", "x", 0, 0, false, None).unwrap();
+        db.record_history("h", "c1", "", "x", 0, 0, false, None)
+            .unwrap();
         db.save_query("q", "c1", "n", "x", None).unwrap();
         db.create_session("s", "c1", None).unwrap();
         msg(&db, "s", "m", 0, "user");
-        assert!(db.record_history("h2", "missing", "", "x", 0, 0, false, None).is_err(), "unknown connection rejected");
+        assert!(
+            db.record_history("h2", "missing", "", "x", 0, 0, false, None)
+                .is_err(),
+            "unknown connection rejected"
+        );
 
         db.delete_connection("c1").unwrap();
         assert_eq!(db.get_workspace("c1").unwrap(), None);
-        let left: i64 = db.conn.lock().unwrap().query_row(
-            "SELECT (SELECT COUNT(*) FROM query_history) + (SELECT COUNT(*) FROM saved_query)
+        let left: i64 = db
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM query_history) + (SELECT COUNT(*) FROM saved_query)
                   + (SELECT COUNT(*) FROM chat_session) + (SELECT COUNT(*) FROM llm_message)",
-            [], |r| r.get(0),
-        ).unwrap();
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(left, 0, "deleting a connection cascades");
     }
 
@@ -955,16 +1062,29 @@ mod tests {
         ).unwrap();
         assert_eq!(db.load_thread_messages("s").unwrap()[0].duration_ms, None);
         db.set_message_duration("m", 45_000).unwrap();
-        assert_eq!(db.load_thread_messages("s").unwrap()[0].duration_ms, Some(45_000));
+        assert_eq!(
+            db.load_thread_messages("s").unwrap()[0].duration_ms,
+            Some(45_000)
+        );
     }
 
     #[test]
     fn session_model_and_history_order() {
         let db = open_with_connection_c();
-        assert_eq!(db.create_session("s", "c", Some("claude-cli/opus")).unwrap().model_id.as_deref(), Some("claude-cli/opus"));
-        db.set_session_model("s", "opencode/anthropic/claude-sonnet-5-5").unwrap();
+        assert_eq!(
+            db.create_session("s", "c", Some("claude-cli/opus"))
+                .unwrap()
+                .model_id
+                .as_deref(),
+            Some("claude-cli/opus")
+        );
+        db.set_session_model("s", "opencode/anthropic/claude-sonnet-5-5")
+            .unwrap();
         let s = db.list_sessions("c").unwrap().remove(0);
-        assert_eq!(s.model_id.as_deref(), Some("opencode/anthropic/claude-sonnet-5-5"));
+        assert_eq!(
+            s.model_id.as_deref(),
+            Some("opencode/anthropic/claude-sonnet-5-5")
+        );
 
         db.create_session("newer", "c", None).unwrap();
         db.conn.lock().unwrap().execute_batch(
@@ -972,19 +1092,34 @@ mod tests {
              INSERT INTO llm_message (uid, origin_session_uid, role, created_at) VALUES ('m', 's', 'user', '2026-12-31T00:00:00Z');
              INSERT INTO chat_session_message (session_uid, message_uid, idx) VALUES ('s', 'm', 0);",
         ).unwrap();
-        let order: Vec<String> = db.list_sessions("c").unwrap().into_iter().map(|s| s.id).collect();
+        let order: Vec<String> = db
+            .list_sessions("c")
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
         assert_eq!(order, ["s", "newer"], "history sorts by latest message");
     }
 
     fn msg(db: &AppDb, session: &str, uid: &str, idx: i64, role: &str) {
         let m = LlmMessage {
-            uid: uid.into(), session_id: session.into(), idx, role: role.into(), model_id: String::new(),
-            input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0,
+            uid: uid.into(),
+            session_id: session.into(),
+            idx,
+            role: role.into(),
+            model_id: String::new(),
+            input_tokens: 0,
+            output_tokens: 0,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
             created_at: String::new(),
         };
         let c = LlmMessageContent {
-            uid: format!("{uid}-c"), message_uid: uid.into(), idx: 0,
-            content_type: "text".into(), content: format!(r#"{{"text":"{uid}"}}"#),
+            uid: format!("{uid}-c"),
+            message_uid: uid.into(),
+            idx: 0,
+            content_type: "text".into(),
+            content: format!(r#"{{"text":"{uid}"}}"#),
         };
         db.save_llm_message(&m, &[c]).unwrap();
     }
@@ -992,32 +1127,81 @@ mod tests {
     #[test]
     fn fork_shares_messages_until_last_owner_is_deleted() {
         let db = open_with_connection_c();
-        db.create_session("s", "c", Some("claude-cli/opus")).unwrap();
+        db.create_session("s", "c", Some("claude-cli/opus"))
+            .unwrap();
         msg(&db, "s", "m0", 0, "user");
         msg(&db, "s", "m1", 1, "assistant");
         msg(&db, "s", "m2", 2, "user");
 
         assert!(db.fork_session("x", "s", "nope").is_err());
-        db.set_provider_session_ref("s", Some("claude-cli:abc")).unwrap();
-        assert_eq!(db.provider_session_ref("s").unwrap().as_deref(), Some("claude-cli:abc"));
+        db.set_provider_session_ref("s", Some("claude-cli:abc"))
+            .unwrap();
+        assert_eq!(
+            db.provider_session_ref("s").unwrap().as_deref(),
+            Some("claude-cli:abc")
+        );
         let f = db.fork_session("f", "s", "m1").unwrap();
-        assert_eq!(db.provider_session_ref("f").unwrap(), None, "a fork starts a fresh provider session");
-        assert_eq!((f.message_count, f.model_id.as_deref()), (2, Some("claude-cli/opus")));
+        assert_eq!(
+            db.provider_session_ref("f").unwrap(),
+            None,
+            "a fork starts a fresh provider session"
+        );
+        assert_eq!(
+            (f.message_count, f.model_id.as_deref()),
+            (2, Some("claude-cli/opus"))
+        );
         msg(&db, "f", "f2", 2, "user");
-        let uids = |s: &str| db.load_thread_messages(s).unwrap().into_iter().map(|m| m.uid).collect::<Vec<_>>();
+        let uids = |s: &str| {
+            db.load_thread_messages(s)
+                .unwrap()
+                .into_iter()
+                .map(|m| m.uid)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(uids("f"), ["m0", "m1", "f2"]);
         assert_eq!(uids("s"), ["m0", "m1", "m2"]);
-        assert_eq!(db.list_sessions("c").unwrap().iter().find(|s| s.id == "f").unwrap().title.as_deref(), Some("m0"));
+        assert_eq!(
+            db.list_sessions("c")
+                .unwrap()
+                .iter()
+                .find(|s| s.id == "f")
+                .unwrap()
+                .title
+                .as_deref(),
+            Some("m0")
+        );
 
-        let q = |sql: &str| -> Option<String> { db.conn.lock().unwrap().query_row(sql, [], |r| r.get(0)).unwrap() };
-        assert_eq!(q("SELECT parent_session_uid FROM chat_session WHERE uid = 'f'").as_deref(), Some("s"));
-        assert_eq!(q("SELECT origin_session_uid FROM llm_message WHERE uid = 'f2'").as_deref(), Some("f"));
+        let q = |sql: &str| -> Option<String> {
+            db.conn
+                .lock()
+                .unwrap()
+                .query_row(sql, [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(
+            q("SELECT parent_session_uid FROM chat_session WHERE uid = 'f'").as_deref(),
+            Some("s")
+        );
+        assert_eq!(
+            q("SELECT origin_session_uid FROM llm_message WHERE uid = 'f2'").as_deref(),
+            Some("f")
+        );
 
         db.delete_session("s").unwrap();
         assert_eq!(uids("f"), ["m0", "m1", "f2"]);
-        assert_eq!(q("SELECT parent_session_uid FROM chat_session WHERE uid = 'f'"), None);
-        assert_eq!(q("SELECT origin_session_uid FROM llm_message WHERE uid = 'm0'"), None);
-        assert_eq!(q("SELECT group_concat(uid) FROM (SELECT uid FROM llm_message ORDER BY uid)").as_deref(), Some("f2,m0,m1"));
+        assert_eq!(
+            q("SELECT parent_session_uid FROM chat_session WHERE uid = 'f'"),
+            None
+        );
+        assert_eq!(
+            q("SELECT origin_session_uid FROM llm_message WHERE uid = 'm0'"),
+            None
+        );
+        assert_eq!(
+            q("SELECT group_concat(uid) FROM (SELECT uid FROM llm_message ORDER BY uid)")
+                .as_deref(),
+            Some("f2,m0,m1")
+        );
 
         db.delete_session("f").unwrap();
         assert_eq!(q("SELECT group_concat(uid) FROM llm_message"), None);
@@ -1054,14 +1238,27 @@ mod tests {
         ).unwrap();
         assert_eq!(orphans, 0, "rows of deleted connections are dropped");
 
-        let rows: Vec<(String, i64, Option<i64>, String, i64)> = conn.prepare(
-            "SELECT m.uid, sm.idx, m.duration_ms, m.origin_session_uid,
+        let rows: Vec<(String, i64, Option<i64>, String, i64)> = conn
+            .prepare(
+                "SELECT m.uid, sm.idx, m.duration_ms, m.origin_session_uid,
                     (SELECT COUNT(*) FROM llm_message_content WHERE message_uid = m.uid)
              FROM chat_session_message sm JOIN llm_message m ON m.uid = sm.message_uid
              WHERE sm.session_uid = 's' ORDER BY sm.idx",
-        ).unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
-            .unwrap().collect::<Result<_, _>>().unwrap();
-        assert_eq!(rows, [("u".into(), 0, None, "s".into(), 1), ("a".into(), 1, Some(7), "s".into(), 1)]);
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("u".into(), 0, None, "s".into(), 1),
+                ("a".into(), 1, Some(7), "s".into(), 1)
+            ]
+        );
 
         let uids: String = conn.query_row(
             "SELECT (SELECT uid FROM connection) || (SELECT connection_uid FROM workspace)
@@ -1072,7 +1269,9 @@ mod tests {
         assert_eq!(uids, "cchcqcsc");
 
         conn.execute_batch("UPDATE chat_session SET title = 't' WHERE uid = 's'; DELETE FROM chat_session WHERE uid = 's';").unwrap();
-        let left: i64 = conn.query_row("SELECT COUNT(*) FROM llm_message", [], |r| r.get(0)).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM llm_message", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(left, 0, "renamed FKs still cascade");
 
         let groups: String = conn.query_row(
@@ -1099,7 +1298,13 @@ mod tests {
              INSERT INTO reports (id, connection_id, title, spec) VALUES ('r', 'c', 't', '{}'), ('g', 'gone', 't', '{}');",
         ).unwrap();
         run_migrations(&mut conn, u32::MAX).unwrap();
-        let kept: String = conn.query_row("SELECT group_concat(uid || connection_uid) FROM report", [], |r| r.get(0)).unwrap();
+        let kept: String = conn
+            .query_row(
+                "SELECT group_concat(uid || connection_uid) FROM report",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(kept, "rc");
     }
 
@@ -1107,21 +1312,65 @@ mod tests {
     fn report_upsert_list_delete() {
         let db = AppDb::open(Path::new(":memory:")).unwrap();
         db.save_connection(&StoredConnection {
-            id: "c1".into(), name: "n".into(), host: String::new(), port: 5432, database: String::new(),
-            username: String::new(), ssl_mode: "prefer".into(), color: None, db_type: crate::db::DbKind::Postgres,
-            file_path: None, ssh_config: None,
-        }).unwrap();
+            id: "c1".into(),
+            name: "n".into(),
+            host: String::new(),
+            port: 5432,
+            database: String::new(),
+            username: String::new(),
+            ssl_mode: "prefer".into(),
+            color: None,
+            db_type: crate::db::DbKind::Postgres,
+            file_path: None,
+            ssh_config: None,
+        })
+        .unwrap();
         let spec = serde_json::json!({"blocks": []});
-        db.save_report("r1", "c1", "First", &spec, &serde_json::json!({}), &serde_json::json!({})).unwrap();
-        db.save_report("r1", "c1", "Renamed", &spec, &serde_json::json!({"d": "x"}), &serde_json::json!({})).unwrap();
+        db.save_report(
+            "r1",
+            "c1",
+            "First",
+            &spec,
+            &serde_json::json!({}),
+            &serde_json::json!({}),
+        )
+        .unwrap();
+        db.save_report(
+            "r1",
+            "c1",
+            "Renamed",
+            &spec,
+            &serde_json::json!({"d": "x"}),
+            &serde_json::json!({}),
+        )
+        .unwrap();
         let list = db.list_reports("c1").unwrap();
         assert_eq!((list.len(), list[0].title.as_str()), (1, "Renamed"));
-        assert_eq!(db.get_report("r1").unwrap().unwrap().filter_values["d"], "x");
+        assert_eq!(
+            db.get_report("r1").unwrap().unwrap().filter_values["d"],
+            "x"
+        );
 
         let stale = db.get_report("r1").unwrap().unwrap();
         let edited = serde_json::json!({"blocks": [{"id": "abc234"}]});
-        assert!(db.update_report_if_unchanged(&stale, "Edited", &edited, &stale.filter_values, &serde_json::json!({})).unwrap());
-        assert!(!db.update_report_if_unchanged(&stale, "Stale", &spec, &serde_json::json!({}), &serde_json::json!({})).unwrap());
+        assert!(db
+            .update_report_if_unchanged(
+                &stale,
+                "Edited",
+                &edited,
+                &stale.filter_values,
+                &serde_json::json!({})
+            )
+            .unwrap());
+        assert!(!db
+            .update_report_if_unchanged(
+                &stale,
+                "Stale",
+                &spec,
+                &serde_json::json!({}),
+                &serde_json::json!({})
+            )
+            .unwrap());
         assert_eq!(db.get_report("r1").unwrap().unwrap().spec, edited);
         db.delete_connection("c1").unwrap();
         assert!(db.get_report("r1").unwrap().is_none());
@@ -1135,14 +1384,28 @@ mod tests {
             "INSERT INTO query_history (id, connection_id, sql, created_at) VALUES ('old', 'c', 'x', '2026-12-01 10:00:00');",
         ).unwrap();
         run_migrations(&mut conn, 3).unwrap();
-        conn.execute_batch(include_str!("../migrations/V3__iso_timestamps.sql")).unwrap();
-        let old: String = conn.query_row("SELECT created_at FROM query_history WHERE id = 'old'", [], |r| r.get(0)).unwrap();
+        conn.execute_batch(include_str!("../migrations/V3__iso_timestamps.sql"))
+            .unwrap();
+        let old: String = conn
+            .query_row(
+                "SELECT created_at FROM query_history WHERE id = 'old'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(old, "2026-12-01T10:00:00Z");
 
         let db = open_with_connection_c();
-        db.record_history("new", "c", "", "x", 0, 0, false, None).unwrap();
+        db.record_history("new", "c", "", "x", 0, 0, false, None)
+            .unwrap();
         let conn = db.conn.lock().unwrap();
-        let new: String = conn.query_row("SELECT created_at FROM query_history WHERE uid = 'new'", [], |r| r.get(0)).unwrap();
+        let new: String = conn
+            .query_row(
+                "SELECT created_at FROM query_history WHERE uid = 'new'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert!(new.contains('T') && new.ends_with('Z'), "{new}");
     }
 }

@@ -2,12 +2,12 @@ mod postgres;
 pub mod sql;
 mod sqlite;
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
-use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_postgres::{AsyncMessage, Client, Connection};
 
 use crate::types::*;
@@ -71,13 +71,18 @@ where
     F: FnOnce(&SqliteConn) -> Result<T, String> + Send + 'static,
 {
     let c = conn.clone();
-    tokio::task::spawn_blocking(move || f(&c)).await.map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || f(&c))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 pub async fn test_connection(config: &ConnectionConfig) -> Result<String, String> {
     match config.db_type {
         DbKind::Sqlite => {
-            let path = config.file_path.clone().ok_or("SQLite requires a file path")?;
+            let path = config
+                .file_path
+                .clone()
+                .ok_or("SQLite requires a file path")?;
             tokio::task::spawn_blocking(move || sqlite::test_connection(&path))
                 .await
                 .map_err(|e| e.to_string())?
@@ -118,7 +123,11 @@ impl DbConn {
         }
     }
 
-    pub async fn get_columns(&self, schema: &str, table: &str) -> Result<Vec<ColumnDetail>, String> {
+    pub async fn get_columns(
+        &self,
+        schema: &str,
+        table: &str,
+    ) -> Result<Vec<ColumnDetail>, String> {
         match self {
             DbConn::Postgres(c) => postgres::get_columns(c, schema, table).await,
             DbConn::Sqlite(c) => {
@@ -138,7 +147,11 @@ impl DbConn {
         }
     }
 
-    pub async fn get_constraints(&self, schema: &str, table: &str) -> Result<Vec<ConstraintInfo>, String> {
+    pub async fn get_constraints(
+        &self,
+        schema: &str,
+        table: &str,
+    ) -> Result<Vec<ConstraintInfo>, String> {
         match self {
             DbConn::Postgres(c) => postgres::get_constraints(c, schema, table).await,
             DbConn::Sqlite(c) => {
@@ -155,7 +168,11 @@ impl DbConn {
         }
     }
 
-    pub async fn get_foreign_keys(&self, schema: &str, table: &str) -> Result<Vec<ForeignKeyDetail>, String> {
+    pub async fn get_foreign_keys(
+        &self,
+        schema: &str,
+        table: &str,
+    ) -> Result<Vec<ForeignKeyDetail>, String> {
         match self {
             DbConn::Postgres(c) => postgres::get_foreign_keys(c, schema, table).await,
             DbConn::Sqlite(c) => {
@@ -165,7 +182,10 @@ impl DbConn {
         }
     }
 
-    pub async fn get_schema_foreign_keys(&self, schema: &str) -> Result<HashMap<String, Vec<ForeignKeyDetail>>, String> {
+    pub async fn get_schema_foreign_keys(
+        &self,
+        schema: &str,
+    ) -> Result<HashMap<String, Vec<ForeignKeyDetail>>, String> {
         match self {
             DbConn::Postgres(c) => postgres::get_schema_foreign_keys(c, schema).await,
             DbConn::Sqlite(c) => {
@@ -175,7 +195,10 @@ impl DbConn {
         }
     }
 
-    pub async fn get_completion_schema(&self, schema: &str) -> Result<HashMap<String, Vec<String>>, String> {
+    pub async fn get_completion_schema(
+        &self,
+        schema: &str,
+    ) -> Result<HashMap<String, Vec<String>>, String> {
         match self {
             DbConn::Postgres(c) => postgres::get_completion_schema(c, schema).await,
             DbConn::Sqlite(c) => {
@@ -307,7 +330,10 @@ impl DbConn {
         }
     }
 
-    pub async fn apply_changes(&self, request: &ApplyChangesRequest) -> Result<ApplyChangesResult, String> {
+    pub async fn apply_changes(
+        &self,
+        request: &ApplyChangesRequest,
+    ) -> Result<ApplyChangesResult, String> {
         match self {
             DbConn::Postgres(c) => postgres::apply_changes(c, request).await,
             DbConn::Sqlite(c) => {
@@ -328,7 +354,12 @@ impl DbConn {
         }
     }
 
-    pub async fn import_rows(&self, request: &ImportRequest, columns: Vec<String>, rows: Vec<Vec<String>>) -> Result<ImportResult, String> {
+    pub async fn import_rows(
+        &self,
+        request: &ImportRequest,
+        columns: Vec<String>,
+        rows: Vec<Vec<String>>,
+    ) -> Result<ImportResult, String> {
         match self {
             DbConn::Postgres(c) => postgres::import_rows(c, request, &columns, &rows).await,
             DbConn::Sqlite(c) => {
@@ -348,14 +379,18 @@ impl DbConn {
     pub async fn cancel_backend(&self, pid: i32) -> Result<bool, String> {
         match self {
             DbConn::Postgres(c) => postgres::cancel_backend(c, pid).await,
-            DbConn::Sqlite(_) => Err("cancel_backend is only supported for PostgreSQL connections".to_string()),
+            DbConn::Sqlite(_) => {
+                Err("cancel_backend is only supported for PostgreSQL connections".to_string())
+            }
         }
     }
 
     pub async fn terminate_backend(&self, pid: i32) -> Result<bool, String> {
         match self {
             DbConn::Postgres(c) => postgres::terminate_backend(c, pid).await,
-            DbConn::Sqlite(_) => Err("terminate_backend is only supported for PostgreSQL connections".to_string()),
+            DbConn::Sqlite(_) => {
+                Err("terminate_backend is only supported for PostgreSQL connections".to_string())
+            }
         }
     }
 }
@@ -379,7 +414,11 @@ impl DbConn {
         }
     }
 
-    pub async fn focused_schema_context(&self, schema: &str, table: &str) -> Result<String, String> {
+    pub async fn focused_schema_context(
+        &self,
+        schema: &str,
+        table: &str,
+    ) -> Result<String, String> {
         match self {
             DbConn::Postgres(c) => postgres::focused_schema_context(c, schema, table).await,
             DbConn::Sqlite(c) => {
@@ -418,7 +457,10 @@ impl DbConn {
             DbConn::Postgres(c) => postgres::describe_table_text(c, schema, table).await,
             DbConn::Sqlite(c) => {
                 let t = table.to_owned();
-                blocking(c, move |c| sqlite::get_focused_schema_context(c, "main", &t)).await
+                blocking(c, move |c| {
+                    sqlite::get_focused_schema_context(c, "main", &t)
+                })
+                .await
             }
         }
     }
@@ -475,7 +517,8 @@ impl DbManager {
             DbKind::Postgres => pg_connect(config, |_| {}).await?,
         };
 
-        self.conns.insert(config.id.clone(), DbConn::Postgres(Arc::new(client)));
+        self.conns
+            .insert(config.id.clone(), DbConn::Postgres(Arc::new(client)));
         self.tasks.insert(config.id.clone(), task_handle);
         self.configs.insert(config.id.clone(), config.clone());
 
@@ -484,7 +527,9 @@ impl DbManager {
     }
 
     fn connect_sqlite(&mut self, config: &ConnectionConfig) -> Result<(), String> {
-        let path = config.file_path.as_deref()
+        let path = config
+            .file_path
+            .as_deref()
             .ok_or_else(|| "SQLite connection requires a file path".to_string())?;
 
         let conn = rusqlite::Connection::open(path)
@@ -530,7 +575,10 @@ impl DbManager {
 }
 
 /// The connection's report session, opened on first use and reopened if it has dropped.
-async fn report_client(db: &SharedDbManager, connection_id: &str) -> Result<Arc<Mutex<Client>>, String> {
+async fn report_client(
+    db: &SharedDbManager,
+    connection_id: &str,
+) -> Result<Arc<Mutex<Client>>, String> {
     // A locked client is mid-query, so it is alive.
     let alive = |c: &Mutex<Client>| c.try_lock().map_or(true, |c| !c.is_closed());
     let config = {
@@ -542,12 +590,19 @@ async fn report_client(db: &SharedDbManager, connection_id: &str) -> Result<Arc<
     };
     let (client, handle) = pg_connect(&config, |_| {}).await?;
     let mut manager = db.lock().await;
-    if let Some((c, _)) = manager.report_clients.get(connection_id).filter(|(c, _)| alive(c)) {
+    if let Some((c, _)) = manager
+        .report_clients
+        .get(connection_id)
+        .filter(|(c, _)| alive(c))
+    {
         handle.abort();
         return Ok(c.clone());
     }
     let client = Arc::new(Mutex::new(client));
-    if let Some((_, old)) = manager.report_clients.insert(connection_id.to_string(), (client.clone(), handle)) {
+    if let Some((_, old)) = manager
+        .report_clients
+        .insert(connection_id.to_string(), (client.clone(), handle))
+    {
         old.abort();
     }
     Ok(client)
@@ -555,19 +610,29 @@ async fn report_client(db: &SharedDbManager, connection_id: &str) -> Result<Arc<
 
 /// Run a read-only query and fetch at most `max_rows` rows. Postgres uses a dedicated session
 /// so editor statements are unaffected; SQLite rejects statements that are not read-only queries.
-pub async fn query_readonly(db: &SharedDbManager, connection_id: &str, sql: &str, max_rows: usize) -> Result<Grid, String> {
+pub async fn query_readonly(
+    db: &SharedDbManager,
+    connection_id: &str,
+    sql: &str,
+    max_rows: usize,
+) -> Result<Grid, String> {
     match db.lock().await.get_conn(connection_id)? {
         DbConn::Sqlite(c) => {
             let sql = sql.to_owned();
             blocking(&c, move |c| sqlite::query_readonly(c, &sql, max_rows)).await
         }
-        DbConn::Postgres(_) => postgres::query_readonly(report_client(db, connection_id).await?, sql, max_rows).await,
+        DbConn::Postgres(_) => {
+            postgres::query_readonly(report_client(db, connection_id).await?, sql, max_rows).await
+        }
     }
 }
 
 /// Opens a Postgres connection using the app's SSL rules. `on_message` receives
 /// server notices and LISTEN/NOTIFY notifications while the connection is driven.
-pub async fn pg_connect<F>(config: &ConnectionConfig, on_message: F) -> Result<(Client, JoinHandle<()>), String>
+pub async fn pg_connect<F>(
+    config: &ConnectionConfig,
+    on_message: F,
+) -> Result<(Client, JoinHandle<()>), String>
 where
     F: FnMut(AsyncMessage) + Send + 'static,
 {
@@ -634,19 +699,32 @@ mod tests {
 
     #[test]
     fn db_kind_wire_and_storage_format() {
-        assert_eq!(serde_json::to_string(&DbKind::Sqlite).unwrap(), "\"sqlite\"");
-        assert_eq!(serde_json::from_str::<DbKind>("\"postgres\"").unwrap(), DbKind::Postgres);
+        assert_eq!(
+            serde_json::to_string(&DbKind::Sqlite).unwrap(),
+            "\"sqlite\""
+        );
+        assert_eq!(
+            serde_json::from_str::<DbKind>("\"postgres\"").unwrap(),
+            DbKind::Postgres
+        );
         let cfg: crate::types::ConnectionConfig = serde_json::from_str(
             r#"{"id":"a","name":"n","host":"h","port":5432,"database":"d","user":"u","password":"","ssl_mode":"disable","color":null,"file_path":null}"#,
         ).unwrap();
         assert_eq!(cfg.db_type, DbKind::Postgres);
 
         let conn = rusqlite::Connection::open_in_memory().unwrap();
-        for (stored, want) in [("sqlite", DbKind::Sqlite), ("postgres", DbKind::Postgres), ("", DbKind::Postgres), ("mysql", DbKind::Postgres)] {
+        for (stored, want) in [
+            ("sqlite", DbKind::Sqlite),
+            ("postgres", DbKind::Postgres),
+            ("", DbKind::Postgres),
+            ("mysql", DbKind::Postgres),
+        ] {
             let got: DbKind = conn.query_row("SELECT ?1", [stored], |r| r.get(0)).unwrap();
             assert_eq!(got, want, "{stored:?}");
         }
-        let back: String = conn.query_row("SELECT ?1", [DbKind::Sqlite], |r| r.get(0)).unwrap();
+        let back: String = conn
+            .query_row("SELECT ?1", [DbKind::Sqlite], |r| r.get(0))
+            .unwrap();
         assert_eq!(back, "sqlite");
     }
 }

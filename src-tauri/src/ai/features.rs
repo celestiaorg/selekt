@@ -24,16 +24,23 @@ pub async fn ai_assist_stream(
     let mut request = request;
     let mut active_table_detail: Option<String> = None;
     if let Some(ref conn_id) = request.connection_id.clone() {
-        let active_schema = request.active_schema.clone().unwrap_or_else(|| "public".to_string());
+        let active_schema = request
+            .active_schema
+            .clone()
+            .unwrap_or_else(|| "public".to_string());
         let active_table = request.active_table.clone();
         if let Ok((ctx, focused)) = async {
             let conn = db.lock().await.get_conn(conn_id)?;
             let listing = conn.table_listing(&active_schema).await?;
             let focused = if let Some(ref tbl) = active_table {
                 conn.focused_schema_context(&active_schema, tbl).await.ok()
-            } else { None };
+            } else {
+                None
+            };
             Ok::<_, String>((build_lightweight_context(&listing), focused))
-        }.await {
+        }
+        .await
+        {
             request.schema_context = ctx;
             active_table_detail = focused;
         }
@@ -44,7 +51,11 @@ pub async fn ai_assist_stream(
     let has_db = request.connection_id.is_some();
     let conn_id = request.connection_id.clone().unwrap_or_default();
     let session_id = request.session_id.clone().unwrap_or_default();
-    let model_id = format!("{}/{}", request.provider, request.model.as_deref().unwrap_or_default());
+    let model_id = format!(
+        "{}/{}",
+        request.provider,
+        request.model.as_deref().unwrap_or_default()
+    );
 
     // Load thread history from DB, then record this turn from the prompt on.
     let app_db: State<'_, AppDb> = app.state();
@@ -61,31 +72,60 @@ pub async fn ai_assist_stream(
         let (app, session_id, model_id) = (app.clone(), session_id.clone(), model_id.clone());
         crate::recorder::TurnRecorder::new(msg_idx, move |idx, role, blocks| {
             if !session_id.is_empty() {
-                persist_llm_message(&app.state::<AppDb>(), &session_id, idx, role, &model_id, blocks);
+                persist_llm_message(
+                    &app.state::<AppDb>(),
+                    &session_id,
+                    idx,
+                    role,
+                    &model_id,
+                    blocks,
+                );
             }
         })
         .shared()
     };
-    recorder.lock().unwrap().prompt(&request.prompt, turn_context.as_deref());
+    recorder
+        .lock()
+        .unwrap()
+        .prompt(&request.prompt, turn_context.as_deref());
 
-    log::info!("[AI] Starting stream: provider={}, has_db={}, history_len={}", request.provider, has_db, db_messages.len());
+    log::info!(
+        "[AI] Starting stream: provider={}, has_db={}, history_len={}",
+        request.provider,
+        has_db,
+        db_messages.len()
+    );
 
     // Agents keep the conversation themselves: resume the stored provider session when
     // it is this provider's. Otherwise (first turn, provider switch, fork) start one and
     // send the transcript. OpenAI-compatible endpoints get the full history every turn.
     let provider = request.provider.as_str();
-    let stored_ref = if session_id.is_empty() { None } else { app_db.provider_session_ref(&session_id).ok().flatten() };
-    let mut resume: Option<&str> = stored_ref.as_deref()
+    let stored_ref = if session_id.is_empty() {
+        None
+    } else {
+        app_db.provider_session_ref(&session_id).ok().flatten()
+    };
+    let mut resume: Option<&str> = stored_ref
+        .as_deref()
         .and_then(|r| r.strip_prefix(provider)?.strip_prefix(':'))
         .filter(|_| keeps_session(provider));
 
-    let cfg = ProviderConfig::new(&request.provider, &request.api_key, &request.model, &request.base_url);
+    let cfg = ProviderConfig::new(
+        &request.provider,
+        &request.api_key,
+        &request.model,
+        &request.base_url,
+    );
     let result = loop {
         let turn = Turn {
             system: &system_prompt,
             prompt: &user_message,
             history: &db_messages,
-            tools: has_db.then_some(ToolScope { app: &app, connection_id: &conn_id, toolset: Toolset::Full }),
+            tools: has_db.then_some(ToolScope {
+                app: &app,
+                connection_id: &conn_id,
+                toolset: Toolset::Full,
+            }),
             on_event: Some(&on_event),
             recorder: Some(&recorder),
             session: resume.map_or(Session::Start, Session::Resume),
@@ -94,7 +134,11 @@ pub async fn ai_assist_stream(
             // A provider session that is gone (deleted, expired, from another install) fails
             // before producing anything: start a fresh one with the transcript instead.
             Err(e) if resume.is_some() && recorder.lock().unwrap().idle() => {
-                log::warn!("[AI] Resuming the {} session failed ({}); starting fresh with the transcript", provider, e);
+                log::warn!(
+                    "[AI] Resuming the {} session failed ({}); starting fresh with the transcript",
+                    provider,
+                    e
+                );
                 resume = None;
             }
             other => break other,
@@ -111,13 +155,21 @@ pub async fn ai_assist_stream(
             }
             let full_content = reply.text;
             let sql = extract_sql_from_response(&full_content);
-            log::info!("[AI] Stream finished successfully ({} chars, sql={})", full_content.len(), sql.is_some());
+            log::info!(
+                "[AI] Stream finished successfully ({} chars, sql={})",
+                full_content.len(),
+                sql.is_some()
+            );
             if !session_id.is_empty() {
                 // Turn totals go on the turn's last assistant message.
-                let last = app_db.load_thread_messages(&session_id).ok()
-                    .and_then(|m| m.into_iter().rev().find(|m| m.idx > msg_idx && m.role == "assistant"));
+                let last = app_db.load_thread_messages(&session_id).ok().and_then(|m| {
+                    m.into_iter()
+                        .rev()
+                        .find(|m| m.idx > msg_idx && m.role == "assistant")
+                });
                 if let Some(m) = last {
-                    let _ = app_db.set_message_duration(&m.uid, started.elapsed().as_millis() as i64);
+                    let _ =
+                        app_db.set_message_duration(&m.uid, started.elapsed().as_millis() as i64);
                     let _ = app_db.update_message_usage(&m.uid, &reply.usage);
                 }
             }
@@ -130,9 +182,7 @@ pub async fn ai_assist_stream(
         }
         Err(e) => {
             log::error!("[AI] Stream failed: {}", e);
-            let _ = on_event.send(AiStreamEvent::Error {
-                message: e.clone(),
-            });
+            let _ = on_event.send(AiStreamEvent::Error { message: e.clone() });
             Err(e)
         }
     }
@@ -144,7 +194,9 @@ pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixRespon
     let db_name = request.db_type.label();
     let extra_rule = if request.db_type == DbKind::Sqlite {
         " Write valid SQLite SQL only — no ::type casts, no ILIKE, no INTERVAL, no schema-qualified table names."
-    } else { "" };
+    } else {
+        ""
+    };
     let system_prompt = format!(
         "You are a {db_name} error fixer. Given a query and its error, return ONLY a JSON object \
          with two fields: \"fixed_sql\" containing the corrected SQL, and \"explanation\" with a \
@@ -159,7 +211,12 @@ pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixRespon
     );
 
     let response_text = call_ai_simple(
-        &ProviderConfig::new(&request.provider, &request.api_key, &request.model, &request.base_url),
+        &ProviderConfig::new(
+            &request.provider,
+            &request.api_key,
+            &request.model,
+            &request.base_url,
+        ),
         &system_prompt,
         &user_message,
     )
@@ -181,7 +238,10 @@ pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixRespon
                     explanation: "Fixed the query".to_string(),
                 })
             } else {
-                Err(format!("Failed to parse fix response: {}", &response_text[..response_text.len().min(200)]))
+                Err(format!(
+                    "Failed to parse fix response: {}",
+                    &response_text[..response_text.len().min(200)]
+                ))
             }
         }
     }
@@ -215,7 +275,12 @@ pub async fn ai_explain_plan(
     );
 
     let response_text = call_ai_simple(
-        &ProviderConfig::new(&request.provider, &request.api_key, &request.model, &request.base_url),
+        &ProviderConfig::new(
+            &request.provider,
+            &request.api_key,
+            &request.model,
+            &request.base_url,
+        ),
         &system_prompt,
         &user_message,
     )
@@ -230,13 +295,11 @@ pub async fn ai_explain_plan(
 
     match serde_json::from_str::<crate::types::AiExplainPlanResponse>(cleaned) {
         Ok(result) => Ok(result),
-        Err(_) => {
-            Ok(crate::types::AiExplainPlanResponse {
-                summary: response_text.trim().to_string(),
-                bottlenecks: vec![],
-                suggestions: vec![],
-            })
-        }
+        Err(_) => Ok(crate::types::AiExplainPlanResponse {
+            summary: response_text.trim().to_string(),
+            bottlenecks: vec![],
+            suggestions: vec![],
+        }),
     }
 }
 
@@ -246,14 +309,27 @@ pub async fn ai_chat_title(request: AiChatTitleRequest) -> Result<String, String
     let system_prompt = "You title chat conversations about a database. Given the user's first \
          message, return ONLY a short title (2-6 words, no quotes, no trailing punctuation). \
          Examples: 'Sales dashboard from report_demo', 'Slow orders query', 'Add index on users email'.";
-    let user_message = format!("Title this message:\n{}", super::tools::truncate_utf8(&request.message, 4000));
+    let user_message = format!(
+        "Title this message:\n{}",
+        super::tools::truncate_utf8(&request.message, 4000)
+    );
     let name = call_ai_simple(
-        &ProviderConfig::new(&request.provider, &request.api_key, &request.model, &request.base_url),
+        &ProviderConfig::new(
+            &request.provider,
+            &request.api_key,
+            &request.model,
+            &request.base_url,
+        ),
         system_prompt,
         &user_message,
     )
     .await?;
-    Ok(name.trim().trim_matches('"').trim_matches('\'').trim().to_string())
+    Ok(name
+        .trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .trim()
+        .to_string())
 }
 
 pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
@@ -264,7 +340,12 @@ pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
     let user_message = format!("Name this query:\n{}", request.sql);
 
     let name = call_ai_simple(
-        &ProviderConfig::new(&request.provider, &request.api_key, &request.model, &request.base_url),
+        &ProviderConfig::new(
+            &request.provider,
+            &request.api_key,
+            &request.model,
+            &request.base_url,
+        ),
         system_prompt,
         &user_message,
     )
@@ -274,7 +355,8 @@ pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
 }
 
 pub(crate) fn parse_generate_fallback(text: &str) -> Result<AiGenerateSqlResponse, String> {
-    let cleaned = text.trim()
+    let cleaned = text
+        .trim()
         .trim_start_matches("```json")
         .trim_start_matches("```")
         .trim_end_matches("```")
@@ -288,7 +370,10 @@ pub(crate) fn parse_generate_fallback(text: &str) -> Result<AiGenerateSqlRespons
             explanation: "Generated query".to_string(),
         });
     }
-    Err(format!("Failed to parse response: {}", &text[..text.len().min(300)]))
+    Err(format!(
+        "Failed to parse response: {}",
+        &text[..text.len().min(300)]
+    ))
 }
 
 pub async fn ai_generate_sql(
@@ -317,12 +402,21 @@ pub async fn ai_generate_sql(
         request.prompt.clone()
     };
 
-    let cfg = ProviderConfig::new(&request.provider, &request.api_key, &request.model, &request.base_url);
+    let cfg = ProviderConfig::new(
+        &request.provider,
+        &request.api_key,
+        &request.model,
+        &request.base_url,
+    );
     let turn = Turn {
         system: &system_prompt,
         prompt: &user_message,
         history: &[],
-        tools: Some(ToolScope { app: &app, connection_id: conn_id, toolset: Toolset::Generate }),
+        tools: Some(ToolScope {
+            app: &app,
+            connection_id: conn_id,
+            toolset: Toolset::Generate,
+        }),
         on_event: None,
         recorder: None,
         session: Session::Ephemeral,
@@ -336,7 +430,9 @@ pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, Stri
     let db_name = request.db_type.label();
     let extra_rule = if request.db_type == DbKind::Sqlite {
         " Write valid SQLite SQL only — no ::type casts, no ILIKE, no INTERVAL, no schema-qualified table names."
-    } else { "" };
+    } else {
+        ""
+    };
     let system_prompt = format!(
         "You are a {db_name} SQL editor. The user will give you a selected piece of SQL code \
          with surrounding context and an instruction. Return ONLY the replacement SQL code — \
@@ -352,14 +448,16 @@ pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, Stri
          SELECTED CODE:\n{}\n\n\
          CODE AFTER SELECTION:\n{}\n\n\
          Return ONLY the replacement for the selected code.",
-        request.prompt,
-        request.code_before,
-        request.selection,
-        request.code_after
+        request.prompt, request.code_before, request.selection, request.code_after
     );
 
     let result = call_ai_simple(
-        &ProviderConfig::new(&request.provider, &request.api_key, &request.model, &request.base_url),
+        &ProviderConfig::new(
+            &request.provider,
+            &request.api_key,
+            &request.model,
+            &request.base_url,
+        ),
         &system_prompt,
         &user_message,
     )
@@ -426,20 +524,38 @@ pub async fn ai_resolve_filter(
 
     // Build focused context: just this table + FK neighbors (not the full DB schema)
     let conn = db.lock().await.get_conn(conn_id)?;
-    let focused_context = conn.focused_schema_context(&request.schema, &request.table).await?;
+    let focused_context = conn
+        .focused_schema_context(&request.schema, &request.table)
+        .await?;
     let kind = conn.kind();
-    let system_prompt = build_filter_system_prompt(&request.schema, &request.table, &focused_context, kind);
+    let system_prompt =
+        build_filter_system_prompt(&request.schema, &request.table, &focused_context, kind);
     let user_message = if kind == DbKind::Sqlite {
-        format!("Table: \"{}\".\nFilter: {}", request.table, request.natural_language)
+        format!(
+            "Table: \"{}\".\nFilter: {}",
+            request.table, request.natural_language
+        )
     } else {
-        format!("Table: \"{}\".\"{}\".\nFilter: {}", request.schema, request.table, request.natural_language)
+        format!(
+            "Table: \"{}\".\"{}\".\nFilter: {}",
+            request.schema, request.table, request.natural_language
+        )
     };
-    let cfg = ProviderConfig::new(&request.provider, &request.api_key, &request.model, &request.base_url);
+    let cfg = ProviderConfig::new(
+        &request.provider,
+        &request.api_key,
+        &request.model,
+        &request.base_url,
+    );
     let turn = Turn {
         system: &system_prompt,
         prompt: &user_message,
         history: &[],
-        tools: Some(ToolScope { app: &app, connection_id: conn_id, toolset: Toolset::Filter }),
+        tools: Some(ToolScope {
+            app: &app,
+            connection_id: conn_id,
+            toolset: Toolset::Filter,
+        }),
         on_event: None,
         recorder: None,
         session: Session::Ephemeral,
@@ -448,7 +564,8 @@ pub async fn ai_resolve_filter(
 }
 
 pub(crate) fn parse_filter_fallback(text: &str) -> Result<AiFilterResponse, String> {
-    let cleaned = text.trim()
+    let cleaned = text
+        .trim()
         .trim_start_matches("```json")
         .trim_start_matches("```")
         .trim_end_matches("```")
@@ -462,7 +579,10 @@ pub(crate) fn parse_filter_fallback(text: &str) -> Result<AiFilterResponse, Stri
             explanation: "Resolved from natural language".to_string(),
         });
     }
-    Err(format!("Failed to parse filter response: {}", &text[..text.len().min(300)]))
+    Err(format!(
+        "Failed to parse filter response: {}",
+        &text[..text.len().min(300)]
+    ))
 }
 
 // ─── AI Ghost-Text Completion ───
@@ -480,7 +600,12 @@ pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, St
     let user_message = format!("{}<CURSOR>{}", request.prefix, request.suffix);
 
     let result = call_ai_simple(
-        &ProviderConfig::new(&request.provider, &request.api_key, &request.model, &request.base_url),
+        &ProviderConfig::new(
+            &request.provider,
+            &request.api_key,
+            &request.model,
+            &request.base_url,
+        ),
         &system_prompt,
         &user_message,
     )
@@ -490,9 +615,12 @@ pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, St
     if let Some(rest) = text.trim_start().strip_prefix("```") {
         text = rest.trim_start_matches("sql").trim_start_matches('\n');
     }
-    Ok(text.trim_end().trim_end_matches("```").trim_end().to_string())
+    Ok(text
+        .trim_end()
+        .trim_end_matches("```")
+        .trim_end()
+        .to_string())
 }
-
 
 // ─── AI Connection Troubleshooter ───
 
@@ -508,7 +636,10 @@ pub async fn ai_troubleshoot_connection(
         Given a connection error and the (non-secret) connection parameters, explain the most likely \
         causes and concrete steps to fix them, most likely first. Be concise: a short markdown list, \
         no preamble. Never ask the user to share passwords or keys.";
-    let user_message = format!("Connection error:\n{}\n\nConnection parameters:\n{}", error, details);
+    let user_message = format!(
+        "Connection error:\n{}\n\nConnection parameters:\n{}",
+        error, details
+    );
     call_ai_simple(
         &ProviderConfig::new(&provider, &api_key, &model, &base_url),
         system_prompt,

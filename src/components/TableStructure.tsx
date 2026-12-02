@@ -81,13 +81,7 @@ const PG_TYPES = [
   "jsonb[]",
 ];
 
-const SQLITE_TYPES = [
-  "INTEGER",
-  "REAL",
-  "TEXT",
-  "BLOB",
-  "NUMERIC",
-];
+const SQLITE_TYPES = ["INTEGER", "REAL", "TEXT", "BLOB", "NUMERIC"];
 
 const INDEX_TYPES = ["btree", "hash", "gin", "gist", "spgist", "brin"];
 
@@ -95,13 +89,7 @@ function qi(identifier: string) {
   return `"${identifier.replace(/"/g, '""')}"`;
 }
 
-export function TableStructure({
-  schema,
-  table,
-}: {
-  schema: string;
-  table: string;
-}) {
+export function TableStructure({ schema, table }: { schema: string; table: string }) {
   const connId = useStore((s) => s.activeConnectionId);
   const isSqlite = useStore((s) => s.activeConnection?.db_type === "sqlite");
   const setTables = useStore((s) => s.setTables);
@@ -157,13 +145,23 @@ export function TableStructure({
     let ctx = `Viewing ${tab} tab for table ${schema}.${table}.\n`;
     if (tab === "columns") {
       ctx += `Columns (${cols.length}):\n`;
-      ctx += cols.map((c) => `  ${c.name} ${c.type_name}${c.nullable ? "" : " NOT NULL"}${c.is_primary_key ? " PK" : ""}${c.default_value ? ` DEFAULT ${c.default_value}` : ""}`).join("\n");
+      ctx += cols
+        .map(
+          (c) =>
+            `  ${c.name} ${c.type_name}${c.nullable ? "" : " NOT NULL"}${c.is_primary_key ? " PK" : ""}${c.default_value ? ` DEFAULT ${c.default_value}` : ""}`,
+        )
+        .join("\n");
     } else if (tab === "indexes") {
       ctx += `Indexes (${idxs.length}):\n`;
       ctx += idxs.map((i) => `  ${i.name} (${i.columns})${i.is_unique ? " UNIQUE" : ""} [${i.index_type}]`).join("\n");
     } else if (tab === "constraints") {
       ctx += `Constraints (${cons.length}):\n`;
-      ctx += cons.map((c) => `  ${c.name} ${c.constraint_type} (${c.columns})${c.foreign_table ? ` -> ${c.foreign_table}(${c.foreign_columns})` : ""}`).join("\n");
+      ctx += cons
+        .map(
+          (c) =>
+            `  ${c.name} ${c.constraint_type} (${c.columns})${c.foreign_table ? ` -> ${c.foreign_table}(${c.foreign_columns})` : ""}`,
+        )
+        .join("\n");
     } else if (tab === "stats") {
       ctx += "Viewing table statistics (size, row counts, vacuum status, index usage).";
     }
@@ -182,7 +180,9 @@ export function TableStructure({
       setTables(t);
       setFunctions(f);
       setCompletionSchema(cs);
-      getSchemaContext(connId).then(setSchemaContext).catch(() => {});
+      getSchemaContext(connId)
+        .then(setSchemaContext)
+        .catch(() => {});
     } catch {
       /* sidebar refresh is best-effort */
     }
@@ -228,35 +228,29 @@ export function TableStructure({
         return;
       }
       if (editColName !== original.name) {
-        stmts.push(
-          `ALTER TABLE ${tRef} RENAME COLUMN ${qi(original.name)} TO ${qi(editColName)}`
-        );
+        stmts.push(`ALTER TABLE ${tRef} RENAME COLUMN ${qi(original.name)} TO ${qi(editColName)}`);
       }
     } else {
       if (editColName !== original.name) {
-        stmts.push(
-          `ALTER TABLE ${tRef} RENAME COLUMN ${qi(original.name)} TO ${qi(editColName)}`
-        );
+        stmts.push(`ALTER TABLE ${tRef} RENAME COLUMN ${qi(original.name)} TO ${qi(editColName)}`);
       }
       if (editColType !== origType) {
         stmts.push(
-          `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} TYPE ${editColType} USING ${qi(editColName || original.name)}::${editColType}`
+          `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} TYPE ${editColType} USING ${qi(editColName || original.name)}::${editColType}`,
         );
       }
       if (editColNullable !== original.nullable) {
         stmts.push(
-          `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} ${editColNullable ? "DROP NOT NULL" : "SET NOT NULL"}`
+          `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} ${editColNullable ? "DROP NOT NULL" : "SET NOT NULL"}`,
         );
       }
       if (editColDefault !== origDefault) {
         if (editColDefault) {
           stmts.push(
-            `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} SET DEFAULT ${editColDefault}`
+            `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} SET DEFAULT ${editColDefault}`,
           );
         } else {
-          stmts.push(
-            `ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} DROP DEFAULT`
-          );
+          stmts.push(`ALTER TABLE ${tRef} ALTER COLUMN ${qi(editColName || original.name)} DROP DEFAULT`);
         }
       }
     }
@@ -273,10 +267,7 @@ export function TableStructure({
   async function dropColumn(name: string) {
     const confirmed = window.confirm(`Drop column "${name}"? This cannot be undone.`);
     if (!confirmed) return;
-    await runDDL(
-      `ALTER TABLE ${tRef} DROP COLUMN ${qi(name)}`,
-      `Column "${name}" dropped`
-    );
+    await runDDL(`ALTER TABLE ${tRef} DROP COLUMN ${qi(name)}`, `Column "${name}" dropped`);
   }
 
   // --- Index operations ---
@@ -297,10 +288,7 @@ export function TableStructure({
     }
     const confirmed = window.confirm(`Drop constraint "${name}"?`);
     if (!confirmed) return;
-    await runDDL(
-      `ALTER TABLE ${tRef} DROP CONSTRAINT ${qi(name)}`,
-      `Constraint "${name}" dropped`
-    );
+    await runDDL(`ALTER TABLE ${tRef} DROP CONSTRAINT ${qi(name)}`, `Constraint "${name}" dropped`);
   }
 
   if (loading)
@@ -320,38 +308,16 @@ export function TableStructure({
 
       {/* Tab strip */}
       <div className="shrink-0 flex items-center gap-1 px-3 h-10 border-b border-line-soft bg-panel">
-        <SubTab
-          label="Columns"
-          count={cols.length}
-          active={tab === "columns"}
-          onClick={() => setTab("columns")}
-        />
-        <SubTab
-          label="Indexes"
-          count={idxs.length}
-          active={tab === "indexes"}
-          onClick={() => setTab("indexes")}
-        />
+        <SubTab label="Columns" count={cols.length} active={tab === "columns"} onClick={() => setTab("columns")} />
+        <SubTab label="Indexes" count={idxs.length} active={tab === "indexes"} onClick={() => setTab("indexes")} />
         <SubTab
           label="Constraints"
           count={cons.length}
           active={tab === "constraints"}
           onClick={() => setTab("constraints")}
         />
-        {!isSqlite && (
-          <SubTab
-            label="Stats"
-            active={tab === "stats"}
-            onClick={() => setTab("stats")}
-          />
-        )}
-        {!isSqlite && (
-          <SubTab
-            label="Policies"
-            active={tab === "policies"}
-            onClick={() => setTab("policies")}
-          />
-        )}
+        {!isSqlite && <SubTab label="Stats" active={tab === "stats"} onClick={() => setTab("stats")} />}
+        {!isSqlite && <SubTab label="Policies" active={tab === "policies"} onClick={() => setTab("policies")} />}
 
         <div className="ml-auto flex items-center gap-2">
           <button
@@ -402,21 +368,22 @@ export function TableStructure({
             <table className="w-full border-collapse selectable">
               <thead className="sticky top-0 z-10">
                 <tr>
-                  <Th w="w-14" align="right">#</Th>
+                  <Th w="w-14" align="right">
+                    #
+                  </Th>
                   <Th>Name</Th>
                   <Th>Type</Th>
                   <Th w="w-28">Nullable</Th>
                   <Th>Default</Th>
-                  <Th w="w-20" last>Actions</Th>
+                  <Th w="w-20" last>
+                    Actions
+                  </Th>
                 </tr>
               </thead>
               <tbody>
                 {cols.map((c) =>
                   editingCol === c.name ? (
-                    <tr
-                      key={c.name}
-                      className="border-b border-line-soft bg-accent-soft/20"
-                    >
+                    <tr key={c.name} className="border-b border-line-soft bg-accent-soft/20">
                       <Td align="right" className="text-text-4 tabular text-tiny">
                         {c.ordinal_position}
                       </Td>
@@ -428,11 +395,7 @@ export function TableStructure({
                         />
                       </Td>
                       <Td>
-                        <ColumnTypeSelect
-                          value={editColType}
-                          onChange={setEditColType}
-                          isSqlite={isSqlite}
-                        />
+                        <ColumnTypeSelect value={editColType} onChange={setEditColType} isSqlite={isSqlite} />
                       </Td>
                       <Td>
                         <button
@@ -487,35 +450,17 @@ export function TableStructure({
                       </Td>
                       <Td className="font-mono">
                         <span className="flex items-center gap-2.5">
-                          {c.is_primary_key && (
-                            <Key
-                              size={11}
-                              weight="fill"
-                              className="text-accent shrink-0"
-                            />
-                          )}
-                          <span
-                            className={
-                              c.is_primary_key
-                                ? "text-accent font-semibold"
-                                : "text-text"
-                            }
-                          >
-                            {c.name}
-                          </span>
+                          {c.is_primary_key && <Key size={11} weight="fill" className="text-accent shrink-0" />}
+                          <span className={c.is_primary_key ? "text-accent font-semibold" : "text-text"}>{c.name}</span>
                         </span>
                       </Td>
                       <Td className="font-mono">
                         <span className="text-info">{c.type_name}</span>
-                        {c.max_length && (
-                          <span className="text-text-4">({c.max_length})</span>
-                        )}
+                        {c.max_length && <span className="text-text-4">({c.max_length})</span>}
                       </Td>
                       <Td>
                         {c.nullable ? (
-                          <span className="font-mono text-small text-text-3">
-                            yes
-                          </span>
+                          <span className="font-mono text-small text-text-3">yes</span>
                         ) : (
                           <span className="font-mono text-tiny tracking-wider font-semibold text-bad uppercase">
                             Not Null
@@ -523,9 +468,7 @@ export function TableStructure({
                         )}
                       </Td>
                       <Td className="font-mono text-text-2">
-                        {c.default_value || (
-                          <span className="text-text-4">&mdash;</span>
-                        )}
+                        {c.default_value || <span className="text-text-4">&mdash;</span>}
                       </Td>
                       <Td last className="text-center">
                         <div className="flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -546,7 +489,7 @@ export function TableStructure({
                         </div>
                       </Td>
                     </tr>
-                  )
+                  ),
                 )}
               </tbody>
             </table>
@@ -576,7 +519,9 @@ export function TableStructure({
                   <Th w="w-24">Type</Th>
                   <Th w="w-24">Unique</Th>
                   <Th>Definition</Th>
-                  <Th w="w-16" last>Actions</Th>
+                  <Th w="w-16" last>
+                    Actions
+                  </Th>
                 </tr>
               </thead>
               <tbody>
@@ -586,33 +531,19 @@ export function TableStructure({
                     className="border-b border-line-soft hover:bg-accent-soft/40 transition-colors group"
                   >
                     <Td className="font-mono">
-                      {ix.is_primary && (
-                        <Key
-                          size={11}
-                          weight="fill"
-                          className="text-accent inline mr-2.5"
-                        />
-                      )}
+                      {ix.is_primary && <Key size={11} weight="fill" className="text-accent inline mr-2.5" />}
                       <span className="text-text">{ix.name}</span>
                     </Td>
                     <Td className="font-mono text-info">{ix.columns}</Td>
-                    <Td className="font-mono text-tiny tracking-wider uppercase text-text-2">
-                      {ix.index_type}
-                    </Td>
+                    <Td className="font-mono text-tiny tracking-wider uppercase text-text-2">{ix.index_type}</Td>
                     <Td>
                       {ix.is_unique ? (
-                        <span className="font-mono text-tiny tracking-wider font-semibold text-ok uppercase">
-                          Yes
-                        </span>
+                        <span className="font-mono text-tiny tracking-wider font-semibold text-ok uppercase">Yes</span>
                       ) : (
-                        <span className="font-mono text-small text-text-4">
-                          no
-                        </span>
+                        <span className="font-mono text-small text-text-4">no</span>
                       )}
                     </Td>
-                    <Td className="font-mono text-text-2 max-w-xs truncate text-small">
-                      {ix.definition}
-                    </Td>
+                    <Td className="font-mono text-text-2 max-w-xs truncate text-small">{ix.definition}</Td>
                     <Td last className="text-center">
                       <div className="flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                         <button
@@ -654,7 +585,9 @@ export function TableStructure({
                   <Th w="w-36">Type</Th>
                   <Th>Columns</Th>
                   <Th>Details</Th>
-                  <Th w="w-16" last>Actions</Th>
+                  <Th w="w-16" last>
+                    Actions
+                  </Th>
                 </tr>
               </thead>
               <tbody>
@@ -673,14 +606,10 @@ export function TableStructure({
                         <span>
                           <span className="text-text-3">&rarr; </span>
                           <span className="text-text">{k.foreign_table}</span>
-                          <span className="text-text-3">
-                            {" "}({k.foreign_columns})
-                          </span>
+                          <span className="text-text-3"> ({k.foreign_columns})</span>
                         </span>
                       ) : (
-                        k.definition || (
-                          <span className="text-text-4">&mdash;</span>
-                        )
+                        k.definition || <span className="text-text-4">&mdash;</span>
                       )}
                     </Td>
                     <Td last className="text-center">
@@ -715,13 +644,9 @@ export function TableStructure({
         )}
 
         {/* ----- STATS TAB ----- */}
-        {tab === "stats" && !isSqlite && (
-          <TableStats schema={schema} table={table} />
-        )}
+        {tab === "stats" && !isSqlite && <TableStats schema={schema} table={table} />}
 
-        {tab === "policies" && !isSqlite && (
-          <TablePolicies schema={schema} table={table} />
-        )}
+        {tab === "policies" && !isSqlite && <TablePolicies schema={schema} table={table} />}
       </div>
       {colCtx && (
         <ContextMenu x={colCtx.x} y={colCtx.y} onClose={closeColCtx}>
@@ -749,14 +674,17 @@ function TableStats({ schema, table }: { schema: string; table: string }) {
   const connId = useStore((s) => s.activeConnectionId);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<Record<string, string | null>>({});
-  const [indexStats, setIndexStats] = useState<{ name: string; size: string; scans: string; reads: string; fetches: string }[]>([]);
+  const [indexStats, setIndexStats] = useState<
+    { name: string; size: string; scans: string; reads: string; fetches: string }[]
+  >([]);
 
   useEffect(() => {
     if (!connId) return;
     setLoading(true);
 
     Promise.all([
-      executeQuery(connId,
+      executeQuery(
+        connId,
         `SELECT
           pg_size_pretty(pg_total_relation_size(c.oid)) AS total_size,
           pg_size_pretty(pg_table_size(c.oid)) AS table_size,
@@ -779,9 +707,10 @@ function TableStats({ schema, table }: { schema: string; table: string }) {
         FROM pg_class c
         JOIN pg_namespace n ON n.oid = c.relnamespace
         LEFT JOIN pg_stat_user_tables s ON s.schemaname = n.nspname AND s.relname = c.relname
-        WHERE n.nspname = '${schema}' AND c.relname = '${table}'`
+        WHERE n.nspname = '${schema}' AND c.relname = '${table}'`,
       ),
-      executeQuery(connId,
+      executeQuery(
+        connId,
         `SELECT
           i.indexrelname AS name,
           pg_size_pretty(pg_relation_size(i.indexrelid)) AS size,
@@ -790,27 +719,42 @@ function TableStats({ schema, table }: { schema: string; table: string }) {
           i.idx_tup_fetch::text AS fetches
         FROM pg_stat_user_indexes i
         WHERE i.schemaname = '${schema}' AND i.relname = '${table}'
-        ORDER BY i.idx_scan DESC`
+        ORDER BY i.idx_scan DESC`,
       ),
-    ]).then(([statsRes, idxRes]) => {
-      if (statsRes.rows.length > 0) {
-        const r = statsRes.rows[0];
-        setStats({
-          totalSize: r[0], tableSize: r[1], indexesSize: r[2],
-          liveRows: r[3], deadRows: r[4], deadRatio: r[5],
-          seqScans: r[6], indexScans: r[7],
-          inserts: r[8], updates: r[9], deletes: r[10],
-          lastVacuum: r[11], lastAutovacuum: r[12],
-          lastAnalyze: r[13], lastAutoanalyze: r[14],
-        });
-      }
-      setIndexStats(
-        idxRes.rows.map((r) => ({
-          name: r[0] ?? "", size: r[1] ?? "0", scans: r[2] ?? "0",
-          reads: r[3] ?? "0", fetches: r[4] ?? "0",
-        }))
-      );
-    }).catch(() => {}).finally(() => setLoading(false));
+    ])
+      .then(([statsRes, idxRes]) => {
+        if (statsRes.rows.length > 0) {
+          const r = statsRes.rows[0];
+          setStats({
+            totalSize: r[0],
+            tableSize: r[1],
+            indexesSize: r[2],
+            liveRows: r[3],
+            deadRows: r[4],
+            deadRatio: r[5],
+            seqScans: r[6],
+            indexScans: r[7],
+            inserts: r[8],
+            updates: r[9],
+            deletes: r[10],
+            lastVacuum: r[11],
+            lastAutovacuum: r[12],
+            lastAnalyze: r[13],
+            lastAutoanalyze: r[14],
+          });
+        }
+        setIndexStats(
+          idxRes.rows.map((r) => ({
+            name: r[0] ?? "",
+            size: r[1] ?? "0",
+            scans: r[2] ?? "0",
+            reads: r[3] ?? "0",
+            fetches: r[4] ?? "0",
+          })),
+        );
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, [connId, schema, table]);
 
   if (loading) {
@@ -828,8 +772,16 @@ function TableStats({ schema, table }: { schema: string; table: string }) {
         <StatCard label="Table Size" value={stats.tableSize} />
         <StatCard label="Indexes Size" value={stats.indexesSize} />
         <StatCard label="Live Rows" value={Number(stats.liveRows ?? 0).toLocaleString()} />
-        <StatCard label="Dead Rows" value={Number(stats.deadRows ?? 0).toLocaleString()} accent={stats.deadRatio !== "0%" ? "bad" : undefined} />
-        <StatCard label="Dead Ratio" value={stats.deadRatio} accent={stats.deadRatio !== "0%" && stats.deadRatio !== "0.0%" ? "bad" : undefined} />
+        <StatCard
+          label="Dead Rows"
+          value={Number(stats.deadRows ?? 0).toLocaleString()}
+          accent={stats.deadRatio !== "0%" ? "bad" : undefined}
+        />
+        <StatCard
+          label="Dead Ratio"
+          value={stats.deadRatio}
+          accent={stats.deadRatio !== "0%" && stats.deadRatio !== "0.0%" ? "bad" : undefined}
+        />
         <StatCard label="Seq Scans" value={Number(stats.seqScans ?? 0).toLocaleString()} />
         <StatCard label="Index Scans" value={Number(stats.indexScans ?? 0).toLocaleString()} />
         <StatCard label="Inserts" value={Number(stats.inserts ?? 0).toLocaleString()} />
@@ -863,7 +815,9 @@ function TableStats({ schema, table }: { schema: string; table: string }) {
                   <Td>{idx.size}</Td>
                   <Td mono>{Number(idx.scans).toLocaleString()}</Td>
                   <Td mono>{Number(idx.reads).toLocaleString()}</Td>
-                  <Td last mono>{Number(idx.fetches).toLocaleString()}</Td>
+                  <Td last mono>
+                    {Number(idx.fetches).toLocaleString()}
+                  </Td>
                 </tr>
               ))}
             </tbody>
@@ -885,22 +839,27 @@ function TablePolicies({ schema, table }: { schema: string; table: string }) {
     setLoading(true);
     const lit = (v: string) => `'${v.replace(/'/g, "''")}'`;
     Promise.all([
-      executeQuery(connId,
+      executeQuery(
+        connId,
         `SELECT c.relrowsecurity::text, c.relforcerowsecurity::text
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = ${lit(schema)} AND c.relname = ${lit(table)}`
+        WHERE n.nspname = ${lit(schema)} AND c.relname = ${lit(table)}`,
       ),
-      executeQuery(connId,
+      executeQuery(
+        connId,
         `SELECT policyname::text, permissive, array_to_string(roles, ', '), cmd, qual, with_check
         FROM pg_policies
         WHERE schemaname = ${lit(schema)} AND tablename = ${lit(table)}
-        ORDER BY policyname`
+        ORDER BY policyname`,
       ),
-    ]).then(([rlsRes, polRes]) => {
-      const r = rlsRes.rows[0];
-      setRls(r ? { enabled: r[0] === "true", forced: r[1] === "true" } : null);
-      setPolicies(polRes.rows);
-    }).catch((e) => toast.error(String(e))).finally(() => setLoading(false));
+    ])
+      .then(([rlsRes, polRes]) => {
+        const r = rlsRes.rows[0];
+        setRls(r ? { enabled: r[0] === "true", forced: r[1] === "true" } : null);
+        setPolicies(polRes.rows);
+      })
+      .catch((e) => toast.error(String(e)))
+      .finally(() => setLoading(false));
   }, [connId, schema, table]);
 
   if (loading) {
@@ -914,11 +873,17 @@ function TablePolicies({ schema, table }: { schema: string; table: string }) {
   return (
     <div className="selectable">
       <div className="grid grid-cols-2 gap-px bg-line-soft">
-        <StatCard label="Row-Level Security" value={rls ? (rls.enabled ? "Enabled" : "Disabled") : null} accent={rls && !rls.enabled && policies.length > 0 ? "warn" : undefined} />
+        <StatCard
+          label="Row-Level Security"
+          value={rls ? (rls.enabled ? "Enabled" : "Disabled") : null}
+          accent={rls && !rls.enabled && policies.length > 0 ? "warn" : undefined}
+        />
         <StatCard label="Forced For Owner" value={rls ? (rls.forced ? "Yes" : "No") : null} />
       </div>
       {policies.length === 0 ? (
-        <div className="py-8 text-center text-text-4 text-body italic border-t border-line-soft">No policies defined</div>
+        <div className="py-8 text-center text-text-4 text-body italic border-t border-line-soft">
+          No policies defined
+        </div>
       ) : (
         <table className="w-full border-collapse border-t border-line-soft">
           <thead className="sticky top-0 z-10">
@@ -938,8 +903,12 @@ function TablePolicies({ schema, table }: { schema: string; table: string }) {
                 <Td>{p[1]}</Td>
                 <Td mono>{p[3]}</Td>
                 <Td mono>{p[2]}</Td>
-                <Td mono><pre className="whitespace-pre-wrap">{p[4] ? highlightSql(p[4]) : "-"}</pre></Td>
-                <Td last mono><pre className="whitespace-pre-wrap">{p[5] ? highlightSql(p[5]) : "-"}</pre></Td>
+                <Td mono>
+                  <pre className="whitespace-pre-wrap">{p[4] ? highlightSql(p[4]) : "-"}</pre>
+                </Td>
+                <Td last mono>
+                  <pre className="whitespace-pre-wrap">{p[5] ? highlightSql(p[5]) : "-"}</pre>
+                </Td>
               </tr>
             ))}
           </tbody>
@@ -949,13 +918,25 @@ function TablePolicies({ schema, table }: { schema: string; table: string }) {
   );
 }
 
-function StatCard({ label, value, accent, small }: { label: string; value: string | null | undefined; accent?: "bad" | "warn"; small?: boolean }) {
+function StatCard({
+  label,
+  value,
+  accent,
+  small,
+}: {
+  label: string;
+  value: string | null | undefined;
+  accent?: "bad" | "warn";
+  small?: boolean;
+}) {
   return (
     <div className="bg-panel px-4 py-3">
       <div className="text-tiny tracking-wider uppercase text-text-4 font-semibold mb-1">{label}</div>
-      <div className={`font-mono tabular ${small ? "text-small" : "text-[14px] font-semibold"} ${
-        accent === "bad" ? "text-bad" : accent === "warn" ? "text-warning" : "text-text"
-      }`}>
+      <div
+        className={`font-mono tabular ${small ? "text-small" : "text-[14px] font-semibold"} ${
+          accent === "bad" ? "text-bad" : accent === "warn" ? "text-warning" : "text-text"
+        }`}
+      >
         {value ?? "-"}
       </div>
     </div>
@@ -1091,9 +1072,7 @@ function AddIndexForm({
     ref.current?.scrollIntoView({ behavior: "smooth" });
   }, []);
 
-  const name =
-    customName ??
-    [unique ? "uq" : "idx", table, ...selectedCols].join("_").slice(0, 63);
+  const name = customName ?? [unique ? "uq" : "idx", table, ...selectedCols].join("_").slice(0, 63);
   const tblRef = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
   const using = isSqlite || method === "btree" ? "" : ` USING ${method}`;
   const sql = `CREATE ${unique ? "UNIQUE " : ""}INDEX ${qi(name.trim() || "…")} ON ${tblRef}${using} (${
@@ -1226,8 +1205,7 @@ function AddConstraintForm({
           (onUpdate !== "NO ACTION" ? ` ON UPDATE ${onUpdate}` : "");
   const sql = `ALTER TABLE ${tableRef} ADD CONSTRAINT ${qi(name.trim() || "…")} ${body}`;
   const canSubmit =
-    !!name.trim() &&
-    (conType === "CHECK" ? !!checkExpr.trim() : isFk ? fkComplete : localCols.length > 0);
+    !!name.trim() && (conType === "CHECK" ? !!checkExpr.trim() : isFk ? fkComplete : localCols.length > 0);
 
   function submit() {
     if (canSubmit) onDone(sql, `Constraint "${name.trim()}" added`);
@@ -1244,7 +1222,7 @@ function AddConstraintForm({
         const next: [string, string] = side === 0 ? [v, pair[1]] : [pair[0], v];
         if (side === 0 && !pair[1]) next[1] = guessRefCol(v, refTableCols);
         return next;
-      })
+      }),
     );
   }
 
@@ -1425,15 +1403,7 @@ function ColumnTypeSelect({
   );
 }
 
-function Switch({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label: string;
-}) {
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button
       type="button"
@@ -1503,18 +1473,10 @@ function ColumnListPicker({
   );
 }
 
-function FieldGroup({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+function FieldGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className="block text-tiny tracking-wider text-text-3 uppercase mb-1">
-        {label}
-      </label>
+      <label className="block text-tiny tracking-wider text-text-3 uppercase mb-1">{label}</label>
       {children}
     </div>
   );

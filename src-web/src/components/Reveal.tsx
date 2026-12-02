@@ -8,12 +8,7 @@ interface RevealProps {
   as?: keyof HTMLElementTagNameMap;
 }
 
-export function Reveal({
-  children,
-  className,
-  style,
-  as: Tag = "div",
-}: RevealProps) {
+export function Reveal({ children, className, style, as: Tag = "div" }: RevealProps) {
   const ref = useReveal();
   return (
     // @ts-expect-error -- generic tag element ref

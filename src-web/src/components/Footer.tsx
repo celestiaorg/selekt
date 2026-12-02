@@ -21,13 +21,7 @@ export function Footer() {
           </div>
           <div className="footer-links">
             {LINKS.map((l) => (
-              <a
-                key={l.label}
-                href={l.href}
-                className="footer-link"
-                target="_blank"
-                rel="noopener"
-              >
+              <a key={l.label} href={l.href} className="footer-link" target="_blank" rel="noopener">
                 {l.label}
               </a>
             ))}

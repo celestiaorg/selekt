@@ -38,49 +38,49 @@ function highlightJson(text: string): ReactNode[] {
         nodes.push(
           <span key={match.index} style={{ color: "var(--color-syntax-key)" }}>
             {str}
-          </span>
+          </span>,
         );
         nodes.push(
           <span key={`${match.index}c`} style={{ color: "var(--color-syntax-punct)" }}>
             {colon}
-          </span>
+          </span>,
         );
       } else {
         nodes.push(
           <span key={match.index} style={{ color: "var(--color-syntax-string)" }}>
             {str}
-          </span>
+          </span>,
         );
       }
     } else if (num) {
       nodes.push(
         <span key={match.index} style={{ color: "var(--color-syntax-number)" }}>
           {num}
-        </span>
+        </span>,
       );
     } else if (bool) {
       nodes.push(
         <span key={match.index} style={{ color: "var(--color-syntax-bool)" }}>
           {bool}
-        </span>
+        </span>,
       );
     } else if (nul) {
       nodes.push(
         <span key={match.index} style={{ color: "var(--color-syntax-null)", fontStyle: "italic" }}>
           {nul}
-        </span>
+        </span>,
       );
     } else if (bracket) {
       nodes.push(
         <span key={match.index} style={{ color: "var(--color-syntax-bracket)" }}>
           {bracket}
-        </span>
+        </span>,
       );
     } else if (punct) {
       nodes.push(
         <span key={match.index} style={{ color: "var(--color-syntax-punct)" }}>
           {punct}
-        </span>
+        </span>,
       );
     }
 
@@ -94,14 +94,28 @@ function highlightJson(text: string): ReactNode[] {
   return nodes;
 }
 
-function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: string; value: unknown; defaultExpanded?: boolean }) {
+function JsonTreeNode({
+  label,
+  value: val,
+  defaultExpanded = true,
+}: {
+  label?: string;
+  value: unknown;
+  defaultExpanded?: boolean;
+}) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
   if (val === null) {
     return (
       <div className="flex items-center gap-1 h-6 pl-1 selectable">
-        {label && <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
-        <span className="text-small font-mono italic" style={{ color: "var(--color-syntax-null)" }}>null</span>
+        {label && (
+          <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>
+            {label}:
+          </span>
+        )}
+        <span className="text-small font-mono italic" style={{ color: "var(--color-syntax-null)" }}>
+          null
+        </span>
       </div>
     );
   }
@@ -109,8 +123,14 @@ function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: s
   if (typeof val === "boolean") {
     return (
       <div className="flex items-center gap-1 h-6 pl-1 selectable">
-        {label && <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
-        <span className="text-small font-mono" style={{ color: "var(--color-syntax-bool)" }}>{String(val)}</span>
+        {label && (
+          <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>
+            {label}:
+          </span>
+        )}
+        <span className="text-small font-mono" style={{ color: "var(--color-syntax-bool)" }}>
+          {String(val)}
+        </span>
       </div>
     );
   }
@@ -118,8 +138,14 @@ function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: s
   if (typeof val === "number") {
     return (
       <div className="flex items-center gap-1 h-6 pl-1 selectable">
-        {label && <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
-        <span className="text-small font-mono" style={{ color: "var(--color-syntax-number)" }}>{val}</span>
+        {label && (
+          <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>
+            {label}:
+          </span>
+        )}
+        <span className="text-small font-mono" style={{ color: "var(--color-syntax-number)" }}>
+          {val}
+        </span>
       </div>
     );
   }
@@ -127,8 +153,15 @@ function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: s
   if (typeof val === "string") {
     return (
       <div className="flex items-start gap-1 min-h-6 py-1 pl-1 selectable">
-        {label && <span className="text-small font-mono shrink-0" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
-        <span className="text-small font-mono break-all whitespace-pre-wrap" style={{ color: "var(--color-syntax-string)" }}>
+        {label && (
+          <span className="text-small font-mono shrink-0" style={{ color: "var(--color-syntax-key)" }}>
+            {label}:
+          </span>
+        )}
+        <span
+          className="text-small font-mono break-all whitespace-pre-wrap"
+          style={{ color: "var(--color-syntax-string)" }}
+        >
           &quot;{val}&quot;
         </span>
       </div>
@@ -144,17 +177,25 @@ function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: s
           onClick={() => !isEmpty && setExpanded(!expanded)}
         >
           {!isEmpty && (
-            <CaretDown size={9} weight="bold" className={`text-text-3 transition-transform shrink-0 ${expanded ? "" : "-rotate-90"}`} />
+            <CaretDown
+              size={9}
+              weight="bold"
+              className={`text-text-3 transition-transform shrink-0 ${expanded ? "" : "-rotate-90"}`}
+            />
           )}
-          {label && <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+          {label && (
+            <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>
+              {label}:
+            </span>
+          )}
           <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>
             [{isEmpty ? "]" : ""}
           </span>
+          {!isEmpty && !expanded && <span className="text-tiny text-text-4">{val.length} items</span>}
           {!isEmpty && !expanded && (
-            <span className="text-tiny text-text-4">{val.length} items</span>
-          )}
-          {!isEmpty && !expanded && (
-            <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>]</span>
+            <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>
+              ]
+            </span>
           )}
         </div>
         {expanded && !isEmpty && (
@@ -165,7 +206,9 @@ function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: s
               ))}
             </div>
             <div className="h-6 flex items-center pl-1">
-              <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>]</span>
+              <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>
+                ]
+              </span>
             </div>
           </>
         )}
@@ -183,17 +226,26 @@ function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: s
           onClick={() => !isEmpty && setExpanded(!expanded)}
         >
           {!isEmpty && (
-            <CaretDown size={9} weight="bold" className={`text-text-3 transition-transform shrink-0 ${expanded ? "" : "-rotate-90"}`} />
+            <CaretDown
+              size={9}
+              weight="bold"
+              className={`text-text-3 transition-transform shrink-0 ${expanded ? "" : "-rotate-90"}`}
+            />
           )}
-          {label && <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+          {label && (
+            <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>
+              {label}:
+            </span>
+          )}
           <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>
-            {"{"}{isEmpty ? "}" : ""}
+            {"{"}
+            {isEmpty ? "}" : ""}
           </span>
+          {!isEmpty && !expanded && <span className="text-tiny text-text-4">{entries.length} keys</span>}
           {!isEmpty && !expanded && (
-            <span className="text-tiny text-text-4">{entries.length} keys</span>
-          )}
-          {!isEmpty && !expanded && (
-            <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>{"}"}</span>
+            <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>
+              {"}"}
+            </span>
           )}
         </div>
         {expanded && !isEmpty && (
@@ -204,7 +256,9 @@ function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: s
               ))}
             </div>
             <div className="h-6 flex items-center pl-1">
-              <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>{"}"}</span>
+              <span className="text-small font-mono" style={{ color: "var(--color-syntax-bracket)" }}>
+                {"}"}
+              </span>
             </div>
           </>
         )}
@@ -214,7 +268,11 @@ function JsonTreeNode({ label, value: val, defaultExpanded = true }: { label?: s
 
   return (
     <div className="flex items-center gap-1 h-6 pl-1 selectable">
-      {label && <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>{label}:</span>}
+      {label && (
+        <span className="text-small font-mono" style={{ color: "var(--color-syntax-key)" }}>
+          {label}:
+        </span>
+      )}
       <span className="text-small font-mono text-text">{String(val)}</span>
     </div>
   );
@@ -231,7 +289,11 @@ export function CellDetail({ value, column, typeName, onClose }: CellDetailProps
 
   const parsedJson = useMemo(() => {
     if (!display.isJson || isNull) return null;
-    try { return JSON.parse(value); } catch { return null; }
+    try {
+      return JSON.parse(value);
+    } catch {
+      return null;
+    }
   }, [value, display.isJson, isNull]);
 
   const lines = display.formatted.split("\n");
@@ -262,12 +324,8 @@ export function CellDetail({ value, column, typeName, onClose }: CellDetailProps
       {/* Header */}
       <div className="shrink-0 flex items-center gap-3 px-4 h-9 border-b border-line-soft bg-panel">
         <ArrowsOutSimple size={11} className="text-text-4 shrink-0" />
-        <span className="font-semibold text-body text-text truncate">
-          {column}
-        </span>
-        <span className="font-mono text-tiny text-text-3 lowercase shrink-0">
-          {typeName}
-        </span>
+        <span className="font-semibold text-body text-text truncate">{column}</span>
+        <span className="font-mono text-tiny text-text-3 lowercase shrink-0">{typeName}</span>
         {display.isJson && (
           <span className="text-tiny tracking-wider uppercase text-info px-2 py-px rounded bg-info-soft border border-info/20 shrink-0">
             JSON

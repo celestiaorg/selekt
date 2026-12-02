@@ -208,11 +208,10 @@ export function handleUiAction(action: string, params: Record<string, unknown>) 
       break;
     }
     case "switch_tab": {
-      const title = (params.title as string || "").toLowerCase();
+      const title = ((params.title as string) || "").toLowerCase();
       if (!title) return;
-      const match = store.tabs.find((t) =>
-        t.title.toLowerCase().includes(title) ||
-        (t.table && t.table.toLowerCase().includes(title))
+      const match = store.tabs.find(
+        (t) => t.title.toLowerCase().includes(title) || (t.table && t.table.toLowerCase().includes(title)),
       );
       if (match) {
         store.setActiveTab(match.id);
@@ -291,19 +290,36 @@ export function handleUiAction(action: string, params: Record<string, unknown>) 
 }
 
 function dbMsgToAiMsg(row: LlmMessageWithContents): AiMessage {
-  const blocks: LlmContentBlock[] = row.contents.map((c) => {
-    const parsed = JSON.parse(c.content || "{}");
-    switch (c.content_type) {
-      case "text": return { type: "text" as const, text: parsed.text ?? "" };
-      case "thinking": return { type: "thinking" as const, thinking: parsed.thinking ?? "", signature: parsed.signature };
-      case "tool_use": return { type: "tool_use" as const, id: parsed.id ?? "", name: parsed.name ?? "", input: typeof parsed.input === "string" ? parsed.input : JSON.stringify(parsed.input ?? {}) };
-      case "tool_result": return { type: "tool_result" as const, toolUseId: parsed.toolUseId ?? "", content: parsed.content ?? "", isError: parsed.isError };
-      default: return { type: "text" as const, text: "" };
-    }
-  }).filter((b) => {
-    if (b.type === "text") return b.text.length > 0;
-    return true;
-  });
+  const blocks: LlmContentBlock[] = row.contents
+    .map((c) => {
+      const parsed = JSON.parse(c.content || "{}");
+      switch (c.content_type) {
+        case "text":
+          return { type: "text" as const, text: parsed.text ?? "" };
+        case "thinking":
+          return { type: "thinking" as const, thinking: parsed.thinking ?? "", signature: parsed.signature };
+        case "tool_use":
+          return {
+            type: "tool_use" as const,
+            id: parsed.id ?? "",
+            name: parsed.name ?? "",
+            input: typeof parsed.input === "string" ? parsed.input : JSON.stringify(parsed.input ?? {}),
+          };
+        case "tool_result":
+          return {
+            type: "tool_result" as const,
+            toolUseId: parsed.toolUseId ?? "",
+            content: parsed.content ?? "",
+            isError: parsed.isError,
+          };
+        default:
+          return { type: "text" as const, text: "" };
+      }
+    })
+    .filter((b) => {
+      if (b.type === "text") return b.text.length > 0;
+      return true;
+    });
   return {
     id: row.uid,
     role: row.role as "user" | "assistant",
@@ -327,7 +343,8 @@ function createSession(connId: string): Promise<ChatSession> {
 async function forkChat(chatId: string, turn: number) {
   try {
     const rows = await chatGetMessages(chatId);
-    let end = 0, prompts = 0;
+    let end = 0,
+      prompts = 0;
     for (const r of rows) {
       if (r.role === "user" && r.contents.some((c) => c.content_type === "text") && ++prompts > turn) break;
       end++;
@@ -396,14 +413,17 @@ export function AiPanel() {
         );
         const st = useStore.getState();
         if (st.activeConnectionId !== connId || st.chatOrder.length > 0) return;
-        const byCreated = open.map((s, i) => ({ s, messages: loaded[i] }))
+        const byCreated = open
+          .map((s, i) => ({ s, messages: loaded[i] }))
           .sort((a, b) => a.s.created_at.localeCompare(b.s.created_at));
         for (const { s, messages } of byCreated) openChat(s.id, { messages, model: sessionModel(s), title: s.title });
         setActive(open[0].id);
       } catch (e) {
         console.warn("[Selekt] Failed to load chat sessions:", e);
       }
-    })().finally(() => { restoringFor = null; });
+    })().finally(() => {
+      restoringFor = null;
+    });
   }, [connId, openChat, setActive]);
 
   async function handleClose(id: string) {
@@ -429,12 +449,20 @@ export function AiPanel() {
                   active ? "tab-active bg-panel text-text" : "text-text-4 hover:text-text-2 hover:bg-panel/40"
                 }`}
                 onClick={() => setActive(id)}
-                onAuxClick={(e) => { if (e.button === 1) handleClose(id); }}
+                onAuxClick={(e) => {
+                  if (e.button === 1) handleClose(id);
+                }}
                 title={title}
               >
-                {chat.busy
-                  ? <CircleNotch size={12} className="animate-spin text-accent shrink-0" />
-                  : <AiIcon size={12} weight={active ? "fill" : "regular"} className={`shrink-0 ${active ? "text-accent" : ""}`} />}
+                {chat.busy ? (
+                  <CircleNotch size={12} className="animate-spin text-accent shrink-0" />
+                ) : (
+                  <AiIcon
+                    size={12}
+                    weight={active ? "fill" : "regular"}
+                    className={`shrink-0 ${active ? "text-accent" : ""}`}
+                  />
+                )}
                 {renaming === id ? (
                   <input
                     autoFocus
@@ -454,17 +482,17 @@ export function AiPanel() {
                     className="text-body w-[140px] font-medium bg-transparent outline-none border-b border-accent"
                   />
                 ) : (
-                  <span
-                    className="text-body max-w-[140px] truncate font-medium"
-                    onDoubleClick={() => setRenaming(id)}
-                  >
+                  <span className="text-body max-w-[140px] truncate font-medium" onDoubleClick={() => setRenaming(id)}>
                     <ScrambleTitle title={title} />
                   </span>
                 )}
                 <button
                   type="button"
                   aria-label={`Close ${title}`}
-                  onClick={(e) => { e.stopPropagation(); handleClose(id); }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleClose(id);
+                  }}
                   className={`ml-0.5 p-1 rounded text-text-3 hover:text-text hover:bg-active transition-all ${
                     active ? "" : "opacity-0 group-hover:opacity-100"
                   }`}
@@ -549,29 +577,42 @@ function ChatHistoryMenu({ connId }: { connId: string }) {
             <div className="max-h-80 overflow-y-auto py-0.5">
               {sessions.length === 0 ? (
                 <p className="px-2.5 py-3 text-small text-text-4 text-center">No closed chats yet</p>
-              ) : sessions.map((s) => (
-                <div
-                  key={s.id}
-                  onClick={() => reopen(s)}
-                  className="group/row flex items-start gap-2 px-2.5 py-1.5 cursor-pointer text-text-2 hover:text-text hover:bg-hover transition-colors"
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="text-small leading-snug line-clamp-2 break-words">{s.title || "Untitled chat"}</div>
-                    <div className="text-tiny text-text-4 mt-0.5">
-                      {new Date(s.updated_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-                      {" · "}{s.message_count} messages
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Delete chat"
-                    onClick={(e) => { e.stopPropagation(); remove(s); }}
-                    className="shrink-0 p-1 rounded text-text-4 hover:text-bad hover:bg-active opacity-0 group-hover/row:opacity-100 transition-all"
+              ) : (
+                sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    onClick={() => reopen(s)}
+                    className="group/row flex items-start gap-2 px-2.5 py-1.5 cursor-pointer text-text-2 hover:text-text hover:bg-hover transition-colors"
                   >
-                    <Trash size={11} />
-                  </button>
-                </div>
-              ))}
+                    <div className="flex-1 min-w-0">
+                      <div className="text-small leading-snug line-clamp-2 break-words">
+                        {s.title || "Untitled chat"}
+                      </div>
+                      <div className="text-tiny text-text-4 mt-0.5">
+                        {new Date(s.updated_at).toLocaleString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                        {" · "}
+                        {s.message_count} messages
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Delete chat"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        remove(s);
+                      }}
+                      className="shrink-0 p-1 rounded text-text-4 hover:text-bad hover:bg-active opacity-0 group-hover/row:opacity-100 transition-all"
+                    >
+                      <Trash size={11} />
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </>
@@ -591,12 +632,18 @@ function ChatView({ chatId }: { chatId: string }) {
   const updateAiMessage = useStore((s) => s.updateAiMessage);
   const patchChat = useStore((s) => s.patchChat);
   const addMsg = useCallback((m: AiMessage) => addAiMessage(chatId, m), [addAiMessage, chatId]);
-  const updateMsg = useCallback((id: string, p: Partial<AiMessage>) => updateAiMessage(chatId, id, p), [updateAiMessage, chatId]);
+  const updateMsg = useCallback(
+    (id: string, p: Partial<AiMessage>) => updateAiMessage(chatId, id, p),
+    [updateAiMessage, chatId],
+  );
   const setBusy = useCallback((b: boolean) => patchChat(chatId, { busy: b }), [patchChat, chatId]);
-  const setChatModel = useCallback((model: ModelRef) => {
-    patchChat(chatId, { model });
-    chatSetSessionModel(chatId, modelRefKey(model)).catch((e) => toast.error(`Couldn't save chat model: ${e}`));
-  }, [patchChat, chatId]);
+  const setChatModel = useCallback(
+    (model: ModelRef) => {
+      patchChat(chatId, { model });
+      chatSetSessionModel(chatId, modelRefKey(model)).catch((e) => toast.error(`Couldn't save chat model: ${e}`));
+    },
+    [patchChat, chatId],
+  );
   const defaultSettings = useStore((s) => s.aiSettings);
   const settings = useMemo(
     () => (chatModel ? { ...defaultSettings, ...chatModel } : defaultSettings),
@@ -636,9 +683,7 @@ function ChatView({ chatId }: { chatId: string }) {
       if (attachmentsRef.current.some((a) => a.path === path)) continue;
       try {
         const file = await readAttachment(path);
-        setAttachments((prev) =>
-          prev.some((a) => a.path === file.path) ? prev : [...prev, file],
-        );
+        setAttachments((prev) => (prev.some((a) => a.path === file.path) ? prev : [...prev, file]));
         if (file.truncated) {
           toast(`${file.name} was truncated to fit the context window`);
         }
@@ -741,7 +786,7 @@ function ChatView({ chatId }: { chatId: string }) {
     el.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => el.removeEventListener("scroll", onScroll);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userMessages.length]);
 
   const scrollToBottom = useCallback(() => {
@@ -764,9 +809,7 @@ function ChatView({ chatId }: { chatId: string }) {
       const attached = attachmentsRef.current;
       if ((!prompt.trim() && attached.length === 0) || busy) return;
       if (!prompt.trim()) {
-        prompt = attached.length === 1
-          ? `Take a look at ${attached[0].name}.`
-          : "Take a look at the attached files.";
+        prompt = attached.length === 1 ? `Take a look at ${attached[0].name}.` : "Take a look at the attached files.";
       }
       if (!aiConfigured(settings)) {
         toast.error("Set your AI provider in Settings first");
@@ -780,9 +823,10 @@ function ChatView({ chatId }: { chatId: string }) {
         id: uuidv7(),
         role: "user",
         blocks: [{ type: "text", text: prompt }],
-        attachments: attached.length > 0
-          ? attached.map((a) => ({ name: a.name, bytes: a.bytes, truncated: a.truncated }))
-          : undefined,
+        attachments:
+          attached.length > 0
+            ? attached.map((a) => ({ name: a.name, bytes: a.bytes, truncated: a.truncated }))
+            : undefined,
         timestamp: Date.now(),
       };
       addMsg(userMsg);
@@ -835,14 +879,14 @@ function ChatView({ chatId }: { chatId: string }) {
             current_query: queryText || undefined,
             error_message: queryErr || undefined,
             query_result_preview: resultPreview || undefined,
-            active_view: activeTab?.type === "object_detail"
-              ? `${activeTab.objectKind}_detail`
-              : activeTab?.type ?? undefined,
-            active_table: activeTab?.type === "object_detail"
-              ? `${activeTab.objectKind}: ${activeTab.schema ?? ""}.${activeTab.objectName ?? ""}`
-              : activeTab?.table
-                ? `${activeTab.schema ?? ""}.${activeTab.table}`
-                : undefined,
+            active_view:
+              activeTab?.type === "object_detail" ? `${activeTab.objectKind}_detail` : (activeTab?.type ?? undefined),
+            active_table:
+              activeTab?.type === "object_detail"
+                ? `${activeTab.objectKind}: ${activeTab.schema ?? ""}.${activeTab.objectName ?? ""}`
+                : activeTab?.table
+                  ? `${activeTab.schema ?? ""}.${activeTab.table}`
+                  : undefined,
             active_schema: selectedSchema || undefined,
             session_id: sessionId || undefined,
             connection_id: connId || undefined,
@@ -853,7 +897,9 @@ function ChatView({ chatId }: { chatId: string }) {
             db_type: conn?.db_type || "postgres",
           },
           (event: AiStreamEvent) => {
-            const scroll = () => { if (pinnedRef.current) scrollRef.current?.scrollTo({ top: 9e9 }); };
+            const scroll = () => {
+              if (pinnedRef.current) scrollRef.current?.scrollTo({ top: 9e9 });
+            };
             if (event.event === "Delta") {
               const last = blocks[blocks.length - 1];
               if (last && last.type === "text") {
@@ -870,13 +916,23 @@ function ChatView({ chatId }: { chatId: string }) {
               updateMsg(assistantId, { blocks: [...blocks], thinking: false });
             } else if (event.event === "ToolCall") {
               toolCalls.push({ name: event.data.name, input: event.data.input });
-              blocks.push({ type: "tool_use", id: `tc-${toolCalls.length}`, name: event.data.name, input: event.data.input });
+              blocks.push({
+                type: "tool_use",
+                id: `tc-${toolCalls.length}`,
+                name: event.data.name,
+                input: event.data.input,
+              });
               updateMsg(assistantId, { blocks: [...blocks] });
               scroll();
             } else if (event.event === "ToolResult") {
               const lastTc = toolCalls[toolCalls.length - 1];
               toolResults.push({ name: event.data.name, summary: event.data.summary });
-              blocks.push({ type: "tool_result", toolUseId: `tc-${toolCalls.length}`, content: event.data.summary, isError: false });
+              blocks.push({
+                type: "tool_result",
+                toolUseId: `tc-${toolCalls.length}`,
+                content: event.data.summary,
+                isError: false,
+              });
               updateMsg(assistantId, { blocks: [...blocks] });
               scroll();
             } else if (event.event === "UiAction") {
@@ -900,7 +956,13 @@ function ChatView({ chatId }: { chatId: string }) {
               updateMsg(assistantId, { thinking: true });
               scroll();
             } else if (event.event === "ToolLimitReached") {
-              blocks.push({ type: "text", text: "\n\n---\n\nReached the tool-use limit after " + event.data.rounds + " rounds. Click **Continue** to keep going." });
+              blocks.push({
+                type: "text",
+                text:
+                  "\n\n---\n\nReached the tool-use limit after " +
+                  event.data.rounds +
+                  " rounds. Click **Continue** to keep going.",
+              });
               updateMsg(assistantId, { blocks: [...blocks], thinking: false, toolLimitHit: true });
               scroll();
             }
@@ -919,7 +981,22 @@ function ChatView({ chatId }: { chatId: string }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [busy, settings, ctx, queryText, queryErr, queryResult, messages, activeTab, addMsg, updateMsg, setBusy, setSettingsOpen, scrollToBottom, chatId]
+    [
+      busy,
+      settings,
+      ctx,
+      queryText,
+      queryErr,
+      queryResult,
+      messages,
+      activeTab,
+      addMsg,
+      updateMsg,
+      setBusy,
+      setSettingsOpen,
+      scrollToBottom,
+      chatId,
+    ],
   );
 
   const pendingPrompt = useStore((s) => s.aiPendingPrompt);
@@ -940,7 +1017,10 @@ function ChatView({ chatId }: { chatId: string }) {
   function buildResultPreview(): string | undefined {
     if (!queryResult || queryResult.columns.length === 0) return undefined;
     const cols = queryResult.columns.map((c) => c.name).join(" | ");
-    const rows = queryResult.rows.slice(0, 10).map((r) => r.map((v) => v ?? "NULL").join(" | ")).join("\n");
+    const rows = queryResult.rows
+      .slice(0, 10)
+      .map((r) => r.map((v) => v ?? "NULL").join(" | "))
+      .join("\n");
     return `${cols}\n${rows}${queryResult.row_count > 10 ? `\n... (${queryResult.row_count} total rows)` : ""}`;
   }
 
@@ -993,54 +1073,60 @@ function ChatView({ chatId }: { chatId: string }) {
           ) : (
             <div className="px-4 py-4 space-y-4">
               {/* One wrapper per turn so each sticky user message unsticks when its turn scrolls past */}
-              {messages.reduce<{ m: (typeof messages)[number]; i: number }[][]>((turns, m, i) => {
-                if (m.role === "user" || turns.length === 0) turns.push([]);
-                turns[turns.length - 1].push({ m, i });
-                return turns;
-              }, []).map((turn) => (
-                <div key={turn[0].m.id} className="space-y-4">
-                  {turn.map(({ m, i }) => {
-                  const isStreaming = busy && m.role === "assistant" && i === messages.length - 1;
-                  return (
-                    <ConversationEntry
-                      key={m.id}
-                      message={m}
-                      isFirstInTurn={m.role === "user" && i > 0}
-                      streaming={isStreaming}
-                      onInsert={(sql) => {
-                        setQueryText(sql);
-                        toast.success("Inserted into editor");
-                      }}
-                      onCopy={(sql) => {
-                        navigator.clipboard.writeText(sql);
-                        toast.success("Copied");
-                      }}
-                      onRun={(sql) => {
-                        handleUiAction("run_sql", { sql });
-                      }}
-                      onContinue={m.toolLimitHit && !busy ? () => askAI("Continue from where you left off.") : undefined}
-                      onFork={busy ? undefined : () => forkChat(chatId, messages.slice(0, i).filter((p) => p.role === "user").length)}
-                    />
-                  );
-                  })}
-                </div>
-              ))}
-              {busy && messages[messages.length - 1]?.blocks.length === 0 && !messages[messages.length - 1]?.thinking && (
-                <div className="flex items-center gap-2 text-text-3 text-body pl-4">
-                  <CircleNotch size={12} className="animate-spin text-accent" />
-                  <span>thinking</span>
-                </div>
-              )}
+              {messages
+                .reduce<{ m: (typeof messages)[number]; i: number }[][]>((turns, m, i) => {
+                  if (m.role === "user" || turns.length === 0) turns.push([]);
+                  turns[turns.length - 1].push({ m, i });
+                  return turns;
+                }, [])
+                .map((turn) => (
+                  <div key={turn[0].m.id} className="space-y-4">
+                    {turn.map(({ m, i }) => {
+                      const isStreaming = busy && m.role === "assistant" && i === messages.length - 1;
+                      return (
+                        <ConversationEntry
+                          key={m.id}
+                          message={m}
+                          isFirstInTurn={m.role === "user" && i > 0}
+                          streaming={isStreaming}
+                          onInsert={(sql) => {
+                            setQueryText(sql);
+                            toast.success("Inserted into editor");
+                          }}
+                          onCopy={(sql) => {
+                            navigator.clipboard.writeText(sql);
+                            toast.success("Copied");
+                          }}
+                          onRun={(sql) => {
+                            handleUiAction("run_sql", { sql });
+                          }}
+                          onContinue={
+                            m.toolLimitHit && !busy ? () => askAI("Continue from where you left off.") : undefined
+                          }
+                          onFork={
+                            busy
+                              ? undefined
+                              : () => forkChat(chatId, messages.slice(0, i).filter((p) => p.role === "user").length)
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
+              {busy &&
+                messages[messages.length - 1]?.blocks.length === 0 &&
+                !messages[messages.length - 1]?.thinking && (
+                  <div className="flex items-center gap-2 text-text-3 text-body pl-4">
+                    <CircleNotch size={12} className="animate-spin text-accent" />
+                    <span>thinking</span>
+                  </div>
+                )}
             </div>
           )}
         </div>
 
         {userMessages.length > 1 && (
-          <ChatMinimap
-            userMessages={userMessages}
-            activeIdx={activeUserIdx}
-            scrollRef={scrollRef}
-          />
+          <ChatMinimap userMessages={userMessages} activeIdx={activeUserIdx} scrollRef={scrollRef} />
         )}
 
         {showJumpBtn && messages.length > 0 && (
@@ -1088,7 +1174,10 @@ function ChatView({ chatId }: { chatId: string }) {
           </button>
           {/* Invisible mirror sets the row height so the textarea grows with its text */}
           <div className="flex-1 min-w-0 grid">
-            <div aria-hidden className="invisible [grid-area:1/1] max-h-[120px] overflow-hidden py-[3px] whitespace-pre-wrap break-words text-body-lg leading-[20px]">
+            <div
+              aria-hidden
+              className="invisible [grid-area:1/1] max-h-[120px] overflow-hidden py-[3px] whitespace-pre-wrap break-words text-body-lg leading-[20px]"
+            >
               {input + " "}
             </div>
             <textarea
@@ -1107,11 +1196,7 @@ function ChatView({ chatId }: { chatId: string }) {
             disabled={busy || (!input.trim() && attachments.length === 0)}
             className="shrink-0 p-1.5 rounded text-accent hover:bg-accent-soft disabled:opacity-25 disabled:hover:bg-transparent transition-colors"
           >
-            {busy ? (
-              <CircleNotch size={14} className="animate-spin" />
-            ) : (
-              <PaperPlaneRight size={14} weight="fill" />
-            )}
+            {busy ? <CircleNotch size={14} className="animate-spin" /> : <PaperPlaneRight size={14} weight="fill" />}
           </button>
         </div>
         <div className="flex items-center justify-between px-3 pb-2 text-text-4 text-tiny tracking-wider">
@@ -1152,8 +1237,14 @@ function getContextActions(
   }
 
   if (tabType === "structure") {
-    actions.push({ label: "Suggest indexes", prompt: "Suggest indexes for the table I'm viewing based on its structure" });
-    actions.push({ label: "Review this schema", prompt: "Review the schema design of this table and suggest improvements" });
+    actions.push({
+      label: "Suggest indexes",
+      prompt: "Suggest indexes for the table I'm viewing based on its structure",
+    });
+    actions.push({
+      label: "Review this schema",
+      prompt: "Review the schema design of this table and suggest improvements",
+    });
   }
 
   return actions;
@@ -1188,7 +1279,10 @@ function ConversationEntry({
   const { role, blocks, thinking, widgets, reports } = message;
 
   if (role === "user") {
-    const userText = blocks.filter((b): b is import("@/lib/types").LlmContentBlock & { type: "text" } => b.type === "text").map((b) => b.text).join("\n");
+    const userText = blocks
+      .filter((b): b is import("@/lib/types").LlmContentBlock & { type: "text" } => b.type === "text")
+      .map((b) => b.text)
+      .join("\n");
     return (
       <>
         {isFirstInTurn && (
@@ -1332,7 +1426,11 @@ function ConversationEntry({
 
 function formatToolSummary(name: string, input: string): { label: string; detail: string } {
   let parsed: Record<string, unknown> = {};
-  try { parsed = JSON.parse(input); } catch { /* raw string is fine */ }
+  try {
+    parsed = JSON.parse(input);
+  } catch {
+    /* raw string is fine */
+  }
 
   const sql = (parsed.sql as string) ?? null;
   const table = (parsed.table as string) ?? null;
@@ -1365,9 +1463,15 @@ function formatToolSummary(name: string, input: string): { label: string; detail
     case "switch_schema":
       return { label: "Switch schema", detail: schema || "" };
     case "filter_table":
-      return { label: "Filter table", detail: `${[schema, table].filter(Boolean).join(".")}${parsed.filter ? ` — ${truncate(parsed.filter as string, 40)}` : " (cleared)"}` };
+      return {
+        label: "Filter table",
+        detail: `${[schema, table].filter(Boolean).join(".")}${parsed.filter ? ` — ${truncate(parsed.filter as string, 40)}` : " (cleared)"}`,
+      };
     case "sort_table":
-      return { label: "Sort table", detail: `${[schema, table].filter(Boolean).join(".")} by ${parsed.column ?? "?"} ${parsed.direction ?? "ASC"}` };
+      return {
+        label: "Sort table",
+        detail: `${[schema, table].filter(Boolean).join(".")} by ${parsed.column ?? "?"} ${parsed.direction ?? "ASC"}`,
+      };
     case "export_csv":
       return { label: "Export CSV", detail: sql ? truncate(sql.replace(/\s+/g, " ").trim(), 60) : "" };
     case "export_json":
@@ -1386,7 +1490,10 @@ function formatToolSummary(name: string, input: string): { label: string; detail
     case "query_chart":
       return { label: "Show chart", detail: (parsed.title as string) || "" };
     case "show_widget":
-      return { label: `Show ${String((parsed.type === "chart" && parsed.chart_type) || parsed.type || "widget").replace(/_/g, " ")}`, detail: (parsed.title as string) || "" };
+      return {
+        label: `Show ${String((parsed.type === "chart" && parsed.chart_type) || parsed.type || "widget").replace(/_/g, " ")}`,
+        detail: (parsed.title as string) || "",
+      };
     default:
       return { label: name.replace(/_/g, " "), detail: truncate(input, 60) };
   }
@@ -1396,7 +1503,9 @@ function extractToolSql(input: string): string | null {
   try {
     const parsed = JSON.parse(input);
     if (typeof parsed.sql === "string") return parsed.sql.trim();
-  } catch { /* not json */ }
+  } catch {
+    /* not json */
+  }
   return null;
 }
 
@@ -1486,9 +1595,7 @@ function StreamingText({ text }: { text: string }) {
       const gap = text.length - revealedRef.current;
       // Spread unrevealed chars over ~500ms (~30 frames) for a relaxed pace,
       // but speed up if buffer grows large to avoid falling too far behind
-      speedRef.current = gap > 200
-        ? Math.ceil(gap / 15)
-        : Math.max(1, Math.ceil(gap / 30));
+      speedRef.current = gap > 200 ? Math.ceil(gap / 15) : Math.max(1, Math.ceil(gap / 30));
     }
     prevLenRef.current = text.length;
   }, [text]);
@@ -1497,10 +1604,7 @@ function StreamingText({ text }: { text: string }) {
     function tick() {
       const target = targetRef.current.length;
       if (revealedRef.current < target) {
-        revealedRef.current = Math.min(
-          revealedRef.current + speedRef.current,
-          target,
-        );
+        revealedRef.current = Math.min(revealedRef.current + speedRef.current, target);
         setRevealed(revealedRef.current);
       }
       rafRef.current = requestAnimationFrame(tick);
@@ -1522,8 +1626,8 @@ function StreamingText({ text }: { text: string }) {
 function mergeToolResultMessages(messages: AiMessage[]): AiMessage[] {
   const result: AiMessage[] = [];
   for (const msg of messages) {
-    const isToolResultOnly = msg.role === "user" && msg.blocks.length > 0 &&
-      msg.blocks.every((b) => b.type === "tool_result");
+    const isToolResultOnly =
+      msg.role === "user" && msg.blocks.length > 0 && msg.blocks.every((b) => b.type === "tool_result");
     if (isToolResultOnly && result.length > 0) {
       const prev = result[result.length - 1];
       if (prev.role === "assistant") {
@@ -1537,7 +1641,10 @@ function mergeToolResultMessages(messages: AiMessage[]): AiMessage[] {
 }
 
 function getBlockText(msg: AiMessage): string {
-  return msg.blocks.filter((b): b is { type: "text"; text: string } => b.type === "text").map((b) => b.text).join("\n");
+  return msg.blocks
+    .filter((b): b is { type: "text"; text: string } => b.type === "text")
+    .map((b) => b.text)
+    .join("\n");
 }
 
 function truncate(s: string, max: number): string {
@@ -1624,11 +1731,12 @@ function ChatMinimap({
             {userMessages.map((m, i) => (
               <button
                 key={m.id}
-                onClick={() => { jumpTo(i); setHovered(false); }}
+                onClick={() => {
+                  jumpTo(i);
+                  setHovered(false);
+                }}
                 className={`w-full text-left px-2.5 py-1.5 text-small leading-snug transition-colors flex items-start gap-2 ${
-                  i === activeIdx
-                    ? "text-accent bg-accent-soft"
-                    : "text-text-2 hover:text-text hover:bg-hover"
+                  i === activeIdx ? "text-accent bg-accent-soft" : "text-text-2 hover:text-text hover:bg-hover"
                 }`}
               >
                 <span className="shrink-0 text-tiny text-text-4 tabular w-4 text-right mt-px">{i + 1}</span>

@@ -53,11 +53,7 @@ export function CtxItem({
         danger ? "text-bad" : accent ? "text-info" : "text-text"
       }`}
     >
-      {icon && (
-        <span className={danger ? "text-bad" : accent ? "text-info" : "text-text-3"}>
-          {icon}
-        </span>
-      )}
+      {icon && <span className={danger ? "text-bad" : accent ? "text-info" : "text-text-3"}>{icon}</span>}
       {children}
     </button>
   );

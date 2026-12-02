@@ -14,7 +14,9 @@ use tauri::Manager;
 /// Running `ssh -L` processes keyed by the backend connection id that uses them.
 /// Children are spawned with `kill_on_drop`, so removing an entry stops its tunnel.
 #[derive(Default)]
-pub struct SshTunnels(pub std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>);
+pub struct SshTunnels(
+    pub std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
+);
 
 /// Shared state for the MCP server address and conversation registry.
 pub struct McpServerState {
@@ -22,28 +24,35 @@ pub struct McpServerState {
     pub conversations: mcp_server::ConversationMapHandle,
 }
 
-
 #[cfg(target_os = "macos")]
 fn create_new_window(app: &tauri::AppHandle) {
-    let label = format!("selekt-{}", std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis());
-    let _ = tauri::webview::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("/".into()))
-        .title("Selekt")
-        .inner_size(1280.0, 800.0)
-        .min_inner_size(900.0, 600.0)
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .zoom_hotkeys_enabled(true)
-        .build();
+    let label = format!(
+        "selekt-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+    );
+    let _ =
+        tauri::webview::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("/".into()))
+            .title("Selekt")
+            .inner_size(1280.0, 800.0)
+            .min_inner_size(900.0, 600.0)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .zoom_hotkeys_enabled(true)
+            .build();
 }
 
 /// Dev-only, for scripts/screenshots.sh (requires SELEKT_SCREENSHOTS). `staged`: invisible,
 /// click-through, floating above other windows so WebKit keeps rendering. `revealed`: opaque but
 /// behind every other window, for an instant `screencapture -l`. Neither activates the app.
 #[tauri::command]
-fn capture_window_mode(app: tauri::AppHandle, window: tauri::WebviewWindow, mode: String) -> Result<(), String> {
+fn capture_window_mode(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    mode: String,
+) -> Result<(), String> {
     if std::env::var_os("SELEKT_SCREENSHOTS").is_none() {
         return Err("capture_window_mode requires SELEKT_SCREENSHOTS".into());
     }
@@ -56,16 +65,20 @@ fn capture_window_mode(app: tauri::AppHandle, window: tauri::WebviewWindow, mode
             fn objc_msgSend();
         }
         unsafe fn send<A: Copy>(obj: *mut c_void, sel: &CStr, arg: A) {
-            let f: extern "C" fn(*mut c_void, *const c_void, A) = std::mem::transmute(objc_msgSend as *const ());
+            let f: extern "C" fn(*mut c_void, *const c_void, A) =
+                std::mem::transmute(objc_msgSend as *const ());
             f(obj, sel_registerName(sel.as_ptr()), arg)
         }
 
-        app.set_activation_policy(tauri::ActivationPolicy::Accessory).map_err(|e| e.to_string())?;
+        app.set_activation_policy(tauri::ActivationPolicy::Accessory)
+            .map_err(|e| e.to_string())?;
         // Capture on a Retina display when there is one, so docs crops are 2x.
         if window.scale_factor().map_err(|e| e.to_string())? < 2.0 {
             let monitors = window.available_monitors().map_err(|e| e.to_string())?;
             if let Some(m) = monitors.iter().find(|m| m.scale_factor() >= 2.0) {
-                window.set_position(*m.position()).map_err(|e| e.to_string())?;
+                window
+                    .set_position(*m.position())
+                    .map_err(|e| e.to_string())?;
             }
         }
         let ns = window.ns_window().map_err(|e| e.to_string())? as usize;
@@ -113,7 +126,15 @@ async fn dev_run_tool(
     if std::env::var_os("SELEKT_SCREENSHOTS").is_none() {
         return Err("dev_run_tool requires SELEKT_SCREENSHOTS".into());
     }
-    ai::tools::execute(&app, &connection_id, ai::tools::Toolset::Full, &name, &input, None).await
+    ai::tools::execute(
+        &app,
+        &connection_id,
+        ai::tools::Toolset::Full,
+        &name,
+        &input,
+        None,
+    )
+    .await
 }
 
 /// When set, the binary acts as ssh's `SSH_ASKPASS` helper: print the password and exit.
@@ -142,9 +163,9 @@ pub fn run() {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
                         .level(log::LevelFilter::Debug)
-                        .targets([
-                            tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout),
-                        ])
+                        .targets([tauri_plugin_log::Target::new(
+                            tauri_plugin_log::TargetKind::Stdout,
+                        )])
                         .build(),
                 )?;
             }
@@ -156,23 +177,28 @@ pub fn run() {
             if let Some(dir) = db_path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            commands::storage::init_secrets_file(db_path.with_file_name("secrets.json"), app.handle().clone());
-            let app_db = AppDb::open(&db_path)
-                .expect("Failed to open/migrate app database");
+            commands::storage::init_secrets_file(
+                db_path.with_file_name("secrets.json"),
+                app.handle().clone(),
+            );
+            let app_db = AppDb::open(&db_path).expect("Failed to open/migrate app database");
             commands::storage::move_passwords_to_keychain(&app_db);
             app.manage(app_db);
 
-            let (addr, conversations) = tauri::async_runtime::block_on(
-                mcp_server::start_mcp_server()
-            ).expect("Failed to start MCP server");
+            let (addr, conversations) =
+                tauri::async_runtime::block_on(mcp_server::start_mcp_server())
+                    .expect("Failed to start MCP server");
             log::info!("[MCP] Server listening on {}", addr);
-            app.manage(McpServerState { addr, conversations });
+            app.manage(McpServerState {
+                addr,
+                conversations,
+            });
 
             // Native menu bar is macOS-only; elsewhere the frontend handles these shortcuts.
             #[cfg(target_os = "macos")]
             {
-                use tauri::Emitter;
                 use tauri::menu::{AboutMetadata, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+                use tauri::Emitter;
 
                 let new_window = MenuItemBuilder::new("New Window")
                     .id("new-window")
@@ -235,19 +261,17 @@ pub fn run() {
 
                 window_menu.set_as_windows_menu_for_nsapp()?;
 
-                app.on_menu_event(move |app, event| {
-                    match event.id().0.as_ref() {
-                        "new-window" => create_new_window(app),
-                        "settings" => {
-                            for (label, w) in app.webview_windows() {
-                                if w.is_focused().unwrap_or(false) {
-                                    let _ = app.emit_to(&label, "menu-settings", ());
-                                    break;
-                                }
+                app.on_menu_event(move |app, event| match event.id().0.as_ref() {
+                    "new-window" => create_new_window(app),
+                    "settings" => {
+                        for (label, w) in app.webview_windows() {
+                            if w.is_focused().unwrap_or(false) {
+                                let _ = app.emit_to(&label, "menu-settings", ());
+                                break;
                             }
                         }
-                        _ => {}
                     }
+                    _ => {}
                 });
             }
 

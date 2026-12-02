@@ -96,7 +96,9 @@ export function ActiveSessions() {
     if (!connId) return;
     try {
       const ok = await cancelBackend(connId, pid);
-      toast.success(ok ? `Cancelled query on PID ${pid}` : `Cancel signal sent to PID ${pid} (backend may have already finished)`);
+      toast.success(
+        ok ? `Cancelled query on PID ${pid}` : `Cancel signal sent to PID ${pid} (backend may have already finished)`,
+      );
       load();
     } catch (e) {
       toast.error(`${e}`);
@@ -106,7 +108,7 @@ export function ActiveSessions() {
   async function handleTerminate(pid: number) {
     if (!connId) return;
     const confirmed = window.confirm(
-      `Terminate backend PID ${pid}? This will forcibly close the connection and may leave transactions in an inconsistent state.`
+      `Terminate backend PID ${pid}? This will forcibly close the connection and may leave transactions in an inconsistent state.`,
     );
     if (!confirmed) return;
     try {
@@ -165,9 +167,7 @@ export function ActiveSessions() {
                 key={iv.label}
                 onClick={() => setAutoIdx(i)}
                 className={`h-6 px-2.5 text-small tracking-wider uppercase font-semibold transition-colors ${
-                  autoIdx === i
-                    ? "bg-accent-soft text-accent"
-                    : "text-text-4 hover:text-text-3 hover:bg-hover"
+                  autoIdx === i ? "bg-accent-soft text-accent" : "text-text-4 hover:text-text-3 hover:bg-hover"
                 }`}
               >
                 {iv.label}
@@ -180,22 +180,14 @@ export function ActiveSessions() {
 
         {/* Filter chips */}
         <div className="flex items-center gap-1">
-          <FilterChip
-            label={`All ${sessions.length}`}
-            active={filter === "all"}
-            onClick={() => setFilter("all")}
-          />
+          <FilterChip label={`All ${sessions.length}`} active={filter === "all"} onClick={() => setFilter("all")} />
           <FilterChip
             label={`Active ${activeCount}`}
             active={filter === "active"}
             onClick={() => setFilter("active")}
             tint="text-ok"
           />
-          <FilterChip
-            label={`Idle ${idleCount}`}
-            active={filter === "idle"}
-            onClick={() => setFilter("idle")}
-          />
+          <FilterChip label={`Idle ${idleCount}`} active={filter === "idle"} onClick={() => setFilter("idle")} />
           {idleTxCount > 0 && (
             <FilterChip
               label={`Idle in Tx ${idleTxCount}`}
@@ -206,9 +198,7 @@ export function ActiveSessions() {
           )}
         </div>
 
-        <div className="ml-auto font-mono text-small text-text-4 tabular tracking-wider shrink-0">
-          pg_stat_activity
-        </div>
+        <div className="ml-auto font-mono text-small text-text-4 tabular tracking-wider shrink-0">pg_stat_activity</div>
       </div>
 
       {/* Table */}
@@ -219,9 +209,7 @@ export function ActiveSessions() {
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full bg-bg text-text-3 gap-2">
-            <span className="text-body tracking-wider uppercase">
-              No sessions match filter
-            </span>
+            <span className="text-body tracking-wider uppercase">No sessions match filter</span>
           </div>
         ) : (
           <table className="w-full border-collapse selectable">
@@ -237,7 +225,9 @@ export function ActiveSessions() {
                 <Th>Client</Th>
                 <Th>Wait</Th>
                 <Th>Query</Th>
-                <Th w="w-24" last>Actions</Th>
+                <Th w="w-24" last>
+                  Actions
+                </Th>
               </tr>
             </thead>
             <tbody>
@@ -273,12 +263,8 @@ export function ActiveSessions() {
       <div className="shrink-0 flex items-center justify-between px-5 h-9 border-t border-line-soft bg-panel">
         <span className="font-mono text-small tabular text-text-3">
           {sessions.length} backends
-          {activeCount > 0 && (
-            <span className="text-ok ml-3">{activeCount} active</span>
-          )}
-          {idleTxCount > 0 && (
-            <span className="text-warn ml-3">{idleTxCount} idle in tx</span>
-          )}
+          {activeCount > 0 && <span className="text-ok ml-3">{activeCount} active</span>}
+          {idleTxCount > 0 && <span className="text-warn ml-3">{idleTxCount} idle in tx</span>}
         </span>
         {AUTO_INTERVALS[autoIdx].ms > 0 && (
           <span className="font-mono text-small text-text-4 tabular tracking-wider">
@@ -327,18 +313,21 @@ function SessionRow({
           ) : null}
         </td>
         {/* PID */}
-        <td className="px-4 h-8 font-mono text-body text-text tabular">
-          {s.pid}
-        </td>
+        <td className="px-4 h-8 font-mono text-body text-text tabular">{s.pid}</td>
         {/* State */}
         <td className="px-4 h-8">
           <div className="flex items-center gap-2">
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              isActive ? "bg-ok shadow-[0_0_6px_var(--color-ok)] animate-pulse" :
-              isIdleTx ? "bg-warn" :
-              s.state === "idle" ? "bg-text-4" :
-              "bg-text-4"
-            }`} />
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                isActive
+                  ? "bg-ok shadow-[0_0_6px_var(--color-ok)] animate-pulse"
+                  : isIdleTx
+                    ? "bg-warn"
+                    : s.state === "idle"
+                      ? "bg-text-4"
+                      : "bg-text-4"
+              }`}
+            />
             <span className={`text-body font-semibold tracking-wider uppercase ${stateColor}`}>
               {s.state ?? "unknown"}
             </span>
@@ -347,7 +336,11 @@ function SessionRow({
         {/* Duration */}
         <td className="px-4 h-8 font-mono text-body tabular">
           {isActive && s.duration_ms != null ? (
-            <span className={s.duration_ms > 30000 ? "text-bad font-semibold" : s.duration_ms > 5000 ? "text-warn" : "text-text"}>
+            <span
+              className={
+                s.duration_ms > 30000 ? "text-bad font-semibold" : s.duration_ms > 5000 ? "text-warn" : "text-text"
+              }
+            >
               {formatDuration(s.duration_ms)}
             </span>
           ) : (
@@ -381,7 +374,10 @@ function SessionRow({
           )}
         </td>
         {/* Query preview */}
-        <td className="px-4 h-8 font-mono text-body text-text-2 truncate max-w-[300px] cursor-pointer" onClick={onToggle}>
+        <td
+          className="px-4 h-8 font-mono text-body text-text-2 truncate max-w-[300px] cursor-pointer"
+          onClick={onToggle}
+        >
           {s.query ? (
             <span className="opacity-80">{s.query.slice(0, 100)}</span>
           ) : (
@@ -437,15 +433,9 @@ function SessionRow({
               </button>
             </div>
             <div className="flex gap-6 mt-2 text-small text-text-4 font-mono tabular tracking-wider">
-              {s.query_start && (
-                <span>Started {formatTimestamp(s.query_start)}</span>
-              )}
-              {s.backend_start && (
-                <span>Backend since {formatTimestamp(s.backend_start)}</span>
-              )}
-              {s.backend_type && (
-                <span>{s.backend_type}</span>
-              )}
+              {s.query_start && <span>Started {formatTimestamp(s.query_start)}</span>}
+              {s.backend_start && <span>Backend since {formatTimestamp(s.backend_start)}</span>}
+              {s.backend_type && <span>{s.backend_type}</span>}
             </div>
           </td>
         </tr>
@@ -454,15 +444,7 @@ function SessionRow({
   );
 }
 
-function Th({
-  children,
-  w,
-  last,
-}: {
-  children?: React.ReactNode;
-  w?: string;
-  last?: boolean;
-}) {
+function Th({ children, w, last }: { children?: React.ReactNode; w?: string; last?: boolean }) {
   return (
     <th
       className={`px-4 h-9 text-left bg-panel border-b ${

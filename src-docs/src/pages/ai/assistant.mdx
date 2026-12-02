@@ -3,7 +3,7 @@ title: AI assistant
 description: Chat with an assistant that runs queries, opens tables, and draws charts in Selekt
 ---
 
-import aiPanel from "../../images/ai-panel.png"
+import aiPanel from "../../images/ai-panel.png";
 
 # AI assistant
 
@@ -15,18 +15,18 @@ Press `⌘L` (or click **Ask AI**) to open the AI panel. Ask a question about yo
 
 The assistant has these tools, served by Selekt's built-in MCP server:
 
-| Tool | What it does |
-| --- | --- |
-| `list_databases`, `list_schemas`, `list_tables`, `describe_table` | Explore the database structure. |
-| `run_readonly_query` | Sample data or check an assumption. Returns up to 50 rows. |
-| `explain_query` | Run `EXPLAIN ANALYZE` for performance questions. |
-| `set_editor_sql`, `create_query_tab` | Put a query in the editor for you to review. |
-| `run_sql` | Write a query into the active tab and run it. |
-| `open_table`, `open_table_structure`, `switch_tab`, `switch_schema` | Navigate the app. |
-| `filter_table`, `sort_table` | Filter or sort an open table. |
-| `export_csv`, `export_json`, `copy_results` | Save or copy results. |
-| `query_chart` | Draw a bar, line, area, pie, or scatter chart in the chat. |
-| `create_report`, `edit_report`, `get_report` | Build and change saved dashboards. See [Reports](/ai/reports). |
+| Tool                                                                | What it does                                                   |
+| ------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `list_databases`, `list_schemas`, `list_tables`, `describe_table`   | Explore the database structure.                                |
+| `run_readonly_query`                                                | Sample data or check an assumption. Returns up to 50 rows.     |
+| `explain_query`                                                     | Run `EXPLAIN ANALYZE` for performance questions.               |
+| `set_editor_sql`, `create_query_tab`                                | Put a query in the editor for you to review.                   |
+| `run_sql`                                                           | Write a query into the active tab and run it.                  |
+| `open_table`, `open_table_structure`, `switch_tab`, `switch_schema` | Navigate the app.                                              |
+| `filter_table`, `sort_table`                                        | Filter or sort an open table.                                  |
+| `export_csv`, `export_json`, `copy_results`                         | Save or copy results.                                          |
+| `query_chart`                                                       | Draw a bar, line, area, pie, or scatter chart in the chat.     |
+| `create_report`, `edit_report`, `get_report`                        | Build and change saved dashboards. See [Reports](/ai/reports). |
 
 Charts and reports run their queries in Selekt, so large result sets never pass through the model.
 

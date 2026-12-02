@@ -36,10 +36,18 @@ export function PromptDialog({
           />
         </label>
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={() => onDone(null)} className="h-8 px-3 rounded text-body text-text-3 hover:text-text hover:bg-hover">
+          <button
+            type="button"
+            onClick={() => onDone(null)}
+            className="h-8 px-3 rounded text-body text-text-3 hover:text-text hover:bg-hover"
+          >
             Cancel
           </button>
-          <button type="submit" disabled={!value.trim()} className="h-8 px-4 rounded bg-accent text-bg text-body font-semibold disabled:opacity-30">
+          <button
+            type="submit"
+            disabled={!value.trim()}
+            className="h-8 px-4 rounded bg-accent text-bg text-body font-semibold disabled:opacity-30"
+          >
             Ask AI
           </button>
         </div>

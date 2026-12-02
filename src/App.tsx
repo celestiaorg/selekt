@@ -10,13 +10,7 @@ import { applyTheme, DEFAULT_THEME } from "./lib/themes";
 import { saveWorkspace } from "./lib/workspace";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import {
-  listSavedConnections,
-  getAppSetting,
-  getSecret,
-  createNewWindow,
-  isMac,
-} from "./lib/commands";
+import { listSavedConnections, getAppSetting, getSecret, createNewWindow, isMac } from "./lib/commands";
 import { migrateAiSettings } from "@/lib/ai-providers";
 import { uuidv7 } from "@/lib/uuid";
 
@@ -60,7 +54,9 @@ export default function App() {
           const apiKey = await getSecret("ai:api_key").catch(() => null);
           parsed.apiKey = apiKey ?? "";
           setAiSettings(migrateAiSettings(parsed));
-        } catch { /* ignore */ }
+        } catch {
+          /* ignore */
+        }
       }
 
       // Load preferences
@@ -80,7 +76,9 @@ export default function App() {
       const { settingsOpen } = useStore.getState();
       setSettingsOpen(!settingsOpen);
     });
-    return () => { unlisten.then((f) => f()); };
+    return () => {
+      unlisten.then((f) => f());
+    };
   }, [setSettingsOpen]);
 
   useEffect(() => {
@@ -90,7 +88,9 @@ export default function App() {
         duration: 15000,
       });
     });
-    return () => { unlisten.then((f) => f()); };
+    return () => {
+      unlisten.then((f) => f());
+    };
   }, []);
 
   // Persist workspace state per connection (debounced)
@@ -115,9 +115,7 @@ export default function App() {
           .filter((t) => t.type !== "chart" && t.type !== "activity" && t.type !== "notify")
           .map((t) => {
             const { queryResult, queryError, suggestedFix, widget, ...rest } = t;
-            return t.id === s.activeTabId && t.type === "query"
-              ? { ...rest, query: s.queryText }
-              : rest;
+            return t.id === s.activeTabId && t.type === "query" ? { ...rest, query: s.queryText } : rest;
           });
         saveWorkspace(s.activeConnectionId, {
           tabs,
@@ -201,10 +199,7 @@ export default function App() {
         const { tabs, activeTabId, setActiveTab } = useStore.getState();
         if (tabs.length < 2) return;
         const idx = tabs.findIndex((t) => t.id === activeTabId);
-        const next =
-          e.key === "ArrowRight"
-            ? (idx + 1) % tabs.length
-            : (idx - 1 + tabs.length) % tabs.length;
+        const next = e.key === "ArrowRight" ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
         setActiveTab(tabs[next].id);
       }
     }

@@ -97,29 +97,24 @@ export function TabBar() {
   return (
     <div className="h-10 shrink-0 flex items-stretch gap-1 px-2 pt-2 bg-inset shadow-[inset_0_-1px_0_var(--color-line-soft)] overflow-x-auto scrollbar-none">
       {tabs.map((tab) => {
-        const IconCmp = tab.type === "object_detail" && tab.objectKind
-          ? OBJECT_ICONS[tab.objectKind] || Terminal
-          : ICONS[tab.type] || Terminal;
+        const IconCmp =
+          tab.type === "object_detail" && tab.objectKind
+            ? OBJECT_ICONS[tab.objectKind] || Terminal
+            : ICONS[tab.type] || Terminal;
         const active = tab.id === activeTabId;
         return (
           <div
             key={tab.id}
             ref={active ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
             className={`group flex items-center gap-2 pl-3 pr-1.5 shrink-0 rounded-t-lg transition-colors cursor-pointer ${
-              active
-                ? "tab-active bg-panel text-text"
-                : "text-text-4 hover:text-text-2 hover:bg-panel/40"
+              active ? "tab-active bg-panel text-text" : "text-text-4 hover:text-text-2 hover:bg-panel/40"
             }`}
             onClick={() => setActiveTab(tab.id)}
             onAuxClick={(e) => {
               if (e.button === 1) removeTab(tab.id);
             }}
           >
-            <IconCmp
-              size={12}
-              weight={active ? "fill" : "regular"}
-              className={active ? "text-accent" : ""}
-            />
+            <IconCmp size={12} weight={active ? "fill" : "regular"} className={active ? "text-accent" : ""} />
             <span className="text-body max-w-[200px] truncate font-medium">
               <ScrambleTitle title={tab.title} />
             </span>
@@ -144,9 +139,7 @@ export function TabBar() {
       <button
         type="button"
         aria-label="New query tab"
-        onClick={() =>
-          addTab({ id: `query-${Date.now()}`, type: "query", title: "SQL Query" })
-        }
+        onClick={() => addTab({ id: `query-${Date.now()}`, type: "query", title: "SQL Query" })}
         className="self-center ml-1 p-1.5 rounded text-text-4 hover:text-accent hover:bg-panel/50 transition-colors"
       >
         <Plus size={12} weight="bold" />

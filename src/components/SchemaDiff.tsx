@@ -68,7 +68,8 @@ export function SchemaDiff() {
   useEffect(() => {
     const map = opened.current;
     return () => {
-      for (const [id, p] of map) if (id !== useStore.getState().activeConnectionId) p.then(disconnectDb).catch(() => {});
+      for (const [id, p] of map)
+        if (id !== useStore.getState().activeConnectionId) p.then(disconnectDb).catch(() => {});
     };
   }, []);
 
@@ -182,7 +183,10 @@ export function SchemaDiff() {
                   <span className="ml-auto text-tiny uppercase tracking-wider text-text-4">table {t.kind}</span>
                 </div>
                 {t.changes.map((c) => (
-                  <div key={`${c.object}-${c.name}`} className="px-3 py-1 border-t border-line-soft text-small font-mono flex gap-2">
+                  <div
+                    key={`${c.object}-${c.name}`}
+                    className="px-3 py-1 border-t border-line-soft text-small font-mono flex gap-2"
+                  >
                     <span className={`w-3 shrink-0 ${KIND_STYLE[c.kind]}`}>{KIND_GLYPH[c.kind]}</span>
                     <span className="text-text-4 w-16 shrink-0">{c.object}</span>
                     <span className="text-text shrink-0">{c.name}</span>

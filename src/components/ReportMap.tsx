@@ -19,7 +19,9 @@ interface Hover {
 const W = 800;
 const H = 420;
 const topo = countries110m as unknown as Parameters<typeof feature>[0];
-const world = feature(topo, topo.objects.countries) as unknown as ExtendedFeatureCollection<ExtendedFeature<null, { name: string }>>;
+const world = feature(topo, topo.objects.countries) as unknown as ExtendedFeatureCollection<
+  ExtendedFeature<null, { name: string }>
+>;
 const projection = geoEqualEarth().fitSize([W, H], world);
 const path = geoPath(projection);
 const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
@@ -59,7 +61,9 @@ export default function ReportMap({ block }: { block: ReportBlock }) {
   let unmatched = 0;
   if (!points) {
     const ri = col(block.region_key ?? cols[0]);
-    const byKey = new Map(rows.map((r, i) => [countryKey(String(r[ri] ?? "")), { label: String(r[ri] ?? ""), value: values[i] }]));
+    const byKey = new Map(
+      rows.map((r, i) => [countryKey(String(r[ri] ?? "")), { label: String(r[ri] ?? ""), value: values[i] }]),
+    );
     for (const f of world.features) {
       const hit = byKey.get(String(f.id)) ?? byKey.get(f.properties.name.toLowerCase());
       if (hit) shaded.set(String(f.id), hit);
@@ -135,14 +139,22 @@ export default function ReportMap({ block }: { block: ReportBlock }) {
               active
               label={hover.label}
               format={block.format}
-              payload={hover.value === null ? [] : [{ name: valueName, value: hover.value as number, color: "var(--color-accent)" }]}
+              payload={
+                hover.value === null
+                  ? []
+                  : [{ name: valueName, value: hover.value as number, color: "var(--color-accent)" }]
+              }
             />
           </div>
         )}
       </div>
       <div className="shrink-0 flex items-center justify-between pt-2 text-tiny text-text-4 font-mono">
         <span>{nums.length ? `${fmt(min)} – ${fmt(max)}` : ""}</span>
-        {unmatched > 0 && <span>{unmatched} region{unmatched === 1 ? "" : "s"} not matched</span>}
+        {unmatched > 0 && (
+          <span>
+            {unmatched} region{unmatched === 1 ? "" : "s"} not matched
+          </span>
+        )}
       </div>
     </div>
   );

@@ -29,7 +29,10 @@ pub async fn explain_query(
     sql: String,
     analyze: bool,
 ) -> Result<ExplainResult, String> {
-    conn(&db, &connection_id).await?.explain(&sql, analyze).await
+    conn(&db, &connection_id)
+        .await?
+        .explain(&sql, analyze)
+        .await
 }
 
 #[tauri::command]
@@ -38,7 +41,10 @@ pub async fn get_table_data(
     connection_id: String,
     request: TableDataRequest,
 ) -> Result<QueryResult, String> {
-    conn(&db, &connection_id).await?.get_table_data(&request).await
+    conn(&db, &connection_id)
+        .await?
+        .get_table_data(&request)
+        .await
 }
 
 #[tauri::command]
@@ -48,7 +54,10 @@ pub async fn get_row_count(
     schema: String,
     table: String,
 ) -> Result<i64, String> {
-    conn(&db, &connection_id).await?.get_row_count(&schema, &table).await
+    conn(&db, &connection_id)
+        .await?
+        .get_row_count(&schema, &table)
+        .await
 }
 
 #[tauri::command]
@@ -84,7 +93,10 @@ pub async fn apply_changes(
     connection_id: String,
     request: ApplyChangesRequest,
 ) -> Result<ApplyChangesResult, String> {
-    conn(&db, &connection_id).await?.apply_changes(&request).await
+    conn(&db, &connection_id)
+        .await?
+        .apply_changes(&request)
+        .await
 }
 
 /// Try to parse a string as a valid SQL WHERE-clause expression using the

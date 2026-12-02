@@ -1,5 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowClockwise, CaretDown, CaretUp, ChartBar, CircleNotch, GlobeHemisphereWest, GridFour, Notebook, Table, Trash, Warning } from "@phosphor-icons/react";
+import {
+  ArrowClockwise,
+  CaretDown,
+  CaretUp,
+  ChartBar,
+  CircleNotch,
+  GlobeHemisphereWest,
+  GridFour,
+  Notebook,
+  Table,
+  Trash,
+  Warning,
+} from "@phosphor-icons/react";
 import { Line, LineChart, ResponsiveContainer } from "recharts";
 import { toast } from "sonner";
 import type { ReportBlock, ReportFilter, ReportRow, ReportSummary, ReportWidth } from "@/lib/types";
@@ -37,7 +49,15 @@ function PartialNote({ shown, className }: { shown: number; className: string })
   return <div className={`text-tiny text-warn ${className}`}>Partial: only the first {shown} rows were used</div>;
 }
 
-function Card({ title, icon, sql, fill, partial, action, children }: {
+function Card({
+  title,
+  icon,
+  sql,
+  fill,
+  partial,
+  action,
+  children,
+}: {
   title?: string;
   icon: ReactNode;
   sql?: string;
@@ -55,7 +75,9 @@ function Card({ title, icon, sql, fill, partial, action, children }: {
         {action}
       </div>
       <div className="flex-1 min-h-0">{children}</div>
-      {partial != null && <PartialNote shown={partial} className="shrink-0 px-3 h-7 flex items-center border-t border-line-soft" />}
+      {partial != null && (
+        <PartialNote shown={partial} className="shrink-0 px-3 h-7 flex items-center border-t border-line-soft" />
+      )}
       {sql && (
         <details className="shrink-0 border-t border-line-soft">
           <summary className="px-3 h-7 flex items-center text-tiny text-text-4 hover:text-text-2 cursor-pointer select-none uppercase tracking-wider">
@@ -112,7 +134,14 @@ function Kpi({ block }: { block: ReportBlock }) {
         <div className="h-10 mt-auto -mx-1">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={rows.map((r) => ({ x: r[xi], y: toNumber(r[vi]) }))}>
-              <Line type="monotone" dataKey="y" stroke="var(--color-accent)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+              <Line
+                type="monotone"
+                dataKey="y"
+                stroke="var(--color-accent)"
+                strokeWidth={1.5}
+                dot={false}
+                isAnimationActive={false}
+              />
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -216,7 +245,9 @@ function Pivot({ block, heatmap }: { block: ReportBlock; heatmap: boolean }) {
           <tr>
             <th className={`${th} text-left`}>{block.row_key}</th>
             {colKeys.map((c) => (
-              <th key={c} className={`${th} text-right`}>{c}</th>
+              <th key={c} className={`${th} text-right`}>
+                {c}
+              </th>
             ))}
             {!heatmap && <th className={`${th} text-right text-text-2`}>Total</th>}
           </tr>
@@ -228,19 +259,29 @@ function Pivot({ block, heatmap }: { block: ReportBlock; heatmap: boolean }) {
               {colKeys.map((c) => {
                 const v = cells.get(`${r}\u0000${c}`);
                 return (
-                  <td key={c} className="px-3 py-1 text-right tabular text-text whitespace-nowrap" style={heatmap && v !== undefined ? { background: shade(v) } : undefined}>
+                  <td
+                    key={c}
+                    className="px-3 py-1 text-right tabular text-text whitespace-nowrap"
+                    style={heatmap && v !== undefined ? { background: shade(v) } : undefined}
+                  >
                     {v === undefined ? "" : fmt(v)}
                   </td>
                 );
               })}
-              {!heatmap && <td className="px-3 py-1 text-right tabular text-text-2 whitespace-nowrap">{fmt(sum((k) => k.startsWith(`${r}\u0000`)))}</td>}
+              {!heatmap && (
+                <td className="px-3 py-1 text-right tabular text-text-2 whitespace-nowrap">
+                  {fmt(sum((k) => k.startsWith(`${r}\u0000`)))}
+                </td>
+              )}
             </tr>
           ))}
           {!heatmap && (
             <tr className="bg-panel">
               <td className="px-3 py-1 text-text-2">Total</td>
               {colKeys.map((c) => (
-                <td key={c} className="px-3 py-1 text-right tabular text-text-2">{fmt(sum((k) => k.endsWith(`\u0000${c}`)))}</td>
+                <td key={c} className="px-3 py-1 text-right tabular text-text-2">
+                  {fmt(sum((k) => k.endsWith(`\u0000${c}`)))}
+                </td>
               ))}
               <td className="px-3 py-1 text-right tabular text-text">{fmt(sum(() => true))}</td>
             </tr>
@@ -255,7 +296,13 @@ export function Block({ block, action }: { block: ReportBlock; action?: ReactNod
   if (block.type === "markdown") return <Fmt content={block.text ?? ""} />;
   if (block.error) {
     return (
-      <Card icon={<Warning size={10} weight="fill" />} title={block.title || "Query failed"} sql={block.sql} fill action={action}>
+      <Card
+        icon={<Warning size={10} weight="fill" />}
+        title={block.title || "Query failed"}
+        sql={block.sql}
+        fill
+        action={action}
+      >
         <div className="p-3 font-mono text-small text-bad whitespace-pre-wrap">{block.error}</div>
       </Card>
     );
@@ -263,21 +310,42 @@ export function Block({ block, action }: { block: ReportBlock; action?: ReactNod
   if (block.type === "kpi") return <Kpi block={block} />;
   if (block.type === "table") {
     return (
-      <Card icon={<Table size={10} weight="fill" />} title={block.title || "Results"} sql={block.sql} fill partial={partialRows(block)} action={action}>
+      <Card
+        icon={<Table size={10} weight="fill" />}
+        title={block.title || "Results"}
+        sql={block.sql}
+        fill
+        partial={partialRows(block)}
+        action={action}
+      >
         <DataTable block={block} />
       </Card>
     );
   }
   if (block.type === "pivot" || block.type === "heatmap") {
     return (
-      <Card icon={<GridFour size={10} weight="fill" />} title={block.title} sql={block.sql} fill partial={partialRows(block)} action={action}>
+      <Card
+        icon={<GridFour size={10} weight="fill" />}
+        title={block.title}
+        sql={block.sql}
+        fill
+        partial={partialRows(block)}
+        action={action}
+      >
         <Pivot block={block} heatmap={block.type === "heatmap"} />
       </Card>
     );
   }
   if (block.type === "map") {
     return (
-      <Card icon={<GlobeHemisphereWest size={10} weight="fill" />} title={block.title} sql={block.sql} fill partial={partialRows(block)} action={action}>
+      <Card
+        icon={<GlobeHemisphereWest size={10} weight="fill" />}
+        title={block.title}
+        sql={block.sql}
+        fill
+        partial={partialRows(block)}
+        action={action}
+      >
         <div className="p-3 h-96">
           <Suspense fallback={null}>
             <ReportMap block={block} />
@@ -289,7 +357,14 @@ export function Block({ block, action }: { block: ReportBlock; action?: ReactNod
   const cols = block.columns ?? [];
   const data = (block.rows ?? []).map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])));
   return (
-    <Card icon={<ChartBar size={10} weight="fill" />} title={block.title} sql={block.sql} fill partial={partialRows(block)} action={action}>
+    <Card
+      icon={<ChartBar size={10} weight="fill" />}
+      title={block.title}
+      sql={block.sql}
+      fill
+      partial={partialRows(block)}
+      action={action}
+    >
       <div className="p-3 h-72">
         {data.length ? (
           <AiChart
@@ -312,7 +387,12 @@ export function Block({ block, action }: { block: ReportBlock; action?: ReactNod
   );
 }
 
-function FilterInput({ filter, value, onChange, onCommit }: {
+function FilterInput({
+  filter,
+  value,
+  onChange,
+  onCommit,
+}: {
   filter: ReportFilter;
   value: string;
   onChange: (v: string) => void;
@@ -331,7 +411,14 @@ function FilterInput({ filter, value, onChange, onCommit }: {
     );
   }
   if (filter.type === "date") {
-    return <DatePicker value={value} onChange={onCommit} className="form-input w-40" ariaLabel={filter.label ?? filter.name} />;
+    return (
+      <DatePicker
+        value={value}
+        onChange={onCommit}
+        className="form-input w-40"
+        ariaLabel={filter.label ?? filter.name}
+      />
+    );
   }
   return (
     <input
@@ -442,7 +529,10 @@ export function ReportsList() {
   const [reports, setReports] = useState<ReportSummary[] | null>(null);
 
   useEffect(() => {
-    if (connectionId) reportList(connectionId).then(setReports).catch((e) => toast.error(String(e)));
+    if (connectionId)
+      reportList(connectionId)
+        .then(setReports)
+        .catch((e) => toast.error(String(e)));
   }, [connectionId]);
 
   const remove = async (r: ReportSummary) => {
@@ -462,14 +552,24 @@ export function ReportsList() {
       <div className="max-w-3xl mx-auto px-6 py-5 flex flex-col gap-2">
         <h1 className="text-body-lg font-semibold text-text mb-2">Reports</h1>
         {reports?.length === 0 && (
-          <p className="text-small text-text-3">No reports yet. Ask the AI assistant to build one, e.g. "make a sales report for the last 90 days".</p>
+          <p className="text-small text-text-3">
+            No reports yet. Ask the AI assistant to build one, e.g. "make a sales report for the last 90 days".
+          </p>
         )}
         {reports?.map((r) => (
-          <div key={r.id} className="group flex items-center gap-3 px-3 h-10 rounded border border-line bg-inset hover:bg-hover transition-colors">
-            <button onClick={() => openReportTab(r.id, r.title)} className="flex-1 min-w-0 flex items-center gap-2 text-left h-full">
+          <div
+            key={r.id}
+            className="group flex items-center gap-3 px-3 h-10 rounded border border-line bg-inset hover:bg-hover transition-colors"
+          >
+            <button
+              onClick={() => openReportTab(r.id, r.title)}
+              className="flex-1 min-w-0 flex items-center gap-2 text-left h-full"
+            >
               <Notebook size={14} weight="duotone" className="text-accent shrink-0" />
               <span className="text-body text-text truncate">{r.title}</span>
-              <span className="ml-auto text-tiny text-text-4 font-mono shrink-0">{new Date(r.updated_at).toLocaleDateString()}</span>
+              <span className="ml-auto text-tiny text-text-4 font-mono shrink-0">
+                {new Date(r.updated_at).toLocaleDateString()}
+              </span>
             </button>
             <button
               onClick={() => remove(r)}

@@ -33,10 +33,7 @@ export function ConfirmDialog({
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center">
-      <div
-        className="absolute inset-0 bg-bg/70 backdrop-blur-sm"
-        onClick={onCancel}
-      />
+      <div className="absolute inset-0 bg-bg/70 backdrop-blur-sm" onClick={onCancel} />
       <div className="relative w-full max-w-[380px] rounded-lg border border-line bg-panel shadow-[0_24px_72px_rgba(0,0,0,0.55)] overflow-hidden animate-scale-in">
         <div className="px-5 pt-5 pb-4 space-y-3">
           <div className="flex items-start gap-3">

@@ -43,12 +43,7 @@ export function Navbar() {
         <a href="docs/" className="nav-link">
           Docs
         </a>
-        <a
-          href={GITHUB_URL}
-          className="nav-link"
-          target="_blank"
-          rel="noopener"
-        >
+        <a href={GITHUB_URL} className="nav-link" target="_blank" rel="noopener">
           GitHub
         </a>
         <a href="#download" className="nav-cta">

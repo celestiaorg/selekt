@@ -27,12 +27,8 @@ function DetailRow({ label, value, mono }: { label: string; value: string | null
   if (value === null || value === undefined) return null;
   return (
     <div className="flex items-baseline gap-4 py-2 px-5 border-b border-line-soft">
-      <span className="w-36 shrink-0 text-tiny tracking-wider uppercase text-text-3 font-semibold">
-        {label}
-      </span>
-      <span className={`text-body text-text break-all ${mono ? "font-mono" : ""}`}>
-        {value}
-      </span>
+      <span className="w-36 shrink-0 text-tiny tracking-wider uppercase text-text-3 font-semibold">{label}</span>
+      <span className={`text-body text-text break-all ${mono ? "font-mono" : ""}`}>{value}</span>
     </div>
   );
 }
@@ -51,9 +47,7 @@ function CodeBlock({ code, copyLabel }: { code: string; copyLabel?: string }) {
       >
         <Copy size={10} /> Copy
       </button>
-      <pre className="p-4 overflow-auto font-mono text-body leading-relaxed text-text">
-        {highlightSql(code)}
-      </pre>
+      <pre className="p-4 overflow-auto font-mono text-body leading-relaxed text-text">{highlightSql(code)}</pre>
     </div>
   );
 }
@@ -68,14 +62,15 @@ function FunctionDetail({ schema, name }: { schema: string; name: string }) {
     if (!connId) return;
     setLoading(true);
     try {
-      const metaResult = await executeQuery(connId,
+      const metaResult = await executeQuery(
+        connId,
         `SELECT p.prokind, pg_get_function_arguments(p.oid) AS args,
                 pg_get_function_result(p.oid) AS return_type, l.lanname AS language
          FROM pg_proc p
          JOIN pg_namespace n ON n.oid = p.pronamespace
          JOIN pg_language l ON l.oid = p.prolang
          WHERE n.nspname = '${schema}' AND p.proname = '${name}'
-         LIMIT 1`
+         LIMIT 1`,
       );
       if (metaResult.rows.length > 0) {
         const r = metaResult.rows[0];
@@ -88,12 +83,13 @@ function FunctionDetail({ schema, name }: { schema: string; name: string }) {
         });
       }
 
-      const srcResult = await executeQuery(connId,
+      const srcResult = await executeQuery(
+        connId,
         `SELECT pg_get_functiondef(p.oid)
          FROM pg_proc p
          JOIN pg_namespace n ON n.oid = p.pronamespace
          WHERE n.nspname = '${schema}' AND p.proname = '${name}'
-         LIMIT 1`
+         LIMIT 1`,
       );
       if (srcResult.rows.length > 0 && srcResult.rows[0][0]) {
         setSource(srcResult.rows[0][0]);
@@ -105,7 +101,9 @@ function FunctionDetail({ schema, name }: { schema: string; name: string }) {
     }
   }
 
-  useEffect(() => { load(); }, [connId, schema, name]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    load();
+  }, [connId, schema, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading />;
 
@@ -143,10 +141,14 @@ function TriggerDetail({ schema, name }: { schema: string; name: string }) {
     setLoading(true);
     try {
       if (isSqlite) {
-        const res = await executeQuery(connId, `SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = '${name}'`);
+        const res = await executeQuery(
+          connId,
+          `SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = '${name}'`,
+        );
         if (res.rows.length > 0) setDefinition(res.rows[0][0]);
       } else {
-        const res = await executeQuery(connId,
+        const res = await executeQuery(
+          connId,
           `SELECT
             pg_get_triggerdef(t.oid, true) AS definition,
             c.relname AS table_name,
@@ -167,7 +169,7 @@ function TriggerDetail({ schema, name }: { schema: string; name: string }) {
            JOIN pg_class c ON c.oid = t.tgrelid
            JOIN pg_namespace n ON n.oid = c.relnamespace
            WHERE n.nspname = '${schema}' AND t.tgname = '${name}'
-           LIMIT 1`
+           LIMIT 1`,
         );
         if (res.rows.length > 0) {
           const r = res.rows[0];
@@ -182,7 +184,9 @@ function TriggerDetail({ schema, name }: { schema: string; name: string }) {
     }
   }
 
-  useEffect(() => { load(); }, [connId, schema, name]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    load();
+  }, [connId, schema, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading />;
 
@@ -221,19 +225,27 @@ function SequenceDetail({ schema, name }: { schema: string; name: string }) {
     if (!connId) return;
     setLoading(true);
     try {
-      const res = await executeQuery(connId,
+      const res = await executeQuery(
+        connId,
         `SELECT
            sequencename, data_type::text, start_value::text, last_value::text,
            increment_by::text, min_value::text, max_value::text, cache_size::text,
            CASE WHEN cycle THEN 'YES' ELSE 'NO' END AS cycle
          FROM pg_sequences
-         WHERE schemaname = '${schema}' AND sequencename = '${name}'`
+         WHERE schemaname = '${schema}' AND sequencename = '${name}'`,
       );
       if (res.rows.length > 0) {
         const r = res.rows[0];
         setInfo({
-          name: r[0], dataType: r[1], startValue: r[2], lastValue: r[3],
-          increment: r[4], minValue: r[5], maxValue: r[6], cacheSize: r[7], cycle: r[8],
+          name: r[0],
+          dataType: r[1],
+          startValue: r[2],
+          lastValue: r[3],
+          increment: r[4],
+          minValue: r[5],
+          maxValue: r[6],
+          cacheSize: r[7],
+          cycle: r[8],
         });
       }
     } catch (e) {
@@ -243,7 +255,9 @@ function SequenceDetail({ schema, name }: { schema: string; name: string }) {
     }
   }
 
-  useEffect(() => { load(); }, [connId, schema, name]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    load();
+  }, [connId, schema, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading />;
 
@@ -272,13 +286,14 @@ function EnumDetail({ schema, name }: { schema: string; name: string }) {
     if (!connId) return;
     setLoading(true);
     try {
-      const res = await executeQuery(connId,
+      const res = await executeQuery(
+        connId,
         `SELECT enumlabel
          FROM pg_enum
          JOIN pg_type ON pg_type.oid = enumtypid
          JOIN pg_namespace n ON n.oid = typnamespace
          WHERE typname = '${name}' AND n.nspname = '${schema}'
-         ORDER BY enumsortorder`
+         ORDER BY enumsortorder`,
       );
       setValues(res.rows.map((r) => r[0] ?? ""));
     } catch (e) {
@@ -288,7 +303,9 @@ function EnumDetail({ schema, name }: { schema: string; name: string }) {
     }
   }
 
-  useEffect(() => { load(); }, [connId, schema, name]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    load();
+  }, [connId, schema, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading />;
 
@@ -331,30 +348,36 @@ function ExtensionDetail({ name }: { name: string; schema: string }) {
     if (!connId) return;
     setLoading(true);
     try {
-      const res = await executeQuery(connId,
+      const res = await executeQuery(
+        connId,
         `SELECT e.extname, e.extversion, n.nspname AS schema,
                 COALESCE(d.description, '') AS description,
                 e.extrelocatable::text AS relocatable
          FROM pg_extension e
          JOIN pg_namespace n ON n.oid = e.extnamespace
          LEFT JOIN pg_description d ON d.objoid = e.oid AND d.classoid = 'pg_extension'::regclass
-         WHERE e.extname = '${name}'`
+         WHERE e.extname = '${name}'`,
       );
       if (res.rows.length > 0) {
         const r = res.rows[0];
         setInfo({
-          name: r[0], version: r[1], schema: r[2], description: r[3], relocatable: r[4],
+          name: r[0],
+          version: r[1],
+          schema: r[2],
+          description: r[3],
+          relocatable: r[4],
         });
       }
 
-      const objRes = await executeQuery(connId,
+      const objRes = await executeQuery(
+        connId,
         `SELECT classid::regclass::text AS type, objid::regclass::text AS name
          FROM pg_depend
          WHERE refclassid = 'pg_extension'::regclass
            AND refobjid = (SELECT oid FROM pg_extension WHERE extname = '${name}')
            AND deptype = 'e'
          ORDER BY classid::regclass::text, objid::regclass::text
-         LIMIT 50`
+         LIMIT 50`,
       );
       if (objRes.row_count > 0) setObjects(objRes);
     } catch (e) {
@@ -364,7 +387,9 @@ function ExtensionDetail({ name }: { name: string; schema: string }) {
     }
   }
 
-  useEffect(() => { load(); }, [connId, name]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    load();
+  }, [connId, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading />;
 
@@ -384,8 +409,12 @@ function ExtensionDetail({ name }: { name: string; schema: string }) {
             <table className="w-full text-small">
               <thead>
                 <tr className="border-b border-line-soft bg-panel">
-                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">Type</th>
-                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">Name</th>
+                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">
+                    Type
+                  </th>
+                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">
+                    Name
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -418,14 +447,15 @@ function RoleDetail({ name }: { name: string; schema: string }) {
       const found = roles.find((r) => r.name === name);
       if (found) setRole(found);
 
-      const res = await executeQuery(connId,
+      const res = await executeQuery(
+        connId,
         `SELECT table_schema || '.' || table_name AS table_name,
                 string_agg(privilege_type, ', ' ORDER BY privilege_type) AS privileges
          FROM information_schema.table_privileges
          WHERE grantee = '${name}'
          GROUP BY table_schema, table_name
          ORDER BY table_schema, table_name
-         LIMIT 100`
+         LIMIT 100`,
       );
       setGrants(res.rows.map((r) => ({ table: r[0] ?? "", privileges: r[1] ?? "" })));
     } catch (e) {
@@ -435,7 +465,9 @@ function RoleDetail({ name }: { name: string; schema: string }) {
     }
   }
 
-  useEffect(() => { load(); }, [connId, name]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    load();
+  }, [connId, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading />;
   if (!role) return <div className="p-4 text-text-3 text-body">Role not found</div>;
@@ -448,7 +480,10 @@ function RoleDetail({ name }: { name: string; schema: string }) {
       <DetailRow label="Create DB" value={role.can_create_db ? "Yes" : "No"} />
       <DetailRow label="Create Role" value={role.can_create_role ? "Yes" : "No"} />
       <DetailRow label="Replication" value={role.is_replication ? "Yes" : "No"} />
-      <DetailRow label="Conn. Limit" value={role.connection_limit === -1 ? "Unlimited" : String(role.connection_limit)} />
+      <DetailRow
+        label="Conn. Limit"
+        value={role.connection_limit === -1 ? "Unlimited" : String(role.connection_limit)}
+      />
       <DetailRow label="Valid Until" value={role.valid_until ?? "No expiry"} />
       <DetailRow label="Config" value={role.config ?? "(none)"} />
 
@@ -457,7 +492,10 @@ function RoleDetail({ name }: { name: string; schema: string }) {
           <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold block mb-2">Member Of</span>
           <div className="flex flex-wrap gap-1.5">
             {role.member_of.map((r) => (
-              <span key={r} className="inline-flex items-center h-6 px-2.5 rounded bg-panel-2 border border-line-soft font-mono text-small text-text">
+              <span
+                key={r}
+                className="inline-flex items-center h-6 px-2.5 rounded bg-panel-2 border border-line-soft font-mono text-small text-text"
+              >
                 {r}
               </span>
             ))}
@@ -474,8 +512,12 @@ function RoleDetail({ name }: { name: string; schema: string }) {
             <table className="w-full text-small">
               <thead>
                 <tr className="border-b border-line-soft bg-panel">
-                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">Table</th>
-                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">Privileges</th>
+                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">
+                    Table
+                  </th>
+                  <th className="text-left px-3 py-1.5 text-tiny tracking-wider uppercase text-text-3 font-semibold">
+                    Privileges
+                  </th>
                 </tr>
               </thead>
               <tbody>

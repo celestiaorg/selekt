@@ -38,11 +38,9 @@ export function BringYourOwnAgent() {
               lineHeight: 1.7,
             }}
           >
-            Selekt runs AI through the coding-agent CLI you&rsquo;re already
-            signed in to. Your subscription, your models, no extra API bill.
-            Pick a provider and model per chat. Selekt doesn&rsquo;t proxy
-            anything or charge for AI, and you don&rsquo;t need an account with
-            us.
+            Selekt runs AI through the coding-agent CLI you&rsquo;re already signed in to. Your subscription, your
+            models, no extra API bill. Pick a provider and model per chat. Selekt doesn&rsquo;t proxy anything or charge
+            for AI, and you don&rsquo;t need an account with us.
           </p>
 
           <div
@@ -56,10 +54,7 @@ export function BringYourOwnAgent() {
             }}
           >
             {AGENTS.map((p) => (
-              <div
-                key={p.name}
-                style={{ display: "flex", alignItems: "center", gap: 8 }}
-              >
+              <div key={p.name} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <img
                   src={p.icon}
                   alt=""

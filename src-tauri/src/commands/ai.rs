@@ -20,7 +20,9 @@ pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixRespon
 }
 
 #[tauri::command]
-pub async fn ai_explain_plan(request: AiExplainPlanRequest) -> Result<AiExplainPlanResponse, String> {
+pub async fn ai_explain_plan(
+    request: AiExplainPlanRequest,
+) -> Result<AiExplainPlanResponse, String> {
     crate::ai::ai_explain_plan(request).await
 }
 
@@ -86,7 +88,8 @@ pub async fn provider_status(
         &provider,
         api_key.as_deref().unwrap_or(""),
         base_url.as_deref().unwrap_or(""),
-    ).await)
+    )
+    .await)
 }
 
 // ── AI Attachments ────────────────────────────────────────────────────
@@ -129,7 +132,10 @@ pub async fn read_attachment(path: String) -> Result<AttachmentFile, String> {
     let raw = std::fs::read(p).map_err(|e| format!("Can't read file: {}", e))?;
     // A NUL byte is a strong signal the file is binary, not text.
     if raw.contains(&0) {
-        return Err("Binary files aren't supported — attach text files (SQL, CSV, JSON, logs, code).".to_string());
+        return Err(
+            "Binary files aren't supported — attach text files (SQL, CSV, JSON, logs, code)."
+                .to_string(),
+        );
     }
     let mut content =
         String::from_utf8(raw).map_err(|_| "File isn't valid UTF-8 text".to_string())?;

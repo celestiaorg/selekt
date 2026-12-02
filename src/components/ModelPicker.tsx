@@ -6,7 +6,15 @@ import { PROVIDERS, modelLabel, providerLabel, type ModelRef } from "@/lib/ai-pr
 import type { AiCredentials } from "@/lib/types";
 
 /** A provider's brand mark, colored with the current text color. */
-export function ProviderIcon({ provider, size = 13, className = "" }: { provider: string; size?: number; className?: string }) {
+export function ProviderIcon({
+  provider,
+  size = 13,
+  className = "",
+}: {
+  provider: string;
+  size?: number;
+  className?: string;
+}) {
   const svg = PROVIDERS.find((p) => p.id === provider)?.icon ?? "";
   return (
     <span
@@ -79,7 +87,7 @@ export function ModelPicker({
   const current = groups.find((g) => g.id === tier) ?? groups[0];
   const rows: Row[] = q
     ? groups.flatMap((g) => g.rows.filter((m) => `${g.label} ${m.label} ${m.value}`.toLowerCase().includes(q)))
-    : current?.rows ?? [];
+    : (current?.rows ?? []);
   const typed = query.trim();
   const custom = typed && !rows.some((r) => r.value === typed);
 
@@ -124,7 +132,10 @@ export function ModelPicker({
       if (count) setActive((a) => (a + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
     } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !q && groups.length > 1) {
       e.preventDefault();
-      const i = Math.max(0, groups.findIndex((g) => g.id === current?.id));
+      const i = Math.max(
+        0,
+        groups.findIndex((g) => g.id === current?.id),
+      );
       setTier(groups[(i + (e.key === "ArrowRight" ? 1 : groups.length - 1)) % groups.length].id);
     } else if (e.key === "Enter") {
       e.preventDefault();
@@ -155,100 +166,103 @@ export function ModelPicker({
         <CaretDown size={10} weight="bold" className="shrink-0" />
       </button>
 
-      {open && createPortal(
-        <div
-          ref={menuRef}
-          style={pos}
-          className="fixed z-[60] flex flex-col rounded-lg border border-line bg-panel shadow-[0_12px_40px_rgba(0,0,0,0.5)] animate-scale-in"
-        >
-          <div className="shrink-0 flex items-center gap-2 px-3 h-9 border-b border-line-soft text-text-3">
-            <MagnifyingGlass size={12} />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search all models"
-              aria-label="Search models"
-              className="flex-1 bg-transparent outline-none text-body text-text placeholder:text-text-4"
-            />
-          </div>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={pos}
+            className="fixed z-[60] flex flex-col rounded-lg border border-line bg-panel shadow-[0_12px_40px_rgba(0,0,0,0.5)] animate-scale-in"
+          >
+            <div className="shrink-0 flex items-center gap-2 px-3 h-9 border-b border-line-soft text-text-3">
+              <MagnifyingGlass size={12} />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search all models"
+                aria-label="Search models"
+                className="flex-1 bg-transparent outline-none text-body text-text placeholder:text-text-4"
+              />
+            </div>
 
-          <div className="flex-1 min-h-0 flex">
-            {!q && groups.length > 0 && (
-              <div className="w-[160px] shrink-0 border-r border-line-soft overflow-auto p-1">
-                {groups.map((g) => {
-                  const on = g.id === current?.id;
+            <div className="flex-1 min-h-0 flex">
+              {!q && groups.length > 0 && (
+                <div className="w-[160px] shrink-0 border-r border-line-soft overflow-auto p-1">
+                  {groups.map((g) => {
+                    const on = g.id === current?.id;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setTier(g.id)}
+                        className={`w-full flex items-center gap-2 px-2.5 py-2 rounded text-left text-body transition-colors ${
+                          on ? "bg-hover text-text" : "text-text-3 hover:text-text"
+                        }`}
+                      >
+                        <ProviderIcon provider={g.id} />
+                        <span className="flex-1 truncate">{g.label}</span>
+                        {g.loading ? (
+                          <CircleNotch size={10} className="animate-spin shrink-0" />
+                        ) : (
+                          g.id === value.provider && <span className="w-1.5 h-1.5 shrink-0 rounded-full bg-accent" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div ref={listRef} role="listbox" className="flex-1 min-w-0 overflow-auto py-1">
+                {!q && current?.loading && (
+                  <p className="px-3 py-2 text-small text-text-3">Loading {current.label} models…</p>
+                )}
+                {rows.map((r, i) => {
+                  const selected = value.provider === r.provider && value.model === r.value;
+                  const heading = q && (i === 0 || rows[i - 1].provider !== r.provider);
                   return (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => setTier(g.id)}
-                      className={`w-full flex items-center gap-2 px-2.5 py-2 rounded text-left text-body transition-colors ${
-                        on ? "bg-hover text-text" : "text-text-3 hover:text-text"
-                      }`}
-                    >
-                      <ProviderIcon provider={g.id} />
-                      <span className="flex-1 truncate">{g.label}</span>
-                      {g.loading ? (
-                        <CircleNotch size={10} className="animate-spin shrink-0" />
-                      ) : (
-                        g.id === value.provider && <span className="w-1.5 h-1.5 shrink-0 rounded-full bg-accent" />
+                    <div key={`${r.provider}:${r.value}`}>
+                      {heading && (
+                        <div className="flex items-center gap-2 px-3 pt-2 pb-1 label-eyebrow text-text-4">
+                          <ProviderIcon provider={r.provider} size={11} />
+                          {providerLabel(r.provider)}
+                        </div>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        data-active={i === active}
+                        onMouseEnter={() => setActive(i)}
+                        onClick={() => pick({ provider: r.provider, model: r.value })}
+                        className={rowClass(i === active)}
+                      >
+                        <span className="flex-1 truncate" title={r.value || undefined}>
+                          {r.label}
+                        </span>
+                        {selected && <Check size={12} weight="bold" className="shrink-0 text-accent" />}
+                      </button>
+                    </div>
                   );
                 })}
+                {custom && (
+                  <button
+                    type="button"
+                    data-active={active === rows.length}
+                    onMouseEnter={() => setActive(rows.length)}
+                    onClick={() => pick({ provider: current?.id ?? value.provider, model: typed })}
+                    className={rowClass(active === rows.length)}
+                  >
+                    Use “{typed}” on {providerLabel(current?.id ?? value.provider)}
+                  </button>
+                )}
+                {groups.length === 0 && !typed && (
+                  <p className="px-3 py-3 text-small text-text-3">No providers connected. Set one up in Settings.</p>
+                )}
               </div>
-            )}
-
-            <div ref={listRef} role="listbox" className="flex-1 min-w-0 overflow-auto py-1">
-              {!q && current?.loading && (
-                <p className="px-3 py-2 text-small text-text-3">Loading {current.label} models…</p>
-              )}
-              {rows.map((r, i) => {
-                const selected = value.provider === r.provider && value.model === r.value;
-                const heading = q && (i === 0 || rows[i - 1].provider !== r.provider);
-                return (
-                  <div key={`${r.provider}:${r.value}`}>
-                    {heading && (
-                      <div className="flex items-center gap-2 px-3 pt-2 pb-1 label-eyebrow text-text-4">
-                        <ProviderIcon provider={r.provider} size={11} />
-                        {providerLabel(r.provider)}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      data-active={i === active}
-                      onMouseEnter={() => setActive(i)}
-                      onClick={() => pick({ provider: r.provider, model: r.value })}
-                      className={rowClass(i === active)}
-                    >
-                      <span className="flex-1 truncate" title={r.value || undefined}>{r.label}</span>
-                      {selected && <Check size={12} weight="bold" className="shrink-0 text-accent" />}
-                    </button>
-                  </div>
-                );
-              })}
-              {custom && (
-                <button
-                  type="button"
-                  data-active={active === rows.length}
-                  onMouseEnter={() => setActive(rows.length)}
-                  onClick={() => pick({ provider: current?.id ?? value.provider, model: typed })}
-                  className={rowClass(active === rows.length)}
-                >
-                  Use “{typed}” on {providerLabel(current?.id ?? value.provider)}
-                </button>
-              )}
-              {groups.length === 0 && !typed && (
-                <p className="px-3 py-3 text-small text-text-3">No providers connected. Set one up in Settings.</p>
-              )}
             </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

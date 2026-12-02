@@ -79,10 +79,7 @@ export function Tooltips() {
     const r = tip.rect;
     let top = r.bottom + GAP;
     if (top + height > window.innerHeight - MARGIN) top = Math.max(MARGIN, r.top - GAP - height);
-    const left = Math.min(
-      Math.max(MARGIN, r.left + r.width / 2 - width / 2),
-      window.innerWidth - width - MARGIN,
-    );
+    const left = Math.min(Math.max(MARGIN, r.left + r.width / 2 - width / 2), window.innerWidth - width - MARGIN);
     node.style.left = `${left}px`;
     node.style.top = `${top}px`;
   }, [tip]);

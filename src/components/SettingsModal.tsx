@@ -33,10 +33,13 @@ export function SettingsModal() {
     probed.current = c;
     loadProviders(["openai"], c);
   }
-  useEffect(() => () => {
-    const { apiKey, baseUrl } = useStore.getState().aiSettings;
-    probe({ apiKey, baseUrl });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(
+    () => () => {
+      const { apiKey, baseUrl } = useStore.getState().aiSettings;
+      probe({ apiKey, baseUrl });
+    },
+    [],
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   const draftCreds = { apiKey: s.apiKey, baseUrl: s.baseUrl };
 
   useEffect(() => {
@@ -64,10 +67,7 @@ export function SettingsModal() {
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div
-        className="absolute inset-0 bg-bg/70 backdrop-blur-sm"
-        onClick={() => setSettingsOpen(false)}
-      />
+      <div className="absolute inset-0 bg-bg/70 backdrop-blur-sm" onClick={() => setSettingsOpen(false)} />
       <aside className="relative w-full max-w-[440px] h-full flex flex-col bg-panel border-l border-line shadow-[-24px_0_60px_rgba(0,0,0,0.55)] animate-slide-in-right overflow-hidden">
         <div className="grain" />
 
@@ -88,10 +88,7 @@ export function SettingsModal() {
           {activeConnection && (
             <section>
               <div className="label-eyebrow text-text-3 mb-3">Connection Color</div>
-              <ThemePicker
-                value={activeConnection.color || "amber"}
-                onChange={updateColor}
-              />
+              <ThemePicker value={activeConnection.color || "amber"} onChange={updateColor} />
             </section>
           )}
 
@@ -124,12 +121,22 @@ export function SettingsModal() {
             </div>
             <ul className="space-y-2.5">
               {PROVIDERS.map((p) => (
-                <ProviderRow key={p.id} id={p.id} label={p.label} install={p.install} status={statuses[p.id]} loading={p.id in statuses && !statuses[p.id]} />
+                <ProviderRow
+                  key={p.id}
+                  id={p.id}
+                  label={p.label}
+                  install={p.install}
+                  status={statuses[p.id]}
+                  loading={p.id in statuses && !statuses[p.id]}
+                />
               ))}
             </ul>
 
             <div className="space-y-3 mt-4">
-              <Field label="OpenAI-compatible Base URL" hint="OpenAI, OpenRouter, Ollama (http://localhost:11434/v1), LM Studio, vLLM, …">
+              <Field
+                label="OpenAI-compatible Base URL"
+                hint="OpenAI, OpenRouter, Ollama (http://localhost:11434/v1), LM Studio, vLLM, …"
+              >
                 <input
                   value={s.baseUrl}
                   onChange={(e) => setS({ ...s, baseUrl: e.target.value })}
@@ -156,7 +163,9 @@ export function SettingsModal() {
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
                 <div className="text-body text-text font-medium">Auto-run generated queries</div>
-                <p className="text-small text-text-3 mt-0.5">Execute read-only queries from the Generate bar automatically</p>
+                <p className="text-small text-text-3 mt-0.5">
+                  Execute read-only queries from the Generate bar automatically
+                </p>
               </div>
               <button
                 type="button"
@@ -175,7 +184,9 @@ export function SettingsModal() {
             <div className="flex items-center justify-between gap-4 mt-4">
               <div className="min-w-0">
                 <div className="text-body text-text font-medium">AI autocomplete</div>
-                <p className="text-small text-text-3 mt-0.5">Suggest ghost text after a typing pause (Tab accepts, Esc dismisses). Each suggestion uses AI tokens.</p>
+                <p className="text-small text-text-3 mt-0.5">
+                  Suggest ghost text after a typing pause (Tab accepts, Esc dismisses). Each suggestion uses AI tokens.
+                </p>
               </div>
               <button
                 type="button"
@@ -199,9 +210,8 @@ export function SettingsModal() {
           <section className="pt-2 border-t border-line-strong/50">
             <div className="label-eyebrow text-text-3 mb-2">About</div>
             <p className="text-body text-text-2 leading-relaxed">
-              Selekt is a local-first database client for PostgreSQL and SQLite. Your credentials,
-              queries, and AI settings never leave this machine. AI requests
-              are sent directly from your device to your chosen provider.
+              Selekt is a local-first database client for PostgreSQL and SQLite. Your credentials, queries, and AI
+              settings never leave this machine. AI requests are sent directly from your device to your chosen provider.
             </p>
           </section>
         </div>
@@ -223,7 +233,7 @@ export function SettingsModal() {
         </div>
       </aside>
     </div>,
-    document.body
+    document.body,
   );
 }
 
@@ -259,7 +269,11 @@ function ProviderRow({
   return (
     <li className="flex items-start gap-2.5">
       <span className="mt-[5px] w-2 h-2 shrink-0 flex items-center justify-center">
-        {dot ? <span className={`w-2 h-2 rounded-full ${dot}`} /> : <CircleNotch size={10} className="animate-spin text-text-3" />}
+        {dot ? (
+          <span className={`w-2 h-2 rounded-full ${dot}`} />
+        ) : (
+          <CircleNotch size={10} className="animate-spin text-text-3" />
+        )}
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-body text-text font-medium">
@@ -284,13 +298,7 @@ function ProviderRow({
 const inp =
   "w-full h-9 px-3 rounded bg-inset border border-line-soft font-mono text-body text-text placeholder:text-text-4 focus:border-accent focus:bg-bg transition-colors";
 
-function ThemePicker({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (id: string) => void;
-}) {
+function ThemePicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   return (
     <div className="grid grid-cols-3 gap-2">
       {themes.map((theme) => {
@@ -301,9 +309,7 @@ function ThemePicker({
             type="button"
             onClick={() => onChange(theme.id)}
             className={`group relative flex flex-col items-center gap-1.5 rounded-md p-2.5 transition-all border ${
-              active
-                ? "bg-accent-soft border-accent/30"
-                : "bg-inset border-line-soft hover:border-line-strong"
+              active ? "bg-accent-soft border-accent/30" : "bg-inset border-line-soft hover:border-line-strong"
             }`}
           >
             <div
@@ -324,22 +330,12 @@ function ThemePicker({
   );
 }
 
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div>
       <div className="label-eyebrow text-text-3 mb-1.5">{label}</div>
       {children}
-      {hint && (
-        <p className="mt-1 text-tiny text-text-4 italic">{hint}</p>
-      )}
+      {hint && <p className="mt-1 text-tiny text-text-4 italic">{hint}</p>}
     </div>
   );
 }

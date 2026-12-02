@@ -67,7 +67,7 @@ export const terminalRenaissanceTheme = EditorView.theme(
       backgroundColor: "var(--color-accent-medium)",
     },
   },
-  { dark: true }
+  { dark: true },
 );
 
 const highlight = HighlightStyle.define([

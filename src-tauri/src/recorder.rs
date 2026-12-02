@@ -33,7 +33,10 @@ pub struct TurnRecorder {
 
 impl TurnRecorder {
     /// `sink(idx, role, blocks)` persists one message; messages start at `first_idx`.
-    pub fn new(first_idx: i64, sink: impl FnMut(i64, &str, &[(String, Value)]) + Send + 'static) -> Self {
+    pub fn new(
+        first_idx: i64,
+        sink: impl FnMut(i64, &str, &[(String, Value)]) + Send + 'static,
+    ) -> Self {
         Self {
             sink: Box::new(sink),
             next_idx: first_idx,
@@ -104,7 +107,11 @@ impl TurnRecorder {
 
     /// A complete thinking block whose signature lets its provider verify it later.
     pub fn signed_thinking(&mut self, thinking: &str, signature: &str) {
-        self.push("assistant", "thinking", json!({ "thinking": thinking, "signature": signature }));
+        self.push(
+            "assistant",
+            "thinking",
+            json!({ "thinking": thinking, "signature": signature }),
+        );
     }
 
     /// Any other assistant block, kept as the provider sent it (`redacted_thinking`).
@@ -114,14 +121,26 @@ impl TurnRecorder {
 
     pub fn tool_use(&mut self, id: &str, name: &str, input: Value) {
         self.tool_names.insert(id.to_string(), name.to_string());
-        self.push("assistant", "tool_use", json!({ "id": id, "name": name, "input": input }));
+        self.push(
+            "assistant",
+            "tool_use",
+            json!({ "id": id, "name": name, "input": input }),
+        );
     }
 
     pub fn tool_result(&mut self, tool_use_id: &str, content: &str, is_error: bool) {
-        let name = self.tool_names.get(tool_use_id).cloned().unwrap_or_default();
-        self.push("user", "tool_result", json!({
-            "toolUseId": tool_use_id, "name": name, "content": content, "isError": is_error,
-        }));
+        let name = self
+            .tool_names
+            .get(tool_use_id)
+            .cloned()
+            .unwrap_or_default();
+        self.push(
+            "user",
+            "tool_result",
+            json!({
+                "toolUseId": tool_use_id, "name": name, "content": content, "isError": is_error,
+            }),
+        );
     }
 
     /// Persists the pending message. Call at the end of the turn, success or not.
@@ -150,7 +169,9 @@ mod tests {
     fn steps_alternate_and_streams_merge() {
         let out: Arc<Mutex<Vec<(i64, String, Vec<(String, Value)>)>>> = Default::default();
         let log = out.clone();
-        let mut r = TurnRecorder::new(4, move |i, role, b| log.lock().unwrap().push((i, role.into(), b.to_vec())));
+        let mut r = TurnRecorder::new(4, move |i, role, b| {
+            log.lock().unwrap().push((i, role.into(), b.to_vec()))
+        });
         r.prompt("count users", Some("Selected schema: public"));
         assert!(r.idle());
         let mut shown = TurnRecorder::new(0, |_, _, _| {});
@@ -170,18 +191,35 @@ mod tests {
         r.flush();
 
         let out = out.lock().unwrap();
-        let shape: Vec<(i64, &str, Vec<&str>)> = out.iter()
-            .map(|(i, role, b)| (*i, role.as_str(), b.iter().map(|(k, _)| k.as_str()).collect()))
+        let shape: Vec<(i64, &str, Vec<&str>)> = out
+            .iter()
+            .map(|(i, role, b)| {
+                (
+                    *i,
+                    role.as_str(),
+                    b.iter().map(|(k, _)| k.as_str()).collect(),
+                )
+            })
             .collect();
-        assert_eq!(shape, [
-            (4, "user", vec!["text", "context"]),
-            (5, "assistant", vec!["thinking", "text", "tool_use", "tool_use"]),
-            (6, "user", vec!["tool_result", "tool_result"]),
-            (7, "assistant", vec!["thinking", "text"]),
-        ]);
+        assert_eq!(
+            shape,
+            [
+                (4, "user", vec!["text", "context"]),
+                (
+                    5,
+                    "assistant",
+                    vec!["thinking", "text", "tool_use", "tool_use"]
+                ),
+                (6, "user", vec!["tool_result", "tool_result"]),
+                (7, "assistant", vec!["thinking", "text"]),
+            ]
+        );
         assert_eq!(out[1].2[0].1, json!({"thinking": "Let me check."}));
         assert_eq!(out[1].2[1].1, json!({"text": "Looking now."}));
         assert_eq!(out[2].2[1].1["name"], "list_tables");
-        assert_eq!(out[3].2[0].1, json!({"thinking": "done", "signature": "sig"}));
+        assert_eq!(
+            out[3].2[0].1,
+            json!({"thinking": "done", "signature": "sig"})
+        );
     }
 }

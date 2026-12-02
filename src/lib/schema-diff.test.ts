@@ -21,24 +21,60 @@ const source: SchemaSnapshot = {
     {
       name: "users",
       columns: [
-        col("id", "integer", { nullable: false, default_value: "nextval('app.users_id_seq'::regclass)", is_primary_key: true }),
+        col("id", "integer", {
+          nullable: false,
+          default_value: "nextval('app.users_id_seq'::regclass)",
+          is_primary_key: true,
+        }),
         col("email", "character varying", { nullable: false, max_length: 255 }),
         col("age", "bigint"),
       ],
       indexes: [
-        { name: "users_pkey", columns: "id", is_unique: true, is_primary: true, index_type: "btree", definition: "CREATE UNIQUE INDEX users_pkey ON app.users USING btree (id)" },
-        { name: "users_email_idx", columns: "email", is_unique: false, is_primary: false, index_type: "btree", definition: "CREATE INDEX users_email_idx ON app.users USING btree (lower(email))" },
+        {
+          name: "users_pkey",
+          columns: "id",
+          is_unique: true,
+          is_primary: true,
+          index_type: "btree",
+          definition: "CREATE UNIQUE INDEX users_pkey ON app.users USING btree (id)",
+        },
+        {
+          name: "users_email_idx",
+          columns: "email",
+          is_unique: false,
+          is_primary: false,
+          index_type: "btree",
+          definition: "CREATE INDEX users_email_idx ON app.users USING btree (lower(email))",
+        },
       ],
       constraints: [
-        { name: "users_pkey", constraint_type: "PRIMARY KEY", columns: "id", foreign_table: null, foreign_columns: null, definition: "PRIMARY KEY (id)" },
+        {
+          name: "users_pkey",
+          constraint_type: "PRIMARY KEY",
+          columns: "id",
+          foreign_table: null,
+          foreign_columns: null,
+          definition: "PRIMARY KEY (id)",
+        },
       ],
     },
     {
       name: "posts",
-      columns: [col("id", "bigint", { nullable: false, default_value: "nextval('app.posts_id_seq'::regclass)" }), col("user_id", "integer"), col("status", "text", { default_value: "'draft'::text" })],
+      columns: [
+        col("id", "bigint", { nullable: false, default_value: "nextval('app.posts_id_seq'::regclass)" }),
+        col("user_id", "integer"),
+        col("status", "text", { default_value: "'draft'::text" }),
+      ],
       indexes: [],
       constraints: [
-        { name: "posts_user_fk", constraint_type: "FOREIGN KEY", columns: "user_id", foreign_table: "app.users", foreign_columns: "id", definition: "FOREIGN KEY (user_id) REFERENCES app.users(id)" },
+        {
+          name: "posts_user_fk",
+          constraint_type: "FOREIGN KEY",
+          columns: "user_id",
+          foreign_table: "app.users",
+          foreign_columns: "id",
+          definition: "FOREIGN KEY (user_id) REFERENCES app.users(id)",
+        },
       ],
     },
   ],
@@ -50,16 +86,41 @@ const target: SchemaSnapshot = {
     {
       name: "users",
       columns: [
-        col("id", "integer", { nullable: false, default_value: "nextval('staging.users_id_seq'::regclass)", is_primary_key: true }),
+        col("id", "integer", {
+          nullable: false,
+          default_value: "nextval('staging.users_id_seq'::regclass)",
+          is_primary_key: true,
+        }),
         col("email", "character varying", { nullable: true, max_length: 100 }),
         col("legacy", "text"),
       ],
       indexes: [
-        { name: "users_pkey", columns: "id", is_unique: true, is_primary: true, index_type: "btree", definition: "CREATE UNIQUE INDEX users_pkey ON staging.users USING btree (id)" },
-        { name: "users_email_idx", columns: "email", is_unique: false, is_primary: false, index_type: "btree", definition: "CREATE INDEX users_email_idx ON staging.users USING btree (lower(email))" },
+        {
+          name: "users_pkey",
+          columns: "id",
+          is_unique: true,
+          is_primary: true,
+          index_type: "btree",
+          definition: "CREATE UNIQUE INDEX users_pkey ON staging.users USING btree (id)",
+        },
+        {
+          name: "users_email_idx",
+          columns: "email",
+          is_unique: false,
+          is_primary: false,
+          index_type: "btree",
+          definition: "CREATE INDEX users_email_idx ON staging.users USING btree (lower(email))",
+        },
       ],
       constraints: [
-        { name: "users_pkey", constraint_type: "PRIMARY KEY", columns: "id", foreign_table: null, foreign_columns: null, definition: "PRIMARY KEY (id)" },
+        {
+          name: "users_pkey",
+          constraint_type: "PRIMARY KEY",
+          columns: "id",
+          foreign_table: null,
+          foreign_columns: null,
+          definition: "PRIMARY KEY (id)",
+        },
       ],
     },
     { name: "old_stuff", columns: [col("id", "integer")], indexes: [], constraints: [] },
@@ -71,13 +132,22 @@ const { tables, sql } = diffSchemas(source, target);
 
 assert.deepEqual(
   tables.map((t) => [t.table, t.kind]),
-  [["old_links", "removed"], ["old_stuff", "removed"], ["posts", "added"], ["users", "changed"]],
+  [
+    ["old_links", "removed"],
+    ["old_stuff", "removed"],
+    ["posts", "added"],
+    ["users", "changed"],
+  ],
 );
 
 const users = tables.find((t) => t.table === "users")!;
 assert.deepEqual(
   users.changes.map((c) => [c.object, c.name, c.kind]).sort(),
-  [["column", "age", "added"], ["column", "email", "changed"], ["column", "legacy", "removed"]],
+  [
+    ["column", "age", "added"],
+    ["column", "email", "changed"],
+    ["column", "legacy", "removed"],
+  ],
   "schema-qualified index defs and serial defaults in different schemas must not show as changes",
 );
 
@@ -97,12 +167,22 @@ assert.ok(sql.indexOf("CREATE TABLE") < sql.indexOf("ADD CONSTRAINT"));
 const changedIdx = diffSchemas(source, {
   ...source,
   tables: source.tables.map((t) =>
-    t.name !== "users" ? t : { ...t, indexes: t.indexes.map((i) => (i.is_primary ? i : { ...i, definition: i.definition.replace("lower(email)", "email") })) },
+    t.name !== "users"
+      ? t
+      : {
+          ...t,
+          indexes: t.indexes.map((i) =>
+            i.is_primary ? i : { ...i, definition: i.definition.replace("lower(email)", "email") },
+          ),
+        },
   ),
 });
 assert.equal(changedIdx.tables.length, 1);
 assert.equal(changedIdx.tables[0].changes[0].object, "index");
-assert.equal(changedIdx.sql, `DROP INDEX "app"."users_email_idx";\n\nCREATE INDEX users_email_idx ON "app".users USING btree (lower(email));`);
+assert.equal(
+  changedIdx.sql,
+  `DROP INDEX "app"."users_email_idx";\n\nCREATE INDEX users_email_idx ON "app".users USING btree (lower(email));`,
+);
 
 assert.deepEqual(diffSchemas(source, source), { tables: [], sql: "" });
 

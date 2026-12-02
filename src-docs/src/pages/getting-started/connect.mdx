@@ -3,7 +3,7 @@ title: Connect to a database
 description: Add PostgreSQL and SQLite connections, with SSL and SSH tunnels
 ---
 
-import connectForm from "../../images/connect-form.png"
+import connectForm from "../../images/connect-form.png";
 
 # Connect to a database
 
@@ -11,13 +11,13 @@ The connection manager opens when Selekt starts. Click **New Connection**, choos
 
 ## PostgreSQL
 
-| Field | Notes |
-| --- | --- |
-| **Nickname** | Optional. Defaults to `database@host`. |
-| **Host**, **Port** | Port defaults to `5432`. |
-| **Database**, **User** | Required. |
-| **Password** | Optional. Leave empty for trust or `.pgpass` setups. |
-| **SSL Mode** | **Off**, **Prefer**, **Require**, or **Verify** (verifies the server certificate and host name). |
+| Field                  | Notes                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------ |
+| **Nickname**           | Optional. Defaults to `database@host`.                                                           |
+| **Host**, **Port**     | Port defaults to `5432`.                                                                         |
+| **Database**, **User** | Required.                                                                                        |
+| **Password**           | Optional. Leave empty for trust or `.pgpass` setups.                                             |
+| **SSL Mode**           | **Off**, **Prefer**, **Require**, or **Verify** (verifies the server certificate and host name). |
 
 <img src={connectForm} alt="The New Connection form with an SSH tunnel turned on" width={480} className="shot" />
 

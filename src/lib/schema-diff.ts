@@ -66,11 +66,16 @@ function requalifyRefs(def: string, schema: string, to?: string): string {
     unq(s) === schema ? "REFERENCES " : m,
   );
   // simplify: unqualified refs are assumed to live in the diffed schema; FKs into another search_path schema get re-pointed.
-  return to ? stripped.replace(new RegExp(String.raw`REFERENCES (${IDENT})\(`, "g"), `REFERENCES ${qi(to)}.$1(`) : stripped;
+  return to
+    ? stripped.replace(new RegExp(String.raw`REFERENCES (${IDENT})\(`, "g"), `REFERENCES ${qi(to)}.$1(`)
+    : stripped;
 }
 
 function indexDef(def: string, to?: string): string {
-  return def.replace(new RegExp(String.raw` ON (ONLY )?${IDENT}\.`), (_m, only = "") => ` ON ${only}${to ? `${qi(to)}.` : ""}`);
+  return def.replace(
+    new RegExp(String.raw` ON (ONLY )?${IDENT}\.`),
+    (_m, only = "") => ` ON ${only}${to ? `${qi(to)}.` : ""}`,
+  );
 }
 
 function ownIndexes(t: TableSnapshot): IndexInfo[] {
@@ -156,7 +161,8 @@ export function diffSchemas(source: SchemaSnapshot, target: SchemaSnapshot): Sch
       }
     });
 
-    const cKey = (schema: string) => (c: ConstraintInfo) => `${c.constraint_type} ${requalifyRefs(constraintDef(c), schema)}`;
+    const cKey = (schema: string) => (c: ConstraintInfo) =>
+      `${c.constraint_type} ${requalifyRefs(constraintDef(c), schema)}`;
     diffNamed(s.constraints, t.constraints, cKey(source.schema), cKey(ts), (kind, con, a, b) => {
       changes.push({ kind, object: "constraint", name: con, from: b && constraintDef(b), to: a && constraintDef(a) });
       if (b) dropConstraints.push(`ALTER TABLE ${tbl(name)} DROP CONSTRAINT ${qi(con)};`);

@@ -1,13 +1,5 @@
 import { useState } from "react";
-import {
-  X,
-  UploadSimple,
-  CircleNotch,
-  FileText,
-  FileCsv,
-  CheckCircle,
-  FileArrowUp,
-} from "@phosphor-icons/react";
+import { X, UploadSimple, CircleNotch, FileText, FileCsv, CheckCircle, FileArrowUp } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
 import { exportQueryResults } from "@/lib/commands";
 import { useStore } from "@/lib/store";
@@ -51,8 +43,7 @@ export function ExportDialog({ schema, table, sql: sqlProp, label, onClose }: Ex
     setExporting(true);
     setResult(null);
     try {
-      const sql = sqlProp
-        ?? `SELECT * FROM ${isSqlite ? qi(table ?? "") : `${qi(schema ?? "")}.${qi(table ?? "")}`}`;
+      const sql = sqlProp ?? `SELECT * FROM ${isSqlite ? qi(table ?? "") : `${qi(schema ?? "")}.${qi(table ?? "")}`}`;
       const exportFormat = format === "sql" ? "sql" : format;
       const res = await exportQueryResults(
         connId,

@@ -1,13 +1,6 @@
 import { EditorSelection } from "@codemirror/state";
 import type { Command, EditorView } from "@codemirror/view";
-import {
-  completionState,
-  setInputFocus,
-  setInputValue,
-  setLoading,
-  showCompletion,
-  showInput,
-} from "./state";
+import { completionState, setInputFocus, setInputValue, setLoading, showCompletion, showInput } from "./state";
 
 export const showAiEditInput: Command = (view: EditorView) => {
   const { state } = view;

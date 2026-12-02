@@ -17,10 +17,7 @@ export function Themes() {
     <Reveal as="section" className="themes-section">
       <div className="container">
         <div className="section-label">Personalize</div>
-        <h2
-          className="section-title"
-          style={{ textAlign: "center", marginInline: "auto" }}
-        >
+        <h2 className="section-title" style={{ textAlign: "center", marginInline: "auto" }}>
           Choose your accent
         </h2>
         <p
@@ -32,9 +29,8 @@ export function Themes() {
             lineHeight: 1.7,
           }}
         >
-          Nine carefully tuned accent palettes, each with matching syntax
-          highlighting, selection colors, and glow effects. All on the same warm
-          dark canvas.
+          Nine carefully tuned accent palettes, each with matching syntax highlighting, selection colors, and glow
+          effects. All on the same warm dark canvas.
         </p>
 
         <div className="theme-swatches">
@@ -44,9 +40,7 @@ export function Themes() {
                 className="theme-swatch"
                 style={{
                   background: s.color,
-                  borderColor: s.active
-                    ? "var(--accent-bright)"
-                    : "transparent",
+                  borderColor: s.active ? "var(--accent-bright)" : "transparent",
                 }}
               />
               <span className="theme-swatch-name">{s.name}</span>

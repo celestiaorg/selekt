@@ -6,7 +6,10 @@ use crate::types::{AiRequest, DbKind};
 /// cache it (and resumed sessions keep their cached prefix). What changes per turn
 /// (selected schema, open view/table, editor state) is returned as the turn's context,
 /// sent after the prompt via [`with_context`].
-pub(crate) fn build_ai_prompts(request: &AiRequest, active_table_detail: Option<&str>) -> (String, Option<String>) {
+pub(crate) fn build_ai_prompts(
+    request: &AiRequest,
+    active_table_detail: Option<&str>,
+) -> (String, Option<String>) {
     let is_sqlite = request.db_type == DbKind::Sqlite;
     let db_intro = if is_sqlite {
         "You are Selekt — an expert SQLite engineer, relational database designer, and \
@@ -46,8 +49,7 @@ pub(crate) fn build_ai_prompts(request: &AiRequest, active_table_detail: Option<
     let mut system_parts = format!(
         "{}\
          DATABASE SCHEMA:\n{}",
-        db_intro,
-        request.schema_context
+        db_intro, request.schema_context
     );
 
     system_parts.push_str(
@@ -177,7 +179,10 @@ pub(crate) fn build_ai_prompts(request: &AiRequest, active_table_detail: Option<
         (None, None) => {}
     }
     if let Some(detail) = active_table_detail {
-        context.push(format!("Active table detail (the table the user is viewing):\n{}", detail.trim()));
+        context.push(format!(
+            "Active table detail (the table the user is viewing):\n{}",
+            detail.trim()
+        ));
     }
     if let Some(query) = set(&request.current_query) {
         context.push(format!("Current query:\n```sql\n{}\n```", query));
@@ -186,9 +191,15 @@ pub(crate) fn build_ai_prompts(request: &AiRequest, active_table_detail: Option<
         context.push(format!("Error message:\n{}", error));
     }
     if let Some(preview) = set(&request.query_result_preview) {
-        context.push(format!("Current query results (first rows):\n```\n{}\n```", preview));
+        context.push(format!(
+            "Current query results (first rows):\n```\n{}\n```",
+            preview
+        ));
     }
-    (system_parts, Some(context.join("\n\n")).filter(|c| !c.is_empty()))
+    (
+        system_parts,
+        Some(context.join("\n\n")).filter(|c| !c.is_empty()),
+    )
 }
 
 /// The user message as sent: the prompt, then its `<context>` block. Replays rebuild it
@@ -254,7 +265,12 @@ pub(crate) fn build_lightweight_context(listing: &str) -> String {
 
 // ─── AI Natural-Language Filter ───
 
-pub(crate) fn build_filter_system_prompt(schema: &str, table: &str, schema_context: &str, kind: DbKind) -> String {
+pub(crate) fn build_filter_system_prompt(
+    schema: &str,
+    table: &str,
+    schema_context: &str,
+    kind: DbKind,
+) -> String {
     let db_name = kind.label();
     let is_sqlite = kind == DbKind::Sqlite;
     let table_ref = if is_sqlite {

@@ -138,7 +138,9 @@ fn parse_invokes(block: &str, calls: &mut Vec<(String, Value)>) {
             let pname = extract_xml_attr(pafter, "name").unwrap_or_default();
             let Some(gt) = pafter.find('>') else { break };
             let vstart = &pafter[gt + 1..];
-            let Some(pe) = vstart.find("</parameter>") else { break };
+            let Some(pe) = vstart.find("</parameter>") else {
+                break;
+            };
             if !pname.is_empty() {
                 obj.insert(pname, Value::String(unescape_xml(vstart[..pe].trim())));
             }
@@ -194,7 +196,12 @@ pub(super) async fn run(
         .arg(prompt)
         .arg("--system-prompt")
         .arg(turn.system)
-        .args(["--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
+        .args([
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
+        ]);
     match turn.session {
         Session::Ephemeral => cmd.arg("--no-session-persistence"),
         Session::Start => cmd.arg("--session-id").arg(&claude_session),
@@ -227,16 +234,27 @@ pub(super) async fn run(
         cmd.env("ENABLE_TOOL_SEARCH", "false");
         // `mcp__selekt` is the documented server-scope allow rule, which
         // auto-approves every selekt tool in non-interactive (`-p`) mode.
-        cmd.arg("--mcp-config").arg(&mcp_config_path)
+        cmd.arg("--mcp-config")
+            .arg(&mcp_config_path)
             .arg("--strict-mcp-config")
-            .arg("--allowedTools").arg("mcp__selekt");
+            .arg("--allowedTools")
+            .arg("mcp__selekt");
     }
 
     if let Some(f) = turn.tools.as_ref().and_then(|s| s.toolset.finish()) {
         cmd.arg("--json-schema").arg(f.tool.schema().to_string());
     }
 
-    log::info!("[AI] Spawning Claude CLI: {} session={:?} --tools ''{}", path, turn.session, if mcp.is_some() { " --mcp-config <path> --strict-mcp-config --allowedTools mcp__selekt" } else { "" });
+    log::info!(
+        "[AI] Spawning Claude CLI: {} session={:?} --tools ''{}",
+        path,
+        turn.session,
+        if mcp.is_some() {
+            " --mcp-config <path> --strict-mcp-config --allowedTools mcp__selekt"
+        } else {
+            ""
+        }
+    );
     let mut child = spawn(cmd, std::process::Stdio::null())?;
     let stderr_task = drain_stderr(&mut child);
     let mut lines = BufReader::new(child.stdout.take().ok_or("Failed to capture stdout")?).lines();
@@ -265,7 +283,11 @@ pub(super) async fn run(
         let json: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
             Err(e) => {
-                log::warn!("[AI] Claude CLI non-JSON output: {} (parse err: {})", truncate_utf8(&line, 200), e);
+                log::warn!(
+                    "[AI] Claude CLI non-JSON output: {} (parse err: {})",
+                    truncate_utf8(&line, 200),
+                    e
+                );
                 continue;
             }
         };
@@ -304,7 +326,12 @@ pub(super) async fn run(
                             let (prose, _) = strip_tool_call_xml(text);
                             if !streamed_any_text && !prose.is_empty() {
                                 full_content.push_str(&prose);
-                                send(on_event, AiStreamEvent::Delta { content: prose.clone() });
+                                send(
+                                    on_event,
+                                    AiStreamEvent::Delta {
+                                        content: prose.clone(),
+                                    },
+                                );
                             }
                             if !prose.trim().is_empty() {
                                 record(&|r| r.text(&prose));
@@ -315,11 +342,19 @@ pub(super) async fn run(
                             let sig = block["signature"].as_str().unwrap_or("");
                             record(&|r| r.signed_thinking(thinking, sig));
                         }
-                        "redacted_thinking" => record(&|r| r.raw("redacted_thinking", json!({"data": block["data"]}))),
+                        "redacted_thinking" => {
+                            record(&|r| r.raw("redacted_thinking", json!({"data": block["data"]})))
+                        }
                         "tool_use" => {
                             let name = block["name"].as_str().unwrap_or("unknown");
                             let name = name.strip_prefix("mcp__selekt__").unwrap_or(name);
-                            record(&|r| r.tool_use(block["id"].as_str().unwrap_or(""), name, block["input"].clone()));
+                            record(&|r| {
+                                r.tool_use(
+                                    block["id"].as_str().unwrap_or(""),
+                                    name,
+                                    block["input"].clone(),
+                                )
+                            });
                         }
                         _ => {}
                     }
@@ -334,7 +369,8 @@ pub(super) async fn run(
                     }
                     let content = match &block["content"] {
                         Value::String(s) => s.clone(),
-                        Value::Array(parts) => parts.iter()
+                        Value::Array(parts) => parts
+                            .iter()
                             .filter_map(|p| p["text"].as_str())
                             .collect::<Vec<_>>()
                             .join("\n"),
@@ -405,11 +441,30 @@ pub(super) async fn run(
             for (name, input) in &text_tool_calls {
                 let tool_id = format!("txt-{}", uuid::Uuid::now_v7());
                 record(&|r| r.tool_use(&tool_id, name, input.clone()));
-                send(on_event, AiStreamEvent::ToolCall { name: name.clone(), input: input.to_string() });
-                let result = tools::execute(scope.app, scope.connection_id, scope.toolset, name, input, on_event)
-                    .await
-                    .unwrap_or_else(|e| format!("Error: {}", e));
-                send(on_event, AiStreamEvent::ToolResult { name: name.clone(), summary: truncate_utf8(&result, 200) });
+                send(
+                    on_event,
+                    AiStreamEvent::ToolCall {
+                        name: name.clone(),
+                        input: input.to_string(),
+                    },
+                );
+                let result = tools::execute(
+                    scope.app,
+                    scope.connection_id,
+                    scope.toolset,
+                    name,
+                    input,
+                    on_event,
+                )
+                .await
+                .unwrap_or_else(|e| format!("Error: {}", e));
+                send(
+                    on_event,
+                    AiStreamEvent::ToolResult {
+                        name: name.clone(),
+                        summary: truncate_utf8(&result, 200),
+                    },
+                );
                 record(&|r| r.tool_result(&tool_id, &result, result.starts_with("Error: ")));
             }
         }
@@ -443,7 +498,11 @@ pub(super) async fn run(
         Session::Ephemeral => None,
         _ => Some(claude_session),
     };
-    Ok(Reply { text: structured.unwrap_or(full_content), usage, session })
+    Ok(Reply {
+        text: structured.unwrap_or(full_content),
+        usage,
+        session,
+    })
 }
 
 /// Signed-in account and the model aliases Claude Code accepts.
@@ -456,7 +515,9 @@ pub(super) async fn status(
     if !out.status.success() || json["loggedIn"] == false {
         return Err(signed_out());
     }
-    let detail = json["email"].as_str().map(|e| format!("Signed in as {}", e));
+    let detail = json["email"]
+        .as_str()
+        .map(|e| format!("Signed in as {}", e));
     // Family aliases always track the newest model.
     let models = [
         ("sonnet", "Sonnet (latest)"),
@@ -468,5 +529,8 @@ pub(super) async fn status(
         ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
         ("claude-haiku-5-5", "Claude Haiku 5.5"),
     ];
-    Ok((detail, models.iter().map(|(v, l)| AgentModel::new(v, l)).collect()))
+    Ok((
+        detail,
+        models.iter().map(|(v, l)| AgentModel::new(v, l)).collect(),
+    ))
 }

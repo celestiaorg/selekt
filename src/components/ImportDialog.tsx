@@ -1,13 +1,5 @@
 import { useState } from "react";
-import {
-  X,
-  DownloadSimple,
-  CircleNotch,
-  FileText,
-  FileCsv,
-  CheckCircle,
-  WarningCircle,
-} from "@phosphor-icons/react";
+import { X, DownloadSimple, CircleNotch, FileText, FileCsv, CheckCircle, WarningCircle } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
 import { open } from "@tauri-apps/plugin-dialog";
 import { importData } from "@/lib/commands";
@@ -85,7 +77,10 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
           <div>
             <h2 className="text-[14px] font-semibold text-text">Import Data</h2>
             <p className="text-small text-text-3 mt-0.5">
-              into <span className="text-accent font-medium">{schema}.{table}</span>
+              into{" "}
+              <span className="text-accent font-medium">
+                {schema}.{table}
+              </span>
             </p>
           </div>
           <button
@@ -208,11 +203,11 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
 
           {/* Result */}
           {result && (
-            <div className={`flex items-start gap-3 p-3 rounded border animate-fade-in ${
-              result.errors.length > 0
-                ? "border-warning/25 bg-warning/5"
-                : "border-ok/25 bg-ok-soft"
-            }`}>
+            <div
+              className={`flex items-start gap-3 p-3 rounded border animate-fade-in ${
+                result.errors.length > 0 ? "border-warning/25 bg-warning/5" : "border-ok/25 bg-ok-soft"
+              }`}
+            >
               {result.errors.length > 0 ? (
                 <WarningCircle size={14} weight="fill" className="text-warning shrink-0 mt-0.5" />
               ) : (
@@ -226,7 +221,9 @@ export function ImportDialog({ schema, table, onClose, onComplete }: ImportDialo
                 {result.errors.length > 0 && (
                   <div className="text-text-3 space-y-0.5 font-mono">
                     {result.errors.slice(0, 5).map((e, i) => (
-                      <div key={i} className="truncate">{e}</div>
+                      <div key={i} className="truncate">
+                        {e}
+                      </div>
                     ))}
                     {result.errors.length > 5 && (
                       <div className="text-text-4">...and {result.errors.length - 5} more</div>

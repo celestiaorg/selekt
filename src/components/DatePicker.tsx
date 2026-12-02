@@ -8,7 +8,8 @@ const parse = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
 const monthStart = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
-const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) => d.toLocaleDateString(undefined, { timeZone: "UTC", ...opts });
+const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) =>
+  d.toLocaleDateString(undefined, { timeZone: "UTC", ...opts });
 
 function addMonths(d: Date, n: number) {
   const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
@@ -21,7 +22,9 @@ function today() {
   return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()));
 }
 
-const WEEKDAYS = Array.from({ length: 7 }, (_, i) => fmt(addDays(new Date("2023-01-01T00:00:00Z"), i), { weekday: "narrow" }));
+const WEEKDAYS = Array.from({ length: 7 }, (_, i) =>
+  fmt(addDays(new Date("2023-01-01T00:00:00Z"), i), { weekday: "narrow" }),
+);
 
 /** Date field matching `Select`; value and onChange use "YYYY-MM-DD", "" means no date. */
 export function DatePicker({
@@ -137,11 +140,21 @@ export function DatePicker({
             className="fixed z-[70] rounded-lg border border-line bg-panel shadow-[0_12px_40px_rgba(0,0,0,0.5)] animate-scale-in p-2"
           >
             <div className="flex items-center justify-between mb-1">
-              <button type="button" aria-label="Previous month" onClick={() => setFocus(addMonths(focus, -1))} className={navClass}>
+              <button
+                type="button"
+                aria-label="Previous month"
+                onClick={() => setFocus(addMonths(focus, -1))}
+                className={navClass}
+              >
                 <CaretLeft size={12} weight="bold" />
               </button>
               <span className="text-body font-medium text-text">{fmt(view, { month: "long", year: "numeric" })}</span>
-              <button type="button" aria-label="Next month" onClick={() => setFocus(addMonths(focus, 1))} className={navClass}>
+              <button
+                type="button"
+                aria-label="Next month"
+                onClick={() => setFocus(addMonths(focus, 1))}
+                className={navClass}
+              >
                 <CaretRight size={12} weight="bold" />
               </button>
             </div>

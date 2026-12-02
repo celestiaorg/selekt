@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { compareCells, formatNumber, toNumber } from "./number-format.ts";
 
 const fmt = (v: number, f?: string, compact?: boolean) =>
-  new Intl.NumberFormat(undefined, f === "percent" ? { style: "percent", maximumFractionDigits: 1 } : compact ? { notation: "compact", maximumFractionDigits: 1 } : { maximumFractionDigits: 2 }).format(v);
+  new Intl.NumberFormat(
+    undefined,
+    f === "percent"
+      ? { style: "percent", maximumFractionDigits: 1 }
+      : compact
+        ? { notation: "compact", maximumFractionDigits: 1 }
+        : { maximumFractionDigits: 2 },
+  ).format(v);
 
 assert.equal(toNumber(" 12.5 "), 12.5);
 assert.equal(toNumber(""), null);

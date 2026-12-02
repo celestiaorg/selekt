@@ -1,8 +1,4 @@
-import type {
-  CompletionContext,
-  CompletionResult,
-  Completion,
-} from "@codemirror/autocomplete";
+import type { CompletionContext, CompletionResult, Completion } from "@codemirror/autocomplete";
 
 type SchemaMap = Record<string, string[]>;
 
@@ -250,18 +246,14 @@ function extractTableRefs(sql: string, knownTables: Set<string>): TableRef[] {
   const refs: TableRef[] = [];
   const seen = new Set<string>();
 
-  const pattern =
-    /\b(?:FROM|JOIN|UPDATE)\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?/gi;
+  const pattern = /\b(?:FROM|JOIN|UPDATE)\s+(\w+)(?:\s+(?:AS\s+)?(\w+))?/gi;
   let m;
   while ((m = pattern.exec(cleaned)) !== null) {
     const table = m[1];
     if (!knownTables.has(table)) continue;
 
     const candidate = m[2];
-    const alias =
-      candidate && !KEYWORD_SET.has(candidate.toUpperCase())
-        ? candidate
-        : undefined;
+    const alias = candidate && !KEYWORD_SET.has(candidate.toUpperCase()) ? candidate : undefined;
     const key = `${table}:${alias ?? ""}`;
     if (!seen.has(key)) {
       seen.add(key);
@@ -272,12 +264,7 @@ function extractTableRefs(sql: string, knownTables: Set<string>): TableRef[] {
   return refs;
 }
 
-function resolveRef(
-  ref: string,
-  sql: string,
-  schema: SchemaMap,
-  knownTables: Set<string>
-): string | null {
+function resolveRef(ref: string, sql: string, schema: SchemaMap, knownTables: Set<string>): string | null {
   const lower = ref.toLowerCase();
   for (const t of Object.keys(schema)) {
     if (t.toLowerCase() === lower) return t;
@@ -362,11 +349,7 @@ export function createSqlCompletionSource(schema: SchemaMap) {
     const hasPrefix = word.text.length > 0;
     const clause = detectClause(stmtBefore);
 
-    const wantsTables =
-      clause === "from" ||
-      clause === "join" ||
-      clause === "update" ||
-      clause === "into";
+    const wantsTables = clause === "from" || clause === "join" || clause === "update" || clause === "into";
 
     const wantsColumns =
       clause === "select" ||
@@ -383,8 +366,7 @@ export function createSqlCompletionSource(schema: SchemaMap) {
     // No prefix and not explicitly triggered → only show in smart contexts
     if (!hasPrefix && !context.explicit) {
       if (wantsTables) return { from: word.from, options: tableCompletions };
-      if (wantsColumns && cols.length > 0)
-        return { from: word.from, options: cols };
+      if (wantsColumns && cols.length > 0) return { from: word.from, options: cols };
       return null;
     }
 

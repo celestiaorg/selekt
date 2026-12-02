@@ -76,10 +76,8 @@ export default function App() {
             title="Describe it, generate it"
             description={
               <>
-                Hit <code>Cmd+I</code> to open a prompt bar right in the
-                editor. Describe what you need in plain English and AI generates
-                the full query. Read-only queries can auto-run so you see
-                results instantly.
+                Hit <code>Cmd+I</code> to open a prompt bar right in the editor. Describe what you need in plain English
+                and AI generates the full query. Read-only queries can auto-run so you see results instantly.
               </>
             }
             reversed
@@ -99,9 +97,8 @@ export default function App() {
             title="Edit SQL with a prompt"
             description={
               <>
-                Select SQL, hit <code>Cmd+K</code>, describe your change. AI
-                rewrites the selection inline and shows a diff with new lines
-                highlighted in green. Accept or reject with a keystroke.
+                Select SQL, hit <code>Cmd+K</code>, describe your change. AI rewrites the selection inline and shows a
+                diff with new lines highlighted in green. Accept or reject with a keystroke.
               </>
             }
             imageSrc="images/cmd-k-post-gen.png"
@@ -120,10 +117,9 @@ export default function App() {
             title="Filter in plain English"
             description={
               <>
-                Type &ldquo;shipped orders over $200&rdquo; in the filter bar
-                and AI resolves it to a proper WHERE clause. The generated SQL is
-                shown inline so you can verify exactly what&#8217;s running. Or
-                just type raw SQL; the bar accepts both.
+                Type &ldquo;shipped orders over $200&rdquo; in the filter bar and AI resolves it to a proper WHERE
+                clause. The generated SQL is shown inline so you can verify exactly what&#8217;s running. Or just type
+                raw SQL; the bar accepts both.
               </>
             }
             imageSrc="images/nl-filter.png"

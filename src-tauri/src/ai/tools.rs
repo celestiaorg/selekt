@@ -153,7 +153,12 @@ pub enum Toolset {
     Filter,
 }
 
-const INVESTIGATE: &[&str] = &["run_readonly_query", "describe_table", "list_tables", "list_schemas"];
+const INVESTIGATE: &[&str] = &[
+    "run_readonly_query",
+    "describe_table",
+    "list_tables",
+    "list_schemas",
+];
 
 /// How a structured turn returns its answer: by calling `tool` (OpenAI), or,
 /// for agents without that tool, as JSON text as asked by `text_hint`.
@@ -179,7 +184,8 @@ const RESOLVE_QUERY: Finish = Finish {
 const RESOLVE_FILTER: Finish = Finish {
     tool: Tool {
         name: "resolve_filter",
-        description: "Return the final filter query. MUST be called exactly once to deliver the result.",
+        description:
+            "Return the final filter query. MUST be called exactly once to deliver the result.",
         input_schema: r#"{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}"#,
     },
     text_hint: "Respond with ONLY a JSON object containing \"sql\" (the full SELECT query) \
@@ -222,25 +228,38 @@ pub(crate) async fn execute(
     let conn = db.lock().await.get_conn(connection_id)?;
 
     match tool_name {
-        "open_table" | "open_table_structure" | "create_query_tab" | "set_editor_sql"
-        | "switch_tab" | "switch_schema" | "copy_results"
-        | "filter_table" | "sort_table" => {
-            send(on_event, AiStreamEvent::UiAction {
-                action: tool_name.to_string(),
-                params: tool_input.to_string(),
-            });
+        "open_table"
+        | "open_table_structure"
+        | "create_query_tab"
+        | "set_editor_sql"
+        | "switch_tab"
+        | "switch_schema"
+        | "copy_results"
+        | "filter_table"
+        | "sort_table" => {
+            send(
+                on_event,
+                AiStreamEvent::UiAction {
+                    action: tool_name.to_string(),
+                    params: tool_input.to_string(),
+                },
+            );
             let label = tool_name.replace('_', " ");
-            Ok(format!("Done. UI action '{}' dispatched to the app.", label))
+            Ok(format!(
+                "Done. UI action '{}' dispatched to the app.",
+                label
+            ))
         }
 
         "run_sql" => {
-            let sql = tool_input["sql"]
-                .as_str()
-                .ok_or("Missing sql parameter")?;
-            send(on_event, AiStreamEvent::UiAction {
-                action: "run_sql".to_string(),
-                params: tool_input.to_string(),
-            });
+            let sql = tool_input["sql"].as_str().ok_or("Missing sql parameter")?;
+            send(
+                on_event,
+                AiStreamEvent::UiAction {
+                    action: "run_sql".to_string(),
+                    params: tool_input.to_string(),
+                },
+            );
             conn.run_sql_text(sql).await
         }
 
@@ -248,55 +267,81 @@ pub(crate) async fn execute(
             if tool_input["sql"].as_str().is_none() {
                 return Err("Missing sql parameter".into());
             }
-            if tool_input["type"].as_str().map_or(true, |t| t == "markdown") {
+            if tool_input["type"]
+                .as_str()
+                .map_or(true, |t| t == "markdown")
+            {
                 return Err("type must be one of kpi, chart, table, pivot, heatmap, map".into());
             }
             let spec = serde_json::json!({"blocks": [tool_input]});
-            let (mut result, _) = report::run_report(&db, connection_id, &spec, &serde_json::json!({})).await;
+            let (mut result, _) =
+                report::run_report(&db, connection_id, &spec, &serde_json::json!({})).await;
             let block = result["blocks"][0].take();
             if let Some(e) = block["error"].as_str() {
                 return Err(format!("Query error: {}", e));
             }
             let total = block["total_rows"].as_u64().unwrap_or(0) as usize;
-            let columns = block["columns"].as_array().into_iter().flatten()
-                .filter_map(|c| c.as_str()).collect::<Vec<_>>().join(", ");
-            send(on_event, AiStreamEvent::UiAction {
-                action: "show_widget".to_string(),
-                params: block.to_string(),
-            });
+            let columns = block["columns"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            send(
+                on_event,
+                AiStreamEvent::UiAction {
+                    action: "show_widget".to_string(),
+                    params: block.to_string(),
+                },
+            );
             if total > REPORT_ROW_LIMIT {
                 Ok(format!(
                     "Widget rendered with only the first {} rows; the query returned more, so it is partial. Aggregate in SQL to show the full result. Columns: {}",
                     REPORT_ROW_LIMIT, columns
                 ))
             } else {
-                Ok(format!("Widget rendered from {} rows. Columns: {}", total, columns))
+                Ok(format!(
+                    "Widget rendered from {} rows. Columns: {}",
+                    total, columns
+                ))
             }
         }
 
         "create_report" => {
             let title = tool_input["title"].as_str().unwrap_or("Report");
-            if !tool_input["blocks"].as_array().is_some_and(|b| b.iter().all(|b| b.is_object())) {
+            if !tool_input["blocks"]
+                .as_array()
+                .is_some_and(|b| b.iter().all(|b| b.is_object()))
+            {
                 return Err("blocks must be an array of block objects".into());
             }
             let app_db = app.state::<AppDb>();
-            let existing = tool_input["report_id"].as_str()
+            let existing = tool_input["report_id"]
+                .as_str()
                 .and_then(|id| app_db.get_report(id).ok().flatten())
                 .filter(|r| r.connection_id == connection_id);
-            let id = existing.as_ref().map_or_else(|| uuid::Uuid::new_v4().to_string(), |r| r.id.clone());
+            let id = existing
+                .as_ref()
+                .map_or_else(|| uuid::Uuid::new_v4().to_string(), |r| r.id.clone());
             let mut spec = tool_input.clone();
             if let Some(o) = spec.as_object_mut() {
                 o.remove("report_id");
             }
             report::ensure_block_ids(&mut spec);
             let filter_values = serde_json::json!({});
-            let (result, notes) = report::run_report(&db, connection_id, &spec, &filter_values).await;
-            app_db.save_report(&id, connection_id, title, &spec, &filter_values, &result)
+            let (result, notes) =
+                report::run_report(&db, connection_id, &spec, &filter_values).await;
+            app_db
+                .save_report(&id, connection_id, title, &spec, &filter_values, &result)
                 .map_err(|e| e.to_string())?;
-            send(on_event, AiStreamEvent::UiAction {
-                action: "show_report".to_string(),
-                params: serde_json::json!({"id": id, "title": title}).to_string(),
-            });
+            send(
+                on_event,
+                AiStreamEvent::UiAction {
+                    action: "show_report".to_string(),
+                    params: serde_json::json!({"id": id, "title": title}).to_string(),
+                },
+            );
             Ok(format!(
                 "Report \"{}\" {} (report_id: {}). Use edit_report with these block ids for follow-up changes.\n{}",
                 title,
@@ -309,21 +354,33 @@ pub(crate) async fn execute(
         "get_report" => {
             let app_db = app.state::<AppDb>();
             let Some(id) = tool_input["report_id"].as_str().filter(|s| !s.is_empty()) else {
-                let list = app_db.list_reports(connection_id).map_err(|e| e.to_string())?;
+                let list = app_db
+                    .list_reports(connection_id)
+                    .map_err(|e| e.to_string())?;
                 if list.is_empty() {
                     return Ok("No saved reports for this connection.".into());
                 }
-                let lines: Vec<String> = list.iter()
+                let lines: Vec<String> = list
+                    .iter()
                     .map(|r| format!("{}  \"{}\"  (updated {})", r.id, r.title, r.updated_at))
                     .collect();
                 return Ok(format!("Saved reports:\n{}", lines.join("\n")));
             };
-            let report = app_db.get_report(id).map_err(|e| e.to_string())?
+            let report = app_db
+                .get_report(id)
+                .map_err(|e| e.to_string())?
                 .filter(|r| r.connection_id == connection_id)
                 .ok_or_else(|| format!("No report {} on this connection", id))?;
             let mut spec = report.spec.clone();
             if report::ensure_block_ids(&mut spec) {
-                app_db.update_report_if_unchanged(&report, &report.title, &spec, &report.filter_values, &report.result)
+                app_db
+                    .update_report_if_unchanged(
+                        &report,
+                        &report.title,
+                        &spec,
+                        &report.filter_values,
+                        &report.result,
+                    )
                     .map_err(|e| e.to_string())?;
             }
             Ok(format!(
@@ -334,35 +391,60 @@ pub(crate) async fn execute(
         }
 
         "edit_report" => {
-            let id = tool_input["report_id"].as_str().ok_or("Missing report_id")?;
-            let ops = tool_input["ops"].as_array().filter(|o| !o.is_empty()).ok_or("Missing ops")?;
+            let id = tool_input["report_id"]
+                .as_str()
+                .ok_or("Missing report_id")?;
+            let ops = tool_input["ops"]
+                .as_array()
+                .filter(|o| !o.is_empty())
+                .ok_or("Missing ops")?;
             let app_db = app.state::<AppDb>();
             for _ in 0..REPORT_SAVE_ATTEMPTS {
-                let report = app_db.get_report(id).map_err(|e| e.to_string())?
+                let report = app_db
+                    .get_report(id)
+                    .map_err(|e| e.to_string())?
                     .filter(|r| r.connection_id == connection_id)
                     .ok_or_else(|| format!("No report {} on this connection", id))?;
                 let spec = report::apply_report_ops(&report.spec, ops)?;
                 let title = spec["title"].as_str().unwrap_or(&report.title).to_string();
-                let (result, notes) = report::run_report(&db, connection_id, &spec, &report.filter_values).await;
-                if !app_db.update_report_if_unchanged(&report, &title, &spec, &report.filter_values, &result)
+                let (result, notes) =
+                    report::run_report(&db, connection_id, &spec, &report.filter_values).await;
+                if !app_db
+                    .update_report_if_unchanged(
+                        &report,
+                        &title,
+                        &spec,
+                        &report.filter_values,
+                        &result,
+                    )
                     .map_err(|e| e.to_string())?
                 {
                     continue;
                 }
-                send(on_event, AiStreamEvent::UiAction {
-                    action: "show_report".to_string(),
-                    params: serde_json::json!({"id": id, "title": title}).to_string(),
-                });
-                return Ok(format!("Applied {} edit(s) to \"{}\". Blocks now:\n{}", ops.len(), title, notes.join("\n")));
+                send(
+                    on_event,
+                    AiStreamEvent::UiAction {
+                        action: "show_report".to_string(),
+                        params: serde_json::json!({"id": id, "title": title}).to_string(),
+                    },
+                );
+                return Ok(format!(
+                    "Applied {} edit(s) to \"{}\". Blocks now:\n{}",
+                    ops.len(),
+                    title,
+                    notes.join("\n")
+                ));
             }
             Err(REPORT_BUSY.into())
         }
 
         "export_csv" | "export_json" => {
-            let sql = tool_input["sql"]
-                .as_str()
-                .ok_or("Missing sql parameter")?;
-            let format = if tool_name == "export_json" { "json" } else { "csv" };
+            let sql = tool_input["sql"].as_str().ok_or("Missing sql parameter")?;
+            let format = if tool_name == "export_json" {
+                "json"
+            } else {
+                "csv"
+            };
 
             let (columns, all_rows) = conn.export_rows(sql).await?;
             if all_rows.is_empty() {
@@ -370,22 +452,34 @@ pub(crate) async fn execute(
             }
 
             let (content, ext, filter_name) = if format == "json" {
-                let json_rows: Vec<Value> = all_rows.iter().map(|row| {
-                    let mut obj = serde_json::Map::new();
-                    for (i, col) in columns.iter().enumerate() {
-                        obj.insert(col.clone(), Value::String(row[i].clone()));
-                    }
-                    Value::Object(obj)
-                }).collect();
-                (serde_json::to_string_pretty(&json_rows).unwrap_or_default(), "json", "JSON")
+                let json_rows: Vec<Value> = all_rows
+                    .iter()
+                    .map(|row| {
+                        let mut obj = serde_json::Map::new();
+                        for (i, col) in columns.iter().enumerate() {
+                            obj.insert(col.clone(), Value::String(row[i].clone()));
+                        }
+                        Value::Object(obj)
+                    })
+                    .collect();
+                (
+                    serde_json::to_string_pretty(&json_rows).unwrap_or_default(),
+                    "json",
+                    "JSON",
+                )
             } else {
                 let mut csv = columns.join(",") + "\n";
                 for row in &all_rows {
-                    let line: Vec<String> = row.iter().map(|v| {
-                        if v.contains(',') || v.contains('"') || v.contains('\n') {
-                            format!("\"{}\"", v.replace('"', "\"\""))
-                        } else { v.clone() }
-                    }).collect();
+                    let line: Vec<String> = row
+                        .iter()
+                        .map(|v| {
+                            if v.contains(',') || v.contains('"') || v.contains('\n') {
+                                format!("\"{}\"", v.replace('"', "\"\""))
+                            } else {
+                                v.clone()
+                            }
+                        })
+                        .collect();
                     csv.push_str(&line.join(","));
                     csv.push('\n');
                 }
@@ -393,7 +487,9 @@ pub(crate) async fn execute(
             };
 
             use tauri_plugin_dialog::DialogExt;
-            let file_path = app.dialog().file()
+            let file_path = app
+                .dialog()
+                .file()
                 .set_title(&format!("Export as {}", filter_name))
                 .add_filter(filter_name, &[ext])
                 .set_file_name(&format!("export.{}", ext))
@@ -402,7 +498,12 @@ pub(crate) async fn execute(
             match file_path {
                 Some(path) => {
                     std::fs::write(path.as_path().unwrap(), &content).map_err(|e| e.to_string())?;
-                    Ok(format!("Exported {} rows as {} ({} bytes)", all_rows.len(), filter_name, content.len()))
+                    Ok(format!(
+                        "Exported {} rows as {} ({} bytes)",
+                        all_rows.len(),
+                        filter_name,
+                        content.len()
+                    ))
                 }
                 None => Ok("Export cancelled by user".to_string()),
             }
@@ -432,16 +533,12 @@ pub(crate) async fn execute(
         }
 
         "run_readonly_query" => {
-            let sql = tool_input["sql"]
-                .as_str()
-                .ok_or("Missing sql parameter")?;
+            let sql = tool_input["sql"].as_str().ok_or("Missing sql parameter")?;
             conn.readonly_query_text(sql).await
         }
 
         "explain_query" => {
-            let sql = tool_input["sql"]
-                .as_str()
-                .ok_or("Missing sql parameter")?;
+            let sql = tool_input["sql"].as_str().ok_or("Missing sql parameter")?;
             conn.explain_text(sql).await
         }
 
@@ -478,7 +575,15 @@ mod tests {
         assert_eq!(TOOLS.len(), 22);
         let names = |s: Toolset| s.tools().map(|t| t.name).collect::<Vec<_>>();
         assert_eq!(names(Toolset::Full).len(), TOOLS.len());
-        assert_eq!(names(Toolset::Generate), ["run_readonly_query", "list_schemas", "list_tables", "describe_table"]);
+        assert_eq!(
+            names(Toolset::Generate),
+            [
+                "run_readonly_query",
+                "list_schemas",
+                "list_tables",
+                "describe_table"
+            ]
+        );
         assert_eq!(names(Toolset::Generate), names(Toolset::Filter));
         assert!(!Toolset::Filter.allows("run_sql"));
     }

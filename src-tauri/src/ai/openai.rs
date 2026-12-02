@@ -41,13 +41,25 @@ impl Reply {
 
 pub(super) async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<super::Reply, String> {
     let mut usage = TokenUsage::default();
-    let done = |text: String, usage: TokenUsage| super::Reply { text, usage, session: None };
+    let done = |text: String, usage: TokenUsage| super::Reply {
+        text,
+        usage,
+        session: None,
+    };
     let streaming = turn.on_event.is_some();
     let finish = turn.tools.as_ref().and_then(|s| s.toolset.finish());
-    let (default_model, temperature) = if streaming { ("gpt-4o", 0.3) } else { ("gpt-4o-mini", 0.2) };
+    let (default_model, temperature) = if streaming {
+        ("gpt-4o", 0.3)
+    } else {
+        ("gpt-4o-mini", 0.2)
+    };
     let model = cfg.model.unwrap_or(default_model);
     let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(if finish.is_some() { 30 } else { 120 }))
+        .timeout(std::time::Duration::from_secs(if finish.is_some() {
+            30
+        } else {
+            120
+        }))
         .build()
         .map_err(|e| e.to_string())?;
     let url = format!("{}/chat/completions", base_url(cfg));
@@ -55,7 +67,9 @@ pub(super) async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<sup
     let mut messages = vec![json!({"role": "system", "content": turn.system})];
     messages.extend(history_to_openai(turn.history));
     messages.push(json!({"role": "user", "content": turn.prompt}));
-    let tools: Vec<Value> = turn.tools.iter()
+    let tools: Vec<Value> = turn
+        .tools
+        .iter()
         .flat_map(|s| s.toolset.tools())
         .chain(finish.map(|f| &f.tool))
         .map(tools::Tool::to_openai)
@@ -64,7 +78,12 @@ pub(super) async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<sup
 
     let mut text = String::new();
     for round in 0..max_rounds {
-        log::info!("[AI] OpenAI round {}/{} (model={})", round + 1, max_rounds, model);
+        log::info!(
+            "[AI] OpenAI round {}/{} (model={})",
+            round + 1,
+            max_rounds,
+            model
+        );
         let mut body = json!({"model": model, "messages": messages, "temperature": temperature});
         if streaming {
             body["stream"] = json!(true);
@@ -73,37 +92,86 @@ pub(super) async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<sup
         if !tools.is_empty() {
             body["tools"] = json!(tools);
         }
-        let reply = complete(&http, &url, cfg.api_key, &body, turn.on_event, turn.recorder).await?;
+        let reply = complete(
+            &http,
+            &url,
+            cfg.api_key,
+            &body,
+            turn.on_event,
+            turn.recorder,
+        )
+        .await?;
         usage += reply.usage;
         text.push_str(&reply.content);
         messages.push(reply.message());
         let Some(scope) = turn.tools.as_ref().filter(|_| !reply.tool_calls.is_empty()) else {
-            return Ok(done(if finish.is_some() { reply.content } else { text }, usage));
+            return Ok(done(
+                if finish.is_some() {
+                    reply.content
+                } else {
+                    text
+                },
+                usage,
+            ));
         };
 
         for (id, name, args) in &reply.tool_calls {
             let input: Value = serde_json::from_str(args).unwrap_or_else(|e| {
-                log::warn!("[AI] Failed to parse tool input for '{}': {} (raw: '{}')", name, e, args);
+                log::warn!(
+                    "[AI] Failed to parse tool input for '{}': {} (raw: '{}')",
+                    name,
+                    e,
+                    args
+                );
                 json!({})
             });
             if finish.is_some_and(|f| f.tool.name == name) {
                 return Ok(done(input.to_string(), usage));
             }
             log::info!("[AI] Tool call: {} (id={})", name, id);
-            send(turn.on_event, AiStreamEvent::ToolCall { name: name.clone(), input: args.clone() });
+            send(
+                turn.on_event,
+                AiStreamEvent::ToolCall {
+                    name: name.clone(),
+                    input: args.clone(),
+                },
+            );
             if let Some(r) = turn.recorder {
                 r.lock().unwrap().tool_use(id, name, input.clone());
             }
             let start = std::time::Instant::now();
-            let result = tools::execute(scope.app, scope.connection_id, scope.toolset, name, &input, turn.on_event).await;
+            let result = tools::execute(
+                scope.app,
+                scope.connection_id,
+                scope.toolset,
+                name,
+                &input,
+                turn.on_event,
+            )
+            .await;
             let is_error = result.is_err();
             let result = result.unwrap_or_else(|e| format!("Error: {}", e));
             if let Some(r) = turn.recorder {
                 r.lock().unwrap().tool_result(id, &result, is_error);
             }
-            log::info!("[AI] Tool '{}' completed in {}ms ({} bytes)", name, start.elapsed().as_millis(), result.len());
-            send(turn.on_event, AiStreamEvent::ToolResult { name: name.clone(), summary: truncate_utf8(&result, 200) });
-            let content = if finish.is_some() { truncate_utf8(&result, 4000) } else { result };
+            log::info!(
+                "[AI] Tool '{}' completed in {}ms ({} bytes)",
+                name,
+                start.elapsed().as_millis(),
+                result.len()
+            );
+            send(
+                turn.on_event,
+                AiStreamEvent::ToolResult {
+                    name: name.clone(),
+                    summary: truncate_utf8(&result, 200),
+                },
+            );
+            let content = if finish.is_some() {
+                truncate_utf8(&result, 4000)
+            } else {
+                result
+            };
             messages.push(json!({"role": "tool", "tool_call_id": id, "content": content}));
         }
         if round + 1 < max_rounds {
@@ -113,7 +181,10 @@ pub(super) async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<sup
 
     let Some(finish) = finish else {
         log::warn!("[AI] OpenAI hit tool round limit ({})", max_rounds);
-        send(turn.on_event, AiStreamEvent::ToolLimitReached { rounds: max_rounds });
+        send(
+            turn.on_event,
+            AiStreamEvent::ToolLimitReached { rounds: max_rounds },
+        );
         return Ok(done(text, usage));
     };
     let body = json!({
@@ -126,7 +197,9 @@ pub(super) async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<sup
     match complete(&http, &url, cfg.api_key, &body, None, None).await {
         Ok(reply) => match reply.tool_calls.first() {
             Some((_, _, args)) => {
-                let answer = serde_json::from_str(args).unwrap_or_else(|_| json!({})).to_string();
+                let answer = serde_json::from_str(args)
+                    .unwrap_or_else(|_| json!({}))
+                    .to_string();
                 Ok(done(answer, usage))
             }
             None => Err(finish.exhausted.to_string()),
@@ -138,7 +211,10 @@ pub(super) async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<sup
 /// Reasoning text in a chat-completions delta: `reasoning_content` (DeepSeek, Qwen,
 /// vLLM) or `reasoning` (OpenRouter, Ollama).
 fn reasoning_delta(delta: &Value) -> Option<&str> {
-    delta["reasoning_content"].as_str().or_else(|| delta["reasoning"].as_str()).filter(|t| !t.is_empty())
+    delta["reasoning_content"]
+        .as_str()
+        .or_else(|| delta["reasoning"].as_str())
+        .filter(|t| !t.is_empty())
 }
 
 /// One `/chat/completions` request. Streams text deltas to `on_event` and
@@ -175,7 +251,10 @@ async fn complete(
 
     let mut reply = Reply::default();
     let Some(ch) = on_event else {
-        let json: Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
+        let json: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("Parse error: {}", e))?;
         if let Some(error) = json.get("error") {
             return Err(format!("API error: {}", error));
         }
@@ -183,11 +262,21 @@ async fn complete(
         reply.usage = TokenUsage::openai(&json["usage"]);
         reply.content = message["content"].as_str().unwrap_or("").to_string();
         record(&|r| r.text(&reply.content));
-        reply.tool_calls = message["tool_calls"].as_array().into_iter().flatten().map(|tc| (
-            tc["id"].as_str().unwrap_or("").to_string(),
-            tc["function"]["name"].as_str().unwrap_or("").to_string(),
-            tc["function"]["arguments"].as_str().unwrap_or("{}").to_string(),
-        )).collect();
+        reply.tool_calls = message["tool_calls"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|tc| {
+                (
+                    tc["id"].as_str().unwrap_or("").to_string(),
+                    tc["function"]["name"].as_str().unwrap_or("").to_string(),
+                    tc["function"]["arguments"]
+                        .as_str()
+                        .unwrap_or("{}")
+                        .to_string(),
+                )
+            })
+            .collect();
         return Ok(reply);
     };
 
@@ -196,8 +285,12 @@ async fn complete(
         buf.push_str(&String::from_utf8_lossy(&chunk));
         while let Some(pos) = buf.find('\n') {
             let line: String = buf.drain(..=pos).collect();
-            let Some(data) = line.trim().strip_prefix("data: ") else { continue };
-            let Ok(json) = serde_json::from_str::<Value>(data) else { continue };
+            let Some(data) = line.trim().strip_prefix("data: ") else {
+                continue;
+            };
+            let Ok(json) = serde_json::from_str::<Value>(data) else {
+                continue;
+            };
             if json["usage"].is_object() {
                 reply.usage += TokenUsage::openai(&json["usage"]);
             }
@@ -208,7 +301,9 @@ async fn complete(
             if let Some(t) = delta["content"].as_str().filter(|t| !t.is_empty()) {
                 reply.content.push_str(t);
                 record(&|r| r.text(t));
-                let _ = ch.send(AiStreamEvent::Delta { content: t.to_string() });
+                let _ = ch.send(AiStreamEvent::Delta {
+                    content: t.to_string(),
+                });
             }
             for tc in delta["tool_calls"].as_array().into_iter().flatten() {
                 let idx = tc["index"].as_u64().unwrap_or(0) as usize;
@@ -219,8 +314,10 @@ async fn complete(
                 if let Some(id) = tc["id"].as_str() {
                     call.0 = id.to_string();
                 }
-                call.1.push_str(tc["function"]["name"].as_str().unwrap_or(""));
-                call.2.push_str(tc["function"]["arguments"].as_str().unwrap_or(""));
+                call.1
+                    .push_str(tc["function"]["name"].as_str().unwrap_or(""));
+                call.2
+                    .push_str(tc["function"]["arguments"].as_str().unwrap_or(""));
             }
         }
     }
@@ -235,25 +332,40 @@ pub(super) fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<Valu
     for msg in messages {
         match msg.role.as_str() {
             "user" => {
-                let first_type = msg.contents.first().map(|c| c.content_type.as_str()).unwrap_or("");
+                let first_type = msg
+                    .contents
+                    .first()
+                    .map(|c| c.content_type.as_str())
+                    .unwrap_or("");
                 if first_type == "tool_result" {
                     for c in &msg.contents {
                         if c.content_type == "tool_result" {
-                            let parsed: Value = serde_json::from_str(&c.content).unwrap_or_default();
+                            let parsed: Value =
+                                serde_json::from_str(&c.content).unwrap_or_default();
                             let tool_call_id = parsed["toolUseId"].as_str().unwrap_or_default();
                             let content = parsed["content"].as_str().unwrap_or_default();
                             result.push(json!({"role": "tool", "tool_call_id": tool_call_id, "content": content}));
                         }
                     }
                 } else {
-                    let field = |kind: &str| msg.contents.iter()
-                        .filter(|c| c.content_type == kind)
-                        .filter_map(|c| serde_json::from_str::<Value>(&c.content).ok()?["text"].as_str().map(str::to_string))
-                        .collect::<Vec<_>>()
-                        .join("\n");
+                    let field = |kind: &str| {
+                        msg.contents
+                            .iter()
+                            .filter(|c| c.content_type == kind)
+                            .filter_map(|c| {
+                                serde_json::from_str::<Value>(&c.content).ok()?["text"]
+                                    .as_str()
+                                    .map(str::to_string)
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    };
                     let (text, context) = (field("text"), field("context"));
                     if !text.is_empty() {
-                        let content = super::prompts::with_context(&text, Some(context.as_str()).filter(|c| !c.is_empty()));
+                        let content = super::prompts::with_context(
+                            &text,
+                            Some(context.as_str()).filter(|c| !c.is_empty()),
+                        );
                         result.push(json!({"role": "user", "content": content}));
                     }
                 }
@@ -266,7 +378,9 @@ pub(super) fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<Valu
                     match c.content_type.as_str() {
                         "text" => {
                             if let Some(t) = parsed["text"].as_str() {
-                                if !t.is_empty() { text_parts.push(t.to_string()); }
+                                if !t.is_empty() {
+                                    text_parts.push(t.to_string());
+                                }
                             }
                         }
                         "tool_use" => {
@@ -300,12 +414,19 @@ pub(super) fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<Valu
 }
 /// Reachability and model list for an OpenAI-compatible endpoint.
 pub(super) async fn status(api_key: &str, base_url: &str) -> ProviderStatus {
-    let mut st = ProviderStatus { installed: true, ..Default::default() };
+    let mut st = ProviderStatus {
+        installed: true,
+        ..Default::default()
+    };
     if api_key.trim().is_empty() && base_url.trim().is_empty() {
         st.detail = Some("Add an API key or base URL".into());
         return st;
     }
-    let base = if base_url.trim().is_empty() { DEFAULT_BASE } else { base_url.trim() };
+    let base = if base_url.trim().is_empty() {
+        DEFAULT_BASE
+    } else {
+        base_url.trim()
+    };
     let mut req = reqwest::Client::new()
         .get(format!("{}/models", base.trim_end_matches('/')))
         .timeout(std::time::Duration::from_secs(15));
@@ -315,16 +436,25 @@ pub(super) async fn status(api_key: &str, base_url: &str) -> ProviderStatus {
     let result = async {
         let resp = req.send().await.map_err(|e| e.to_string())?;
         if !resp.status().is_success() {
-            return Err(format!("{}: {}", resp.status(), resp.text().await.unwrap_or_default()));
+            return Err(format!(
+                "{}: {}",
+                resp.status(),
+                resp.text().await.unwrap_or_default()
+            ));
         }
         resp.json::<Value>().await.map_err(|e| e.to_string())
-    }.await;
+    }
+    .await;
     match result {
         Ok(json) => {
             st.connected = true;
             st.detail = Some(base.to_string());
-            let mut ids: Vec<&str> = json["data"].as_array().into_iter().flatten()
-                .filter_map(|m| m["id"].as_str()).collect();
+            let mut ids: Vec<&str> = json["data"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| m["id"].as_str())
+                .collect();
             ids.sort_unstable();
             st.models = ids.into_iter().map(|id| AgentModel::new(id, id)).collect();
         }

@@ -119,7 +119,10 @@ export function ErDiagram({ schema }: { schema: string }) {
   const edges = useMemo(() => {
     const out: { key: string; d: string }[] = [];
     const rowY = (t: ErTable, col: string) => {
-      const i = Math.max(0, t.columns.findIndex((c) => c.name === col));
+      const i = Math.max(
+        0,
+        t.columns.findIndex((c) => c.name === col),
+      );
       return pos[t.name].y + HEADER_H + i * ROW_H + ROW_H / 2;
     };
     for (const t of tables) {
@@ -171,7 +174,9 @@ export function ErDiagram({ schema }: { schema: string }) {
     <div className="h-full flex flex-col bg-inset">
       <div className="shrink-0 flex items-center gap-3 px-4 h-9 border-b border-line-soft bg-panel">
         <span className="text-body text-text-2 font-medium">ER Diagram</span>
-        <span className="text-small text-text-4">{schema} · {tables.length} tables</span>
+        <span className="text-small text-text-4">
+          {schema} · {tables.length} tables
+        </span>
         <div className="ml-auto flex items-center gap-0.5">
           <button
             onClick={() => zoomTo(zoomRef.current / 1.25)}
@@ -235,12 +240,28 @@ export function ErDiagram({ schema }: { schema: string }) {
             style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}
           >
             <defs>
-              <marker id="erd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <marker
+                id="erd-arrow"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="7"
+                markerHeight="7"
+                orient="auto-start-reverse"
+              >
                 <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--color-accent)" />
               </marker>
             </defs>
             {edges.map((e) => (
-              <path key={e.key} d={e.d} fill="none" stroke="var(--color-accent)" strokeOpacity={0.6} strokeWidth={1.5} markerEnd="url(#erd-arrow)" />
+              <path
+                key={e.key}
+                d={e.d}
+                fill="none"
+                stroke="var(--color-accent)"
+                strokeOpacity={0.6}
+                strokeWidth={1.5}
+                markerEnd="url(#erd-arrow)"
+              />
             ))}
             {tables.map((t) => {
               const p = pos[t.name];
@@ -248,7 +269,13 @@ export function ErDiagram({ schema }: { schema: string }) {
               const fkCols = new Set(t.fks.map((f) => f.column_name));
               return (
                 <g key={t.name} transform={`translate(${p.x} ${p.y})`}>
-                  <rect width={BOX_W} height={boxHeight(t)} rx={4} fill="var(--color-panel)" stroke="var(--color-line-strong)" />
+                  <rect
+                    width={BOX_W}
+                    height={boxHeight(t)}
+                    rx={4}
+                    fill="var(--color-panel)"
+                    stroke="var(--color-line-strong)"
+                  />
                   <g onPointerDown={(e) => startDrag(e, t.name)} style={{ cursor: "move" }}>
                     <rect width={BOX_W} height={HEADER_H} rx={4} fill="var(--color-panel-2)" />
                     <text x={10} y={HEADER_H / 2 + 4} fill="var(--color-accent)" fontWeight={600} fontSize={12}>
@@ -261,7 +288,13 @@ export function ErDiagram({ schema }: { schema: string }) {
                     const tag = c.is_primary_key ? "PK" : fkCols.has(c.name) ? "FK" : "";
                     return (
                       <g key={c.name}>
-                        <text x={10} y={y} fill={c.is_primary_key ? "var(--color-warn)" : "var(--color-info)"} fontSize={9} fontWeight={700}>
+                        <text
+                          x={10}
+                          y={y}
+                          fill={c.is_primary_key ? "var(--color-warn)" : "var(--color-info)"}
+                          fontSize={9}
+                          fontWeight={700}
+                        >
                           {tag}
                         </text>
                         <text x={32} y={y} fill="var(--color-text)">

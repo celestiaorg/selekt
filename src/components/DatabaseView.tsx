@@ -17,12 +17,7 @@ import { getAppSetting, setAppSetting } from "@/lib/commands";
 import { ErDiagram } from "./ErDiagram";
 import { SchemaDiff } from "./SchemaDiff";
 import { Block, ReportView, ReportsList } from "./ReportView";
-import {
-  Panel,
-  Group as PanelGroup,
-  Separator as PanelResizeHandle,
-  type PanelSize,
-} from "react-resizable-panels";
+import { Panel, Group as PanelGroup, Separator as PanelResizeHandle, type PanelSize } from "react-resizable-panels";
 
 export function DatabaseView() {
   const tabs = useStore((s) => s.tabs);
@@ -43,32 +38,29 @@ export function DatabaseView() {
   useEffect(() => {
     getAppSetting("panel_sizes").then((raw) => {
       if (raw) {
-        try { sizesRef.current = JSON.parse(raw); } catch {}
+        try {
+          sizesRef.current = JSON.parse(raw);
+        } catch {}
       }
     });
   }, []);
 
-  const handlePanelResize = useCallback(
-    (size: PanelSize, id: string | number | undefined) => {
-      if (id === "sidebar" || id === "ai") {
-        sizesRef.current[id] = Math.round(size.inPixels);
-        if (saveTimer.current) clearTimeout(saveTimer.current);
-        saveTimer.current = setTimeout(() => {
-          setAppSetting("panel_sizes", JSON.stringify(sizesRef.current)).catch(() => {});
-        }, 300);
-      }
-    },
-    [],
-  );
+  const handlePanelResize = useCallback((size: PanelSize, id: string | number | undefined) => {
+    if (id === "sidebar" || id === "ai") {
+      sizesRef.current[id] = Math.round(size.inPixels);
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => {
+        setAppSetting("panel_sizes", JSON.stringify(sizesRef.current)).catch(() => {});
+      }, 300);
+    }
+  }, []);
 
   function renderContent() {
     if (!activeTab) {
       const addTab = useStore.getState().addTab;
       return (
         <div className="h-full flex flex-col items-center justify-center gap-4 text-text-3">
-          <span className="text-tiny tracking-widest uppercase text-accent/70">
-            SELEKT · READY
-          </span>
+          <span className="text-tiny tracking-widest uppercase text-accent/70">SELEKT · READY</span>
           <p className="text-body text-text-3">
             Pick an object from the sidebar, or press{" "}
             <kbd
@@ -92,9 +84,7 @@ export function DatabaseView() {
       case "content":
         return <DataGrid key={activeTab.id} schema={activeTab.schema!} table={activeTab.table!} />;
       case "structure":
-        return (
-          <TableStructure schema={activeTab.schema!} table={activeTab.table!} />
-        );
+        return <TableStructure schema={activeTab.schema!} table={activeTab.table!} />;
       case "query":
         return <SQLEditor />;
       case "activity":
@@ -116,7 +106,9 @@ export function DatabaseView() {
           </div>
         ) : null;
       case "report":
-        return activeTab.reportId ? <ReportView key={activeTab.reportId} reportId={activeTab.reportId} rev={activeTab.reportRev} /> : null;
+        return activeTab.reportId ? (
+          <ReportView key={activeTab.reportId} reportId={activeTab.reportId} rev={activeTab.reportRev} />
+        ) : null;
       case "reports":
         return <ReportsList />;
       case "erd":
@@ -133,11 +125,7 @@ export function DatabaseView() {
       <Toolbar />
       <div className="flex-1 min-h-0 flex flex-col">
         <div className="flex-1 min-h-0">
-          <PanelGroup
-            orientation="horizontal"
-            id="pg-main"
-            key={String(sidebarsSwapped)}
-          >
+          <PanelGroup orientation="horizontal" id="pg-main" key={String(sidebarsSwapped)}>
             {sidebarsSwapped && aiPanelOpen && (
               <>
                 <Panel
@@ -216,9 +204,7 @@ export function DatabaseView() {
       </div>
       {settingsOpen && <SettingsModal />}
       {historyOpen && <QueryHistory />}
-      {createTableOpen && (
-        <CreateTableDialog onClose={() => setCreateTableOpen(false)} />
-      )}
+      {createTableOpen && <CreateTableDialog onClose={() => setCreateTableOpen(false)} />}
     </div>
   );
 }

@@ -78,41 +78,23 @@ export async function getTables(connectionId: string, schema: string): Promise<T
   return invoke("get_tables", { connectionId, schema });
 }
 
-export async function getColumns(
-  connectionId: string,
-  schema: string,
-  table: string
-): Promise<ColumnDetail[]> {
+export async function getColumns(connectionId: string, schema: string, table: string): Promise<ColumnDetail[]> {
   return invoke("get_columns", { connectionId, schema, table });
 }
 
-export async function getIndexes(
-  connectionId: string,
-  schema: string,
-  table: string
-): Promise<IndexInfo[]> {
+export async function getIndexes(connectionId: string, schema: string, table: string): Promise<IndexInfo[]> {
   return invoke("get_indexes", { connectionId, schema, table });
 }
 
-export async function getConstraints(
-  connectionId: string,
-  schema: string,
-  table: string
-): Promise<ConstraintInfo[]> {
+export async function getConstraints(connectionId: string, schema: string, table: string): Promise<ConstraintInfo[]> {
   return invoke("get_constraints", { connectionId, schema, table });
 }
 
-export async function getFunctions(
-  connectionId: string,
-  schema: string
-): Promise<FunctionInfo[]> {
+export async function getFunctions(connectionId: string, schema: string): Promise<FunctionInfo[]> {
   return invoke("get_functions", { connectionId, schema });
 }
 
-export async function executeQuery(
-  connectionId: string,
-  sql: string
-): Promise<QueryResult> {
+export async function executeQuery(connectionId: string, sql: string): Promise<QueryResult> {
   return invoke("execute_query", { connectionId, sql });
 }
 
@@ -123,59 +105,42 @@ export async function exportQueryResults(
   delimiter?: string,
   includeHeader?: boolean,
 ): Promise<string> {
-  return invoke("export_query_results", { connectionId, sql, format, delimiter: delimiter ?? null, includeHeader: includeHeader ?? null });
+  return invoke("export_query_results", {
+    connectionId,
+    sql,
+    format,
+    delimiter: delimiter ?? null,
+    includeHeader: includeHeader ?? null,
+  });
 }
 
-export async function getTableData(
-  connectionId: string,
-  request: TableDataRequest
-): Promise<QueryResult> {
+export async function getTableData(connectionId: string, request: TableDataRequest): Promise<QueryResult> {
   return invoke("get_table_data", { connectionId, request });
 }
 
-export async function getRowCount(
-  connectionId: string,
-  schema: string,
-  table: string
-): Promise<number> {
+export async function getRowCount(connectionId: string, schema: string, table: string): Promise<number> {
   return invoke("get_row_count", { connectionId, schema, table });
 }
 
 // ── Data Manipulation ──────────────────────────────────────────────────
 
-export async function updateCell(
-  connectionId: string,
-  request: UpdateCellRequest,
-): Promise<void> {
+export async function updateCell(connectionId: string, request: UpdateCellRequest): Promise<void> {
   return invoke("update_cell", { connectionId, request });
 }
 
-export async function insertRow(
-  connectionId: string,
-  request: InsertRowRequest,
-): Promise<void> {
+export async function insertRow(connectionId: string, request: InsertRowRequest): Promise<void> {
   return invoke("insert_row", { connectionId, request });
 }
 
-export async function deleteRow(
-  connectionId: string,
-  request: DeleteRowRequest,
-): Promise<number> {
+export async function deleteRow(connectionId: string, request: DeleteRowRequest): Promise<number> {
   return invoke("delete_row", { connectionId, request });
 }
 
-export async function getForeignKeys(
-  connectionId: string,
-  schema: string,
-  table: string,
-): Promise<ForeignKeyDetail[]> {
+export async function getForeignKeys(connectionId: string, schema: string, table: string): Promise<ForeignKeyDetail[]> {
   return invoke("get_foreign_keys", { connectionId, schema, table });
 }
 
-export async function applyChanges(
-  connectionId: string,
-  request: ApplyChangesRequest,
-): Promise<ApplyChangesResult> {
+export async function applyChanges(connectionId: string, request: ApplyChangesRequest): Promise<ApplyChangesResult> {
   return invoke("apply_changes", { connectionId, request });
 }
 
@@ -203,10 +168,7 @@ export type AiStreamEvent =
   | { event: "Thinking"; data: null }
   | { event: "ToolLimitReached"; data: { rounds: number } };
 
-export async function aiAssistStream(
-  request: AiRequest,
-  onEvent: (event: AiStreamEvent) => void,
-): Promise<void> {
+export async function aiAssistStream(request: AiRequest, onEvent: (event: AiStreamEvent) => void): Promise<void> {
   const channel = new Channel<AiStreamEvent>();
   channel.onmessage = onEvent;
   return invoke("ai_assist_stream", { onEvent: channel, request });
@@ -324,10 +286,7 @@ export async function getSchemaContext(connectionId: string): Promise<string> {
   return invoke("get_schema_context", { connectionId });
 }
 
-export async function getCompletionSchema(
-  connectionId: string,
-  schema: string
-): Promise<Record<string, string[]>> {
+export async function getCompletionSchema(connectionId: string, schema: string): Promise<Record<string, string[]>> {
   return invoke("get_completion_schema", { connectionId, schema });
 }
 
@@ -395,11 +354,7 @@ export async function savedQueryList(connectionId: string): Promise<SavedQueryRo
   return invoke("saved_query_list", { connectionId });
 }
 
-export async function savedQueryUpdate(
-  id: string,
-  name: string,
-  sql: string,
-): Promise<void> {
+export async function savedQueryUpdate(id: string, name: string, sql: string): Promise<void> {
   return invoke("saved_query_update", { id, name, sql });
 }
 
@@ -483,10 +438,7 @@ export async function listSavedConnections(): Promise<StoredConnection[]> {
   return invoke("list_saved_connections");
 }
 
-export async function saveStoredConnection(
-  connection: StoredConnection,
-  password?: string | null,
-): Promise<void> {
+export async function saveStoredConnection(connection: StoredConnection, password?: string | null): Promise<void> {
   return invoke("save_stored_connection", { connection, password: password ?? null });
 }
 
@@ -552,55 +504,35 @@ import type {
   RoleInfo,
 } from "./types";
 
-export async function getTriggers(
-  connectionId: string,
-  schema: string,
-): Promise<TriggerInfo[]> {
+export async function getTriggers(connectionId: string, schema: string): Promise<TriggerInfo[]> {
   return invoke("get_triggers", { connectionId, schema });
 }
 
-export async function getSequences(
-  connectionId: string,
-  schema: string,
-): Promise<SequenceInfo[]> {
+export async function getSequences(connectionId: string, schema: string): Promise<SequenceInfo[]> {
   return invoke("get_sequences", { connectionId, schema });
 }
 
-export async function getEnums(
-  connectionId: string,
-  schema: string,
-): Promise<EnumInfo[]> {
+export async function getEnums(connectionId: string, schema: string): Promise<EnumInfo[]> {
   return invoke("get_enums", { connectionId, schema });
 }
 
-export async function getExtensions(
-  connectionId: string,
-): Promise<ExtensionInfo[]> {
+export async function getExtensions(connectionId: string): Promise<ExtensionInfo[]> {
   return invoke("get_extensions", { connectionId });
 }
 
 // ── Query Plan ────────────────────────────────────────────────────────
 
-export async function explainQuery(
-  connectionId: string,
-  sql: string,
-  analyze: boolean,
-): Promise<ExplainResult> {
+export async function explainQuery(connectionId: string, sql: string, analyze: boolean): Promise<ExplainResult> {
   return invoke("explain_query", { connectionId, sql, analyze });
 }
 
-export async function aiExplainPlan(
-  request: AiExplainPlanRequest,
-): Promise<AiExplainPlanResponse> {
+export async function aiExplainPlan(request: AiExplainPlanRequest): Promise<AiExplainPlanResponse> {
   return invoke("ai_explain_plan", { request });
 }
 
 // ── Data Import ───────────────────────────────────────────────────────
 
-export async function importData(
-  connectionId: string,
-  request: ImportRequest,
-): Promise<ImportResult> {
+export async function importData(connectionId: string, request: ImportRequest): Promise<ImportResult> {
   return invoke("import_data", { connectionId, request });
 }
 

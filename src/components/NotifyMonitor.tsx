@@ -11,7 +11,8 @@ const MAX_LOG = 1000;
 
 type Entry = PgNotification & { time: Date; seq: number };
 
-const TH = "px-4 h-9 text-left bg-panel border-b border-line-soft whitespace-nowrap text-small tracking-wider uppercase text-text-3 font-semibold";
+const TH =
+  "px-4 h-9 text-left bg-panel border-b border-line-soft whitespace-nowrap text-small tracking-wider uppercase text-text-3 font-semibold";
 
 export function NotifyMonitor() {
   const connId = useStore((s) => s.activeConnectionId);
@@ -108,7 +109,10 @@ export function NotifyMonitor() {
       {channels.length > 0 && (
         <div className="shrink-0 flex flex-wrap items-center gap-1.5 px-5 py-2 border-b border-line-soft">
           {channels.map((ch) => (
-            <span key={ch} className="flex items-center gap-1 h-6 pl-2.5 pr-1 rounded bg-accent-soft text-accent font-mono text-small">
+            <span
+              key={ch}
+              className="flex items-center gap-1 h-6 pl-2.5 pr-1 rounded bg-accent-soft text-accent font-mono text-small"
+            >
               {ch}
               <button
                 onClick={() => doUnlisten([ch])}
@@ -145,7 +149,9 @@ export function NotifyMonitor() {
                     {n.time.toLocaleTimeString()}
                   </td>
                   <td className="px-4 py-1.5 font-mono text-body text-accent whitespace-nowrap">{n.channel}</td>
-                  <td className="px-4 py-1.5 font-mono text-body text-text whitespace-pre-wrap break-all">{n.payload}</td>
+                  <td className="px-4 py-1.5 font-mono text-body text-text whitespace-pre-wrap break-all">
+                    {n.payload}
+                  </td>
                   <td className="px-4 py-1.5 font-mono text-small text-text-3 tabular">{n.pid}</td>
                 </tr>
               ))}

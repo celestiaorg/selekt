@@ -27,11 +27,7 @@ import {
   ClipboardText,
 } from "@phosphor-icons/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import {
-  Panel,
-  Group as PanelGroup,
-  Separator as PanelResizeHandle,
-} from "react-resizable-panels";
+import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from "react-resizable-panels";
 import { useStore } from "@/lib/store";
 import {
   getTableData,
@@ -134,9 +130,7 @@ function buildSqlPreview(
         const v = ins.values[k];
         return v.toLowerCase() === "null" ? "NULL" : esc(v);
       });
-      lines.push(
-        `INSERT INTO ${tbl} (${cols.map(qi).join(", ")}) VALUES (${vals.join(", ")});`,
-      );
+      lines.push(`INSERT INTO ${tbl} (${cols.map(qi).join(", ")}) VALUES (${vals.join(", ")});`);
     }
   }
 
@@ -152,8 +146,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
   const setGridSelection = useStore((s) => s.setGridSelection);
   const tableViewStates = useStore((s) => s.tableViewStates);
   const setTableViewState = useStore((s) => s.setTableViewState);
-  const viewVersion =
-    useStore((s) => s.tableViewVersion[`${schema}.${table}`] ?? 0);
+  const viewVersion = useStore((s) => s.tableViewVersion[`${schema}.${table}`] ?? 0);
   const tableKey = `${schema}.${table}`;
   const saved = tableViewStates[tableKey];
 
@@ -162,9 +155,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
   const [off, setOff] = useState(saved?.offset ?? 0);
   const [loading, setLoading] = useState(false);
   const [sortCol, setSortCol] = useState<string | null>(saved?.sortCol ?? null);
-  const [sortDir, setSortDir] = useState<"ASC" | "DESC">(
-    saved?.sortDir ?? "ASC",
-  );
+  const [sortDir, setSortDir] = useState<"ASC" | "DESC">(saved?.sortDir ?? "ASC");
   const [filter, setFilter] = useState(saved?.filter ?? "");
   const [filterInput, setFilterInput] = useState(saved?.filter ?? "");
   const [showFilter, setShowFilter] = useState(!!saved?.filter);
@@ -179,7 +170,9 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
       try {
         const raw = localStorage.getItem(colWidthsKey);
         if (raw) return JSON.parse(raw);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
     return {};
   });
@@ -208,17 +201,10 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
   const isNlActive = nlData !== null;
 
   // ── Schema metadata (initialized from cache to avoid flicker on tab switch)
-  const [columnDetails, setColumnDetails] = useState<ColumnDetail[]>(
-    () => _colCache.get(`${schema}.${table}`) ?? [],
-  );
-  const [fkMap, setFkMap] = useState<Record<string, ForeignKeyDetail>>(
-    () => _fkCache.get(`${schema}.${table}`) ?? {},
-  );
+  const [columnDetails, setColumnDetails] = useState<ColumnDetail[]>(() => _colCache.get(`${schema}.${table}`) ?? []);
+  const [fkMap, setFkMap] = useState<Record<string, ForeignKeyDetail>>(() => _fkCache.get(`${schema}.${table}`) ?? {});
 
-  const pkCols = useMemo(
-    () => columnDetails.filter((c) => c.is_primary_key).map((c) => c.name),
-    [columnDetails],
-  );
+  const pkCols = useMemo(() => columnDetails.filter((c) => c.is_primary_key).map((c) => c.name), [columnDetails]);
   const hasPk = pkCols.length > 0;
   const detailsMap = useMemo(() => {
     const m: Record<string, ColumnDetail> = {};
@@ -227,16 +213,12 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
   }, [columnDetails]);
 
   // ── Staged editing state ──────────────────────────────────────────────
-  const [editCell, setEditCell] = useState<{ r: number; c: number } | null>(
-    null,
-  );
+  const [editCell, setEditCell] = useState<{ r: number; c: number } | null>(null);
   const [editValue, setEditValue] = useState("");
   const [editIsNull, setEditIsNull] = useState(false);
   const [pendingEdits, setPendingEdits] = useState<PendingEdit[]>([]);
   const [pendingInserts, setPendingInserts] = useState<PendingInsert[]>([]);
-  const [pendingDeletes, setPendingDeletes] = useState<Set<number>>(
-    new Set(),
-  );
+  const [pendingDeletes, setPendingDeletes] = useState<Set<number>>(new Set());
   const [saving, setSaving] = useState(false);
   const [sqlPreview, setSqlPreview] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{
@@ -299,7 +281,9 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
         try {
           const raw = localStorage.getItem(lsKey);
           setColumnWidths(raw ? JSON.parse(raw) : {});
-        } catch { setColumnWidths({}); }
+        } catch {
+          setColumnWidths({});
+        }
       } else {
         setColumnWidths({});
       }
@@ -542,9 +526,12 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
   }
 
   function mentionsOtherTable(input: string) {
-    return useStore.getState().tables.some((t) =>
-      t.name !== table &&
-      new RegExp(`\\b${t.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(input));
+    return useStore
+      .getState()
+      .tables.some(
+        (t) =>
+          t.name !== table && new RegExp(`\\b${t.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(input),
+      );
   }
 
   async function openNlQueryTab(input: string) {
@@ -584,7 +571,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
     const colList = cols.map((c) => qi(c.name)).join(", ");
     const valuesList = rowIndices.map((ri) => {
       const row = displayData.rows[ri];
-      const vals = cols.map((_, i) => row[i] === null ? "NULL" : esc(row[i]!)).join(", ");
+      const vals = cols.map((_, i) => (row[i] === null ? "NULL" : esc(row[i]!))).join(", ");
       return `(${vals})`;
     });
     return `INSERT INTO ${tbl} (${colList})\nVALUES\n  ${valuesList.join(",\n  ")};`;
@@ -594,25 +581,27 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
     if (!displayData) return "";
     const cols = displayData.columns;
     const tbl = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
-    return rowIndices.map((ri) => {
-      const row = displayData.rows[ri];
-      const pkValues = getPkValues(row);
-      const setClauses = cols
-        .filter((c) => !pkCols.includes(c.name))
-        .map((c) => {
-          const ci = cols.indexOf(c);
-          const val = row[ci] === null ? "NULL" : esc(row[ci]!);
-          return `  ${qi(c.name)} = ${val}`;
-        })
-        .join(",\n");
-      const whereClauses = pkCols
-        .map((col, i) => {
-          const val = pkValues[i];
-          return val === null ? `${qi(col)} IS NULL` : `${qi(col)} = ${esc(val)}`;
-        })
-        .join(" AND ");
-      return `UPDATE ${tbl}\nSET\n${setClauses}\nWHERE ${whereClauses};`;
-    }).join("\n\n");
+    return rowIndices
+      .map((ri) => {
+        const row = displayData.rows[ri];
+        const pkValues = getPkValues(row);
+        const setClauses = cols
+          .filter((c) => !pkCols.includes(c.name))
+          .map((c) => {
+            const ci = cols.indexOf(c);
+            const val = row[ci] === null ? "NULL" : esc(row[ci]!);
+            return `  ${qi(c.name)} = ${val}`;
+          })
+          .join(",\n");
+        const whereClauses = pkCols
+          .map((col, i) => {
+            const val = pkValues[i];
+            return val === null ? `${qi(col)} IS NULL` : `${qi(col)} = ${esc(val)}`;
+          })
+          .join(" AND ");
+        return `UPDATE ${tbl}\nSET\n${setClauses}\nWHERE ${whereClauses};`;
+      })
+      .join("\n\n");
   }
 
   function handleRowSelect(ri: number, e: React.MouseEvent) {
@@ -644,7 +633,6 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
     setRowCtxMenu({ x: e.clientX, y: e.clientY, ri });
   }
 
-
   // ── PK helpers ────────────────────────────────────────────────────────
   function getPkValues(row: (string | null)[]) {
     if (!data) return [];
@@ -660,8 +648,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
     const colName = data.columns[ci].name;
     const existing = pendingEdits.find((e) => e.ri === ri);
     const pendingVal = existing?.changes[colName];
-    const currentVal =
-      pendingVal !== undefined ? pendingVal : data.rows[ri][ci];
+    const currentVal = pendingVal !== undefined ? pendingVal : data.rows[ri][ci];
     setEditCell({ r: ri, c: ci });
     setEditValue(currentVal ?? "");
     setEditIsNull(currentVal === null);
@@ -687,9 +674,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
         if (Object.keys(rest).length === 0) {
           return prev.filter((e) => e.ri !== ri);
         }
-        return prev.map((e) =>
-          e.ri === ri ? { ...e, changes: rest } : e,
-        );
+        return prev.map((e) => (e.ri === ri ? { ...e, changes: rest } : e));
       });
       return;
     }
@@ -697,11 +682,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
     setPendingEdits((prev) => {
       const existing = prev.find((e) => e.ri === ri);
       if (existing) {
-        return prev.map((e) =>
-          e.ri === ri
-            ? { ...e, changes: { ...e.changes, [colName]: newVal } }
-            : e,
-        );
+        return prev.map((e) => (e.ri === ri ? { ...e, changes: { ...e.changes, [colName]: newVal } } : e));
       }
       return [
         ...prev,
@@ -723,16 +704,9 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
     setPendingEdits((prev) => {
       const existing = prev.find((e) => e.ri === ri);
       if (existing) {
-        return prev.map((e) =>
-          e.ri === ri
-            ? { ...e, changes: { ...e.changes, [colName]: null } }
-            : e,
-        );
+        return prev.map((e) => (e.ri === ri ? { ...e, changes: { ...e.changes, [colName]: null } } : e));
       }
-      return [
-        ...prev,
-        { ri, pkValues: getPkValues(row), changes: { [colName]: null } },
-      ];
+      return [...prev, { ri, pkValues: getPkValues(row), changes: { [colName]: null } }];
     });
   }
 
@@ -747,11 +721,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
 
   function updateInsertValue(id: string, col: string, val: string) {
     setPendingInserts((prev) =>
-      prev.map((ins) =>
-        ins.id === id
-          ? { ...ins, values: { ...ins.values, [col]: val } }
-          : ins,
-      ),
+      prev.map((ins) => (ins.id === id ? { ...ins, values: { ...ins.values, [col]: val } } : ins)),
     );
   }
 
@@ -795,9 +765,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
           changes: e.changes,
         }));
       const inserts = pendingInserts.map((ins) => {
-        const cols = Object.keys(ins.values).filter(
-          (k) => ins.values[k] !== "",
-        );
+        const cols = Object.keys(ins.values).filter((k) => ins.values[k] !== "");
         const vals = cols.map((k) => {
           const v = ins.values[k];
           return v.toLowerCase() === "null" ? null : v;
@@ -818,12 +786,9 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
       });
 
       const parts: string[] = [];
-      if (result.deleted > 0)
-        parts.push(`${result.deleted} deleted`);
-      if (result.updated > 0)
-        parts.push(`${result.updated} updated`);
-      if (result.inserted > 0)
-        parts.push(`${result.inserted} inserted`);
+      if (result.deleted > 0) parts.push(`${result.deleted} deleted`);
+      if (result.updated > 0) parts.push(`${result.updated} updated`);
+      if (result.inserted > 0) parts.push(`${result.inserted} inserted`);
       toast.success(parts.join(", ") || "No changes applied");
 
       discardChanges();
@@ -866,7 +831,8 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
   function getInsertPlaceholder(colName: string): string {
     const d = detailsMap[colName];
     if (!d) return "";
-    if (d.default_value?.includes("nextval") || (isSqlite && d.is_primary_key && /integer/i.test(d.type_name))) return "auto";
+    if (d.default_value?.includes("nextval") || (isSqlite && d.is_primary_key && /integer/i.test(d.type_name)))
+      return "auto";
     if (d.default_value) return "default";
     if (d.nullable) return "null";
     return "required";
@@ -888,16 +854,9 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
   // ── Summary text ──────────────────────────────────────────────────────
   function changeSummary(): string {
     const parts: string[] = [];
-    if (insertCount > 0)
-      parts.push(`${insertCount} new row${insertCount > 1 ? "s" : ""}`);
-    if (editCount > 0)
-      parts.push(
-        `${editCount} edited row${editCount > 1 ? "s" : ""}`,
-      );
-    if (deleteCount > 0)
-      parts.push(
-        `${deleteCount} deletion${deleteCount > 1 ? "s" : ""}`,
-      );
+    if (insertCount > 0) parts.push(`${insertCount} new row${insertCount > 1 ? "s" : ""}`);
+    if (editCount > 0) parts.push(`${editCount} edited row${editCount > 1 ? "s" : ""}`);
+    if (deleteCount > 0) parts.push(`${deleteCount} deletion${deleteCount > 1 ? "s" : ""}`);
     return parts.join(", ");
   }
 
@@ -914,12 +873,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
       <div className="shrink-0 flex items-center gap-1.5 px-5 h-10 border-b border-line-soft bg-panel relative z-20">
         <ToolbarBtn
           onClick={() => load()}
-          icon={
-            <ArrowsClockwise
-              size={13}
-              className={loading ? "animate-spin" : ""}
-            />
-          }
+          icon={<ArrowsClockwise size={13} className={loading ? "animate-spin" : ""} />}
           title="Refresh"
         />
         <ToolbarBtn
@@ -928,26 +882,14 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
           title="Filter (⌘F)"
           active={showFilter || !!filter}
         />
-        <ToolbarBtn
-          onClick={() => setShowImport(true)}
-          icon={<DownloadSimple size={13} />}
-          title="Import data"
-        />
-        <ToolbarBtn
-          onClick={() => setShowExport(true)}
-          icon={<UploadSimple size={13} />}
-          title="Export table"
-        />
+        <ToolbarBtn onClick={() => setShowImport(true)} icon={<DownloadSimple size={13} />} title="Import data" />
+        <ToolbarBtn onClick={() => setShowExport(true)} icon={<UploadSimple size={13} />} title="Export table" />
 
         <div className="w-px h-4 bg-line-soft mx-1" />
 
         {hasPk && (
           <>
-            <ToolbarBtn
-              onClick={stageInsert}
-              icon={<Plus size={13} weight="bold" />}
-              title="Add row"
-            />
+            <ToolbarBtn onClick={stageInsert} icon={<Plus size={13} weight="bold" />} title="Add row" />
             {sel && !pendingDeletes.has(sel.r) && (
               <ToolbarBtn
                 onClick={() => stageDelete(sel.r)}
@@ -971,20 +913,11 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
             {displayTotal.toLocaleString()}
           </span>
           <span>ROWS</span>
-          {isNlActive && (
-            <span className="text-accent text-tiny font-semibold tracking-wider ml-1">
-              AI FILTER
-            </span>
-          )}
+          {isNlActive && <span className="text-accent text-tiny font-semibold tracking-wider ml-1">AI FILTER</span>}
         </div>
 
         <div className="ml-auto flex items-center gap-4 min-w-0">
-          {saving && (
-            <CircleNotch
-              size={12}
-              className="animate-spin text-accent shrink-0"
-            />
-          )}
+          {saving && <CircleNotch size={12} className="animate-spin text-accent shrink-0" />}
           {displayData && (
             <span className="font-mono text-tiny text-text-4 tabular tracking-wider shrink-0">
               {displayData.execution_time_ms}MS
@@ -1011,7 +944,9 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
               placeholder={
                 hasAi
                   ? "status = 'active' \u00b7 or \u00b7 users who signed up this month"
-                  : isSqlite ? "name LIKE '%john%' AND age > 25" : "name ILIKE '%john%' AND age > 25"
+                  : isSqlite
+                    ? "name LIKE '%john%' AND age > 25"
+                    : "name ILIKE '%john%' AND age > 25"
               }
               className="flex-1 min-w-0 h-7 px-3 rounded bg-inset border border-line-soft font-mono text-body text-text focus:border-line-strong focus:bg-bg transition-colors placeholder:text-text-4"
             />
@@ -1021,21 +956,21 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
               disabled={nlLoading}
               className="shrink-0 h-7 px-3 rounded bg-accent text-bg text-tiny font-bold tracking-wider hover:bg-accent-bright transition-colors disabled:opacity-40"
             >
-              {nlLoading ? (
-                <CircleNotch size={12} className="animate-spin" />
-              ) : (
-                "APPLY"
-              )}
+              {nlLoading ? <CircleNotch size={12} className="animate-spin" /> : "APPLY"}
             </button>
 
             {(filter || isNlActive) && (
               <button
-                onClick={isNlActive ? clearNlFilter : () => {
-                  setFilter("");
-                  setFilterInput("");
-                  setOff(0);
-                  setNeedsLoad(true);
-                }}
+                onClick={
+                  isNlActive
+                    ? clearNlFilter
+                    : () => {
+                        setFilter("");
+                        setFilterInput("");
+                        setOff(0);
+                        setNeedsLoad(true);
+                      }
+                }
                 className="shrink-0 h-7 px-3 rounded text-text-3 text-tiny tracking-wider hover:bg-hover hover:text-text transition-colors"
               >
                 CLEAR
@@ -1047,12 +982,8 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
           {nlQuery && nlData && (
             <div className="flex items-center gap-2 px-5 h-8 border-t border-line-soft/50 bg-accent-soft/20">
               <AiIcon size={10} weight="fill" className="text-accent shrink-0" />
-              <span className="text-small text-text-2 truncate flex-1 min-w-0">
-                {nlExplanation}
-              </span>
-              <span className="font-mono text-tiny text-accent tabular shrink-0">
-                {nlData.row_count} rows
-              </span>
+              <span className="text-small text-text-2 truncate flex-1 min-w-0">{nlExplanation}</span>
+              <span className="font-mono text-tiny text-accent tabular shrink-0">{nlData.row_count} rows</span>
               <button
                 onClick={() => setNlShowSql((s) => !s)}
                 className="shrink-0 flex items-center gap-1 text-tiny text-text-3 hover:text-accent tracking-wider transition-colors"
@@ -1207,9 +1138,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
           >
             Discard Changes
           </button>
-          <span className="flex-1 text-small text-text-2 tabular">
-            {changeSummary()}
-          </span>
+          <span className="flex-1 text-small text-text-2 tabular">{changeSummary()}</span>
           <button
             onClick={() => {
               if (!data) return;
@@ -1345,7 +1274,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
               const cols = displayData.columns;
               const tbl = isSqlite ? qi(table) : `${qi(schema)}.${qi(table)}`;
               const colList = cols.map((c) => qi(c.name)).join(", ");
-              const valList = cols.map((_, i) => row[i] === null ? "NULL" : esc(row[i]!)).join(", ");
+              const valList = cols.map((_, i) => (row[i] === null ? "NULL" : esc(row[i]!))).join(", ");
               const stmt = `INSERT INTO ${tbl} (${colList})\nVALUES (${valList});`;
               navigator.clipboard.writeText(stmt);
               toast.success("INSERT statement copied");
@@ -1386,17 +1315,15 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
             </CtxItem>
           )}
 
-          {!isNlActive && fkMap[displayData.columns[ctxMenu.ci]?.name] &&
+          {!isNlActive &&
+            fkMap[displayData.columns[ctxMenu.ci]?.name] &&
             displayData.rows[ctxMenu.ri][ctxMenu.ci] !== null && (
               <>
                 <CtxSeparator />
                 <CtxItem
                   icon={<ArrowSquareOut size={14} />}
                   onClick={() => {
-                    navigateFk(
-                      displayData.columns[ctxMenu.ci].name,
-                      displayData.rows[ctxMenu.ri][ctxMenu.ci],
-                    );
+                    navigateFk(displayData.columns[ctxMenu.ci].name, displayData.rows[ctxMenu.ri][ctxMenu.ci]);
                     setCtxMenu(null);
                   }}
                   accent
@@ -1410,22 +1337,14 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
             <>
               <CtxSeparator />
               <CtxItem
-                icon={
-                  pendingDeletes.has(ctxMenu.ri) ? (
-                    <ArrowUUpLeft size={14} />
-                  ) : (
-                    <Trash size={14} />
-                  )
-                }
+                icon={pendingDeletes.has(ctxMenu.ri) ? <ArrowUUpLeft size={14} /> : <Trash size={14} />}
                 onClick={() => {
                   stageDelete(ctxMenu.ri);
                   setCtxMenu(null);
                 }}
                 danger={!pendingDeletes.has(ctxMenu.ri)}
               >
-                {pendingDeletes.has(ctxMenu.ri)
-                  ? "Undo Delete"
-                  : "Delete Row"}
+                {pendingDeletes.has(ctxMenu.ri) ? "Undo Delete" : "Delete Row"}
               </CtxItem>
             </>
           )}
@@ -1433,70 +1352,70 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
       )}
 
       {/* Row context menu (# column) */}
-      {rowCtxMenu && displayData && (() => {
-        const rows = Array.from(selectedRows).sort((a, b) => a - b);
-        const count = rows.length;
-        const multi = count > 1;
-        return (
-          <ContextMenu x={rowCtxMenu.x} y={rowCtxMenu.y} onClose={() => setRowCtxMenu(null)}>
-            <CtxItem
-              icon={<ClipboardText size={14} />}
-              onClick={() => {
-                navigator.clipboard.writeText(buildInsertForRows(rows));
-                toast.success(`INSERT for ${count} row${multi ? "s" : ""} copied`);
-                setRowCtxMenu(null);
-              }}
-            >
-              Copy as INSERT{multi ? ` (${count})` : ""}
-            </CtxItem>
-            {hasPk && (
+      {rowCtxMenu &&
+        displayData &&
+        (() => {
+          const rows = Array.from(selectedRows).sort((a, b) => a - b);
+          const count = rows.length;
+          const multi = count > 1;
+          return (
+            <ContextMenu x={rowCtxMenu.x} y={rowCtxMenu.y} onClose={() => setRowCtxMenu(null)}>
               <CtxItem
                 icon={<ClipboardText size={14} />}
                 onClick={() => {
-                  navigator.clipboard.writeText(buildUpdateForRows(rows));
-                  toast.success(`UPDATE for ${count} row${multi ? "s" : ""} copied`);
+                  navigator.clipboard.writeText(buildInsertForRows(rows));
+                  toast.success(`INSERT for ${count} row${multi ? "s" : ""} copied`);
                   setRowCtxMenu(null);
                 }}
               >
-                Copy as UPDATE{multi ? ` (${count})` : ""}
+                Copy as INSERT{multi ? ` (${count})` : ""}
               </CtxItem>
-            )}
-            <CtxItem
-              icon={<Copy size={14} />}
-              onClick={() => {
-                const cols = displayData.columns;
-                const header = cols.map((c) => c.name).join("\t");
-                const rowData = rows.map((ri) =>
-                  displayData.rows[ri].map((v) => v ?? "NULL").join("\t")
-                ).join("\n");
-                navigator.clipboard.writeText(`${header}\n${rowData}`);
-                toast.success(`${count} row${multi ? "s" : ""} copied`);
-                setRowCtxMenu(null);
-              }}
-            >
-              Copy Row{multi ? `s (${count})` : ""}
-            </CtxItem>
-            {hasPk && !isNlActive && (
-              <>
-                <CtxSeparator />
+              {hasPk && (
                 <CtxItem
-                  icon={<Trash size={14} />}
-                  danger
+                  icon={<ClipboardText size={14} />}
                   onClick={() => {
-                    for (const ri of rows) {
-                      if (!pendingDeletes.has(ri)) stageDelete(ri);
-                    }
+                    navigator.clipboard.writeText(buildUpdateForRows(rows));
+                    toast.success(`UPDATE for ${count} row${multi ? "s" : ""} copied`);
                     setRowCtxMenu(null);
-                    setSelectedRows(new Set());
                   }}
                 >
-                  Delete Row{multi ? `s (${count})` : ""}
+                  Copy as UPDATE{multi ? ` (${count})` : ""}
                 </CtxItem>
-              </>
-            )}
-          </ContextMenu>
-        );
-      })()}
+              )}
+              <CtxItem
+                icon={<Copy size={14} />}
+                onClick={() => {
+                  const cols = displayData.columns;
+                  const header = cols.map((c) => c.name).join("\t");
+                  const rowData = rows.map((ri) => displayData.rows[ri].map((v) => v ?? "NULL").join("\t")).join("\n");
+                  navigator.clipboard.writeText(`${header}\n${rowData}`);
+                  toast.success(`${count} row${multi ? "s" : ""} copied`);
+                  setRowCtxMenu(null);
+                }}
+              >
+                Copy Row{multi ? `s (${count})` : ""}
+              </CtxItem>
+              {hasPk && !isNlActive && (
+                <>
+                  <CtxSeparator />
+                  <CtxItem
+                    icon={<Trash size={14} />}
+                    danger
+                    onClick={() => {
+                      for (const ri of rows) {
+                        if (!pendingDeletes.has(ri)) stageDelete(ri);
+                      }
+                      setRowCtxMenu(null);
+                      setSelectedRows(new Set());
+                    }}
+                  >
+                    Delete Row{multi ? `s (${count})` : ""}
+                  </CtxItem>
+                </>
+              )}
+            </ContextMenu>
+          );
+        })()}
 
       {/* Import Dialog */}
       {showImport && (
@@ -1504,18 +1423,15 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
           schema={schema}
           table={table}
           onClose={() => setShowImport(false)}
-          onComplete={() => { setShowImport(false); load(); }}
+          onComplete={() => {
+            setShowImport(false);
+            load();
+          }}
         />
       )}
 
       {/* Export Dialog */}
-      {showExport && (
-        <ExportDialog
-          schema={schema}
-          table={table}
-          onClose={() => setShowExport(false)}
-        />
-      )}
+      {showExport && <ExportDialog schema={schema} table={table} onClose={() => setShowExport(false)} />}
 
       {/* SQL Preview modal */}
       {sqlPreview &&
@@ -1530,9 +1446,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
               onMouseDown={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between px-4 h-9 border-b border-line-soft bg-inset">
-                <span className="label-eyebrow text-accent/80">
-                  SQL PREVIEW
-                </span>
+                <span className="label-eyebrow text-accent/80">SQL PREVIEW</span>
                 <button
                   onClick={() => setSqlPreview(null)}
                   className="p-1 rounded text-text-3 hover:text-text hover:bg-hover transition-colors"
@@ -1541,9 +1455,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
                 </button>
               </div>
               <div className="flex-1 overflow-auto p-4">
-                <pre className="font-mono text-body text-text whitespace-pre-wrap leading-relaxed">
-                  {sqlPreview}
-                </pre>
+                <pre className="font-mono text-body text-text whitespace-pre-wrap leading-relaxed">{sqlPreview}</pre>
               </div>
               <div className="flex items-center justify-end gap-2 px-4 h-11 border-t border-line-soft bg-inset">
                 <button
@@ -1641,11 +1553,7 @@ function VirtualTable({
   hasPk: boolean;
   onNavigateFk: (col: string, val: string | null) => void;
   saving: boolean;
-  getCellDisplay: (
-    ri: number,
-    colName: string,
-    original: string | null,
-  ) => { value: string | null; edited: boolean };
+  getCellDisplay: (ri: number, colName: string, original: string | null) => { value: string | null; edited: boolean };
   pendingDeletes: Set<number>;
   onToggleDelete: (ri: number) => void;
   pendingInserts: PendingInsert[];
@@ -1692,7 +1600,9 @@ function VirtualTable({
       const onMouseUp = () => {
         resizing.current = null;
         justResized.current = true;
-        requestAnimationFrame(() => { justResized.current = false; });
+        requestAnimationFrame(() => {
+          justResized.current = false;
+        });
         document.removeEventListener("mousemove", onMouseMove);
         document.removeEventListener("mouseup", onMouseUp);
         document.body.style.cursor = "";
@@ -1734,10 +1644,7 @@ function VirtualTable({
 
   const dataRowCount = data.rows.length;
 
-  const tableWidth = 56 + data.columns.reduce(
-    (sum, _, i) => sum + (columnWidths[i] ?? DEFAULT_COL_WIDTH),
-    0,
-  );
+  const tableWidth = 56 + data.columns.reduce((sum, _, i) => sum + (columnWidths[i] ?? DEFAULT_COL_WIDTH), 0);
 
   return (
     <div ref={scrollRef} className="h-full overflow-auto bg-bg">
@@ -1763,8 +1670,12 @@ function VirtualTable({
               return (
                 <th
                   key={col.name}
-                  ref={(el) => { thRefs.current[i] = el; }}
-                  onClick={() => { if (!justResized.current) onSort(col.name); }}
+                  ref={(el) => {
+                    thRefs.current[i] = el;
+                  }}
+                  onClick={() => {
+                    if (!justResized.current) onSort(col.name);
+                  }}
                   className="relative px-6 text-left bg-panel border-b border-r border-line-soft cursor-pointer hover:bg-hover select-none whitespace-nowrap overflow-hidden transition-colors"
                   style={{
                     height: HEADER_HEIGHT,
@@ -1772,9 +1683,7 @@ function VirtualTable({
                   }}
                 >
                   <div className="flex items-baseline gap-3 pr-4">
-                    <span className="font-mono font-semibold text-body text-text truncate">
-                      {col.name}
-                    </span>
+                    <span className="font-mono font-semibold text-body text-text truncate">{col.name}</span>
                     <span className="font-mono text-tiny text-text-3 lowercase tracking-wider shrink-0">
                       {col.type_name}
                     </span>
@@ -1788,11 +1697,7 @@ function VirtualTable({
                     )}
                     {sortCol === col.name && (
                       <span className="text-accent ml-auto shrink-0">
-                        {sortDir === "ASC" ? (
-                          <CaretUp size={9} weight="bold" />
-                        ) : (
-                          <CaretDown size={9} weight="bold" />
-                        )}
+                        {sortDir === "ASC" ? <CaretUp size={9} weight="bold" /> : <CaretDown size={9} weight="bold" />}
                       </span>
                     )}
                   </div>
@@ -1837,7 +1742,11 @@ function VirtualTable({
                 >
                   <td
                     className={`w-14 px-4 text-right tabular text-tiny border-r border-line-soft select-none cursor-pointer ${
-                      isDeleted ? "text-bad line-through" : selectedRows.has(ri) ? "text-accent font-semibold" : "text-text-4"
+                      isDeleted
+                        ? "text-bad line-through"
+                        : selectedRows.has(ri)
+                          ? "text-accent font-semibold"
+                          : "text-text-4"
                     } hover:text-accent hover:bg-accent-soft/50`}
                     onClick={(e) => onRowSelect(ri, e)}
                     onContextMenu={(e) => onRowContextMenu(ri, e)}
@@ -1846,15 +1755,10 @@ function VirtualTable({
                   </td>
                   {row.map((originalCell, ci) => {
                     const selected = sel?.r === ri && sel?.c === ci;
-                    const isEditing =
-                      editCell?.r === ri && editCell?.c === ci;
+                    const isEditing = editCell?.r === ri && editCell?.c === ci;
                     const colName = data.columns[ci].name;
                     const fk = fkMap[colName];
-                    const { value: cell, edited } = getCellDisplay(
-                      ri,
-                      colName,
-                      originalCell,
-                    );
+                    const { value: cell, edited } = getCellDisplay(ri, colName, originalCell);
 
                     return (
                       <td
@@ -1884,9 +1788,7 @@ function VirtualTable({
                             <input
                               ref={editInputRef}
                               value={editIsNull ? "" : editValue}
-                              onChange={(e) =>
-                                onEditValueChange(e.target.value)
-                              }
+                              onChange={(e) => onEditValueChange(e.target.value)}
                               disabled={editIsNull || saving}
                               placeholder={editIsNull ? "NULL" : ""}
                               onKeyDown={(e) => {
@@ -1900,16 +1802,12 @@ function VirtualTable({
                                 }
                               }}
                               onBlur={(e) => {
-                                const related =
-                                  e.relatedTarget as HTMLElement | null;
-                                if (related?.dataset?.editAction)
-                                  return;
+                                const related = e.relatedTarget as HTMLElement | null;
+                                if (related?.dataset?.editAction) return;
                                 onCancelEdit();
                               }}
                               className={`flex-1 min-w-0 font-mono text-body bg-bg border border-accent rounded px-2 h-6 outline-none transition-colors ${
-                                editIsNull
-                                  ? "text-text-4 italic"
-                                  : "text-text"
+                                editIsNull ? "text-text-4 italic" : "text-text"
                               }`}
                             />
                             <button
@@ -1922,15 +1820,9 @@ function VirtualTable({
                                 editInputRef.current?.focus();
                               }}
                               className={`shrink-0 text-tiny font-bold w-5 h-5 rounded flex items-center justify-center transition-colors ${
-                                editIsNull
-                                  ? "text-warn bg-warn/15"
-                                  : "text-text-4 hover:text-text-3 hover:bg-hover"
+                                editIsNull ? "text-warn bg-warn/15" : "text-text-4 hover:text-text-3 hover:bg-hover"
                               }`}
-                              title={
-                                editIsNull
-                                  ? "Value is NULL \u2014 click to set non-null"
-                                  : "Set to NULL"
-                              }
+                              title={editIsNull ? "Value is NULL \u2014 click to set non-null" : "Set to NULL"}
                             >
                               N
                             </button>
@@ -1955,9 +1847,7 @@ function VirtualTable({
                             {!isDeleted && (
                               <div
                                 className={`absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded bg-panel border border-line-soft px-1 py-0.5 shadow-sm transition-opacity z-[1] ${
-                                  selected
-                                    ? "opacity-100"
-                                    : "opacity-0 group-hover/cell:opacity-100"
+                                  selected ? "opacity-100" : "opacity-0 group-hover/cell:opacity-100"
                                 }`}
                               >
                                 <CellActionBtn
@@ -2024,8 +1914,7 @@ function VirtualTable({
                     </div>
                   </td>
                   {data.columns.map((col, ci) => {
-                    const shouldFocus =
-                      ci === 0 && ins.id === focusInsertId;
+                    const shouldFocus = ci === 0 && ins.id === focusInsertId;
                     return (
                       <td
                         key={col.name}
@@ -2035,9 +1924,7 @@ function VirtualTable({
                         <input
                           ref={shouldFocus ? insertFocusRef : undefined}
                           value={ins.values[col.name] ?? ""}
-                          onChange={(e) =>
-                            onInsertChange(ins.id, col.name, e.target.value)
-                          }
+                          onChange={(e) => onInsertChange(ins.id, col.name, e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") {
                               e.preventDefault();
@@ -2069,17 +1956,15 @@ function VirtualTable({
                   {hasPk && <Plus size={10} weight="bold" />}
                 </td>
                 {data.columns.map((col, ci) => (
-                    <td
-                      key={col.name}
-                      className="px-6 overflow-hidden border-r border-line-soft/50"
-                      style={{ height: ROW_HEIGHT }}
-                    >
-                      <span className="font-mono text-body text-text-4/30 truncate block">
-                        {ci === 0 && hasPk
-                          ? "click to add row"
-                          : ""}
-                      </span>
-                    </td>
+                  <td
+                    key={col.name}
+                    className="px-6 overflow-hidden border-r border-line-soft/50"
+                    style={{ height: ROW_HEIGHT }}
+                  >
+                    <span className="font-mono text-body text-text-4/30 truncate block">
+                      {ci === 0 && hasPk ? "click to add row" : ""}
+                    </span>
+                  </td>
                 ))}
                 <td />
               </tr>
@@ -2090,16 +1975,14 @@ function VirtualTable({
               style={{
                 height:
                   virtualizer.getTotalSize() -
-                  (virtualizer.getVirtualItems()[
-                    virtualizer.getVirtualItems().length - 1
-                  ]?.end ?? 0),
+                  (virtualizer.getVirtualItems()[virtualizer.getVirtualItems().length - 1]?.end ?? 0),
               }}
             >
               <td colSpan={data.columns.length + 2} />
             </tr>
           )}
-          </tbody>
-        </table>
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -2121,9 +2004,7 @@ function CellActionBtn({
     <button
       onClick={onClick}
       className={`p-1.5 rounded transition-colors ${
-        accent
-          ? "text-info hover:bg-info/20"
-          : "text-accent hover:bg-accent/20"
+        accent ? "text-info hover:bg-info/20" : "text-accent hover:bg-accent/20"
       }`}
       title={title}
     >
@@ -2161,4 +2042,3 @@ function ToolbarBtn({
     </button>
   );
 }
-

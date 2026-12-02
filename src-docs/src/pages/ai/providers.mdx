@@ -3,7 +3,7 @@ title: Providers
 description: Use your own coding agent or an OpenAI-compatible API for Selekt's AI features
 ---
 
-import settings from "../../images/settings.png"
+import settings from "../../images/settings.png";
 
 # Providers
 
@@ -15,13 +15,13 @@ Set providers up in **Settings** (`⌘,`) → **Providers**. Each row shows whet
 
 ## Coding agents
 
-| Provider | Command | Sign in |
-| --- | --- | --- |
-| [Claude Code](https://code.claude.com/docs/en/quickstart) | `claude` | `claude auth login` |
-| [Codex](https://developers.openai.com/codex/cli) | `codex` | `codex login` |
-| [OpenCode](https://opencode.ai/docs) | `opencode` | `opencode auth login` |
-| [Antigravity](https://antigravity.google) | `agy` | `agy` |
-| [Grok Build](https://x.ai/cli) | `grok` | `grok login` |
+| Provider                                                  | Command    | Sign in               |
+| --------------------------------------------------------- | ---------- | --------------------- |
+| [Claude Code](https://code.claude.com/docs/en/quickstart) | `claude`   | `claude auth login`   |
+| [Codex](https://developers.openai.com/codex/cli)          | `codex`    | `codex login`         |
+| [OpenCode](https://opencode.ai/docs)                      | `opencode` | `opencode auth login` |
+| [Antigravity](https://antigravity.google)                 | `agy`      | `agy`                 |
+| [Grok Build](https://x.ai/cli)                            | `grok`     | `grok login`          |
 
 Selekt runs the agent in an empty scratch folder, so it never sees a project on disk. The agent reaches your database only through Selekt's own MCP server, and Selekt approves only its own tools: shell commands, file edits, web fetches, and other MCP servers are refused.
 
@@ -29,13 +29,13 @@ Selekt runs the agent in an empty scratch folder, so it never sees a project on 
 
 Enter an **OpenAI-compatible Base URL** and an **API Key**. This works with any server that offers Chat Completions with tool calls, for example:
 
-| Service | Base URL |
-| --- | --- |
-| OpenAI | `https://api.openai.com/v1` |
-| Anthropic | `https://api.anthropic.com/v1` |
+| Service       | Base URL                                                  |
+| ------------- | --------------------------------------------------------- |
+| OpenAI        | `https://api.openai.com/v1`                               |
+| Anthropic     | `https://api.anthropic.com/v1`                            |
 | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` |
-| OpenRouter | `https://openrouter.ai/api/v1` |
-| Ollama | `http://localhost:11434/v1` (no key needed) |
+| OpenRouter    | `https://openrouter.ai/api/v1`                            |
+| Ollama        | `http://localhost:11434/v1` (no key needed)               |
 
 LM Studio, vLLM, and other local servers work the same way.
 

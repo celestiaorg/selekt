@@ -1,5 +1,15 @@
 import { useState, useRef, useEffect } from "react";
-import { GearSix, SignOut, MagnifyingGlass, Pulse, ClockCounterClockwise, ArrowsLeftRight, DownloadSimple, UploadSimple, Database } from "@phosphor-icons/react";
+import {
+  GearSix,
+  SignOut,
+  MagnifyingGlass,
+  Pulse,
+  ClockCounterClockwise,
+  ArrowsLeftRight,
+  DownloadSimple,
+  UploadSimple,
+  Database,
+} from "@phosphor-icons/react";
 import { AiIcon } from "@/lib/icons";
 import { useStore } from "@/lib/store";
 import { disconnectDb, getConnectionPassword, isMac, pgDumpBackup, pgRestoreBackup } from "@/lib/commands";
@@ -23,9 +33,7 @@ export function Toolbar() {
     if (conn) {
       const s = useStore.getState();
       const tabs = s.tabs.map(({ queryResult, queryError, suggestedFix, ...rest }) =>
-        rest.id === s.activeTabId && rest.type === "query"
-          ? { ...rest, query: s.queryText }
-          : rest
+        rest.id === s.activeTabId && rest.type === "query" ? { ...rest, query: s.queryText } : rest,
       );
       saveWorkspace(conn.id, {
         tabs,
@@ -64,15 +72,11 @@ export function Toolbar() {
           <BrandMark />
           <span className="text-line-strong shrink-0">/</span>
           <div className="flex items-center gap-3.5 min-w-0">
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0 shadow-[0_0_8px_currentColor] bg-accent text-accent"
-            />
-            <span className="text-body font-semibold text-text truncate tracking-tight">
-              {conn.name}
-            </span>
+            <span className="w-1.5 h-1.5 rounded-full shrink-0 shadow-[0_0_8px_currentColor] bg-accent text-accent" />
+            <span className="text-body font-semibold text-text truncate tracking-tight">{conn.name}</span>
             <span className="font-mono text-small text-text-3 truncate tabular">
               {conn.db_type === "sqlite"
-                ? conn.file_path ?? conn.database
+                ? (conn.file_path ?? conn.database)
                 : `${conn.user}@${conn.host}:${conn.port}/${conn.database}`}
             </span>
             {conn.db_type !== "sqlite" && conn.ssl_mode !== "disable" && (
@@ -98,12 +102,8 @@ export function Toolbar() {
           title="Open command palette"
         >
           <MagnifyingGlass size={12} className="text-text-3 group-hover:text-accent transition-colors" />
-          <span className="text-small text-text-3 group-hover:text-text-2 transition-colors">
-            Search
-          </span>
-          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">
-            ⌘P
-          </kbd>
+          <span className="text-small text-text-3 group-hover:text-text-2 transition-colors">Search</span>
+          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">⌘P</kbd>
         </button>
 
         <button
@@ -117,52 +117,27 @@ export function Toolbar() {
         >
           <AiIcon size={12} weight="fill" />
           <span className="text-small">AI</span>
-          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">
-            ⌘L
-          </kbd>
+          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px">⌘L</kbd>
         </button>
 
-        <IconBtn
-          onClick={toggleSidebarsSwapped}
-          icon={<ArrowsLeftRight size={14} />}
-          title="Swap sidebars"
-        />
+        <IconBtn onClick={toggleSidebarsSwapped} icon={<ArrowsLeftRight size={14} />} title="Swap sidebars" />
 
-        <IconBtn
-          onClick={toggleHistory}
-          icon={<ClockCounterClockwise size={14} />}
-          title="Query History (⌘Y)"
-        />
+        <IconBtn onClick={toggleHistory} icon={<ClockCounterClockwise size={14} />} title="Query History (⌘Y)" />
 
         {conn?.db_type !== "sqlite" && (
           <IconBtn
-            onClick={() =>
-              addTab({ id: "activity", type: "activity", title: "Active Sessions" })
-            }
+            onClick={() => addTab({ id: "activity", type: "activity", title: "Active Sessions" })}
             icon={<Pulse size={14} />}
             title="Active Sessions (Shift+Cmd+A)"
           />
         )}
 
-        {conn?.db_type !== "sqlite" && (
-          <BackupMenu conn={conn!} />
-        )}
+        {conn?.db_type !== "sqlite" && <BackupMenu conn={conn!} />}
 
         <div className="w-px h-4 bg-line-soft mx-1" />
 
-        <IconBtn
-          onClick={() => setSettingsOpen(true)}
-          icon={<GearSix size={14} />}
-          title="Settings"
-        />
-        {conn && (
-          <IconBtn
-            onClick={handleDisconnect}
-            icon={<SignOut size={14} />}
-            title="Disconnect"
-            danger
-          />
-        )}
+        <IconBtn onClick={() => setSettingsOpen(true)} icon={<GearSix size={14} />} title="Settings" />
+        {conn && <IconBtn onClick={handleDisconnect} icon={<SignOut size={14} />} title="Disconnect" danger />}
       </div>
     </div>
   );
@@ -235,19 +210,31 @@ function BackupMenu({ conn }: { conn: import("@/lib/types").ConnectionConfig }) 
           <div className="px-3 py-2 border-b border-line-soft">
             <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">Backup</span>
           </div>
-          <button onClick={() => handleBackup("plain", false)} className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors">
+          <button
+            onClick={() => handleBackup("plain", false)}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors"
+          >
             <DownloadSimple size={12} /> Export as SQL
           </button>
-          <button onClick={() => handleBackup("custom", false)} className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors">
+          <button
+            onClick={() => handleBackup("custom", false)}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors"
+          >
             <DownloadSimple size={12} /> Export as Custom
           </button>
-          <button onClick={() => handleBackup("plain", true)} className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-3 hover:bg-hover hover:text-text transition-colors">
+          <button
+            onClick={() => handleBackup("plain", true)}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-3 hover:bg-hover hover:text-text transition-colors"
+          >
             <DownloadSimple size={12} /> Schema Only (SQL)
           </button>
           <div className="px-3 py-2 border-t border-line-soft">
             <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">Restore</span>
           </div>
-          <button onClick={handleRestore} className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors">
+          <button
+            onClick={handleRestore}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors"
+          >
             <UploadSimple size={12} /> Restore from File
           </button>
         </div>
@@ -257,9 +244,7 @@ function BackupMenu({ conn }: { conn: import("@/lib/types").ConnectionConfig }) 
 }
 
 function BrandMark() {
-  return (
-    <img src={wordmarkSvg} alt="Selekt" className="h-[14px] shrink-0" draggable={false} />
-  );
+  return <img src={wordmarkSvg} alt="Selekt" className="h-[14px] shrink-0" draggable={false} />;
 }
 
 function IconBtn({
@@ -278,9 +263,7 @@ function IconBtn({
       onClick={onClick}
       title={title}
       className={`p-1.5 rounded transition-colors ${
-        danger
-          ? "text-text-3 hover:text-bad hover:bg-bad-soft"
-          : "text-text-3 hover:text-text hover:bg-hover"
+        danger ? "text-text-3 hover:text-bad hover:bg-bad-soft" : "text-text-3 hover:text-text hover:bg-hover"
       }`}
     >
       {icon}

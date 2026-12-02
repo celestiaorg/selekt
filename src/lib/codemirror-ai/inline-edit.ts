@@ -72,14 +72,12 @@ export const lineShiftListener = EditorView.updateListener.of((update) => {
     const changePosLine = update.state.doc.lineAt(fromA).number;
 
     if (changePosLine < lineFrom) {
-      const linesAdded =
-        update.state.doc.lineAt(toB).number - update.state.doc.lineAt(fromB).number;
+      const linesAdded = update.state.doc.lineAt(toB).number - update.state.doc.lineAt(fromB).number;
       lineFrom += linesAdded;
       lineTo += linesAdded;
       shifted = true;
     } else if (changePosLine <= lineTo) {
-      const linesAdded =
-        update.state.doc.lineAt(toB).number - update.state.doc.lineAt(fromB).number;
+      const linesAdded = update.state.doc.lineAt(toB).number - update.state.doc.lineAt(fromB).number;
       lineTo += linesAdded;
       shifted = true;
     }
@@ -161,9 +159,7 @@ export const diffDecoration = StateField.define<DecorationSet>({
         const removedLines = stripTrailingNewline(part.value).split("\n");
 
         const nextPart = changes[i + 1];
-        const addedLines = nextPart?.added
-          ? stripTrailingNewline(nextPart.value).split("\n")
-          : [];
+        const addedLines = nextPart?.added ? stripTrailingNewline(nextPart.value).split("\n") : [];
 
         const insertPos = Math.min(newOffset, cs.to);
 
@@ -186,9 +182,7 @@ export const diffDecoration = StateField.define<DecorationSet>({
           if (lines[li].length > 0 && pos <= cs.to) {
             try {
               const lineObj = tr.state.doc.lineAt(pos);
-              decorations.push(
-                Decoration.line({ class: "cm-ai-new-code" }).range(lineObj.from),
-              );
+              decorations.push(Decoration.line({ class: "cm-ai-new-code" }).range(lineObj.from));
             } catch {
               // position out of range
             }
@@ -206,9 +200,7 @@ export const diffDecoration = StateField.define<DecorationSet>({
     const endLine = tr.state.doc.lineAt(Math.min(cs.to, tr.state.doc.length));
     for (let ln = startLine.number; ln <= endLine.number; ln++) {
       const pos = tr.state.doc.line(ln).from;
-      decorations.push(
-        Decoration.line({ class: "cm-ai-diff-region" }).range(pos),
-      );
+      decorations.push(Decoration.line({ class: "cm-ai-diff-region" }).range(pos));
     }
 
     decorations.sort((a, b) => a.from - b.from || (a as any).startSide - (b as any).startSide);

@@ -71,7 +71,6 @@ export class RemovedLinesWidget extends WidgetType {
   }
 }
 
-
 function findBestMatch(oldLine: string, candidates: string[]): string | null {
   if (candidates.length === 0) return null;
 
@@ -130,7 +129,10 @@ export class InputWidget extends WidgetType {
     const options = view.state.facet(optionsFacet);
     const keymaps = { ...defaultKeymaps, ...options.keymaps };
 
-    const inputContainer = ce("div", isFollowup ? "cm-ai-input-container cm-ai-input-followup" : "cm-ai-input-container");
+    const inputContainer = ce(
+      "div",
+      isFollowup ? "cm-ai-input-container cm-ai-input-followup" : "cm-ai-input-container",
+    );
     this.inputContainer = inputContainer;
     this.dom = inputContainer;
 

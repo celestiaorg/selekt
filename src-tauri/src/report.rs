@@ -18,7 +18,10 @@ fn filter_literal(filter_type: &str, value: &serde_json::Value) -> String {
         return "NULL".into();
     }
     if filter_type == "number" {
-        return s.parse::<f64>().map(|n| n.to_string()).unwrap_or_else(|_| "NULL".into());
+        return s
+            .parse::<f64>()
+            .map(|n| n.to_string())
+            .unwrap_or_else(|_| "NULL".into());
     }
     format!("'{}'", s.replace('\'', "''"))
 }
@@ -28,7 +31,9 @@ fn apply_filters(sql: &str, literals: &std::collections::HashMap<String, String>
     let mut out = String::with_capacity(sql.len());
     let mut rest = sql;
     while let Some(start) = rest.find("{{") {
-        let Some(len) = rest[start + 2..].find("}}") else { break };
+        let Some(len) = rest[start + 2..].find("}}") else {
+            break;
+        };
         let end = start + 4 + len;
         out.push_str(&rest[..start]);
         match literals.get(rest[start + 2..start + 2 + len].trim()) {
@@ -60,7 +65,9 @@ fn new_block_id() -> String {
 /// fails loudly instead of hitting a neighbouring block. Ids not in the server format
 /// (model-invented or legacy) are replaced. Returns true if anything changed.
 pub fn ensure_block_ids(spec: &mut serde_json::Value) -> bool {
-    let Some(blocks) = spec["blocks"].as_array_mut() else { return false };
+    let Some(blocks) = spec["blocks"].as_array_mut() else {
+        return false;
+    };
     let mut used = std::collections::HashSet::new();
     let mut missing = Vec::new();
     for (i, b) in blocks.iter().enumerate() {
@@ -70,7 +77,9 @@ pub fn ensure_block_ids(spec: &mut serde_json::Value) -> bool {
         }
     }
     for &i in &missing {
-        let id = std::iter::repeat_with(new_block_id).find(|id| !used.contains(id)).unwrap();
+        let id = std::iter::repeat_with(new_block_id)
+            .find(|id| !used.contains(id))
+            .unwrap();
         used.insert(id.clone());
         blocks[i]["id"] = id.into();
     }
@@ -79,7 +88,10 @@ pub fn ensure_block_ids(spec: &mut serde_json::Value) -> bool {
 
 fn find_block(blocks: &[serde_json::Value], id: &serde_json::Value) -> Result<usize, String> {
     let id = id.as_str().ok_or("missing block id")?;
-    blocks.iter().position(|b| b["id"] == id).ok_or_else(|| format!("no block with id {}", id))
+    blocks
+        .iter()
+        .position(|b| b["id"] == id)
+        .ok_or_else(|| format!("no block with id {}", id))
 }
 
 /// Insertion point for add/move: after/before a block id, else the end.
@@ -94,7 +106,10 @@ fn block_slot(blocks: &[serde_json::Value], op: &serde_json::Value) -> Result<us
 }
 
 /// Apply edit_report ops in order. All-or-nothing: any failing op leaves the spec untouched.
-pub fn apply_report_ops(spec: &serde_json::Value, ops: &[serde_json::Value]) -> Result<serde_json::Value, String> {
+pub fn apply_report_ops(
+    spec: &serde_json::Value,
+    ops: &[serde_json::Value],
+) -> Result<serde_json::Value, String> {
     let mut spec = spec.clone();
     ensure_block_ids(&mut spec);
     for (i, op) in ops.iter().enumerate() {
@@ -102,7 +117,10 @@ pub fn apply_report_ops(spec: &serde_json::Value, ops: &[serde_json::Value]) -> 
         let fail = |e: String| format!("op {} ({}): {}", i, name, e);
         match name {
             "set_title" => {
-                spec["title"] = op["title"].as_str().ok_or_else(|| fail("missing title".into()))?.into();
+                spec["title"] = op["title"]
+                    .as_str()
+                    .ok_or_else(|| fail("missing title".into()))?
+                    .into();
             }
             "set_filters" => {
                 if !op["filters"].is_array() {
@@ -181,12 +199,18 @@ pub async fn run_report(
     for f in spec["filters"].as_array().into_iter().flatten() {
         let name = f["name"].as_str().unwrap_or_default();
         let value = filter_values.get(name).unwrap_or(&f["default"]);
-        literals.insert(name.to_string(), filter_literal(f["type"].as_str().unwrap_or("text"), value));
+        literals.insert(
+            name.to_string(),
+            filter_literal(f["type"].as_str().unwrap_or("text"), value),
+        );
         let mut resolved = f.clone();
         if let Some(sql) = f["options_sql"].as_str() {
             match crate::db::query_readonly(db, connection_id, sql, REPORT_ROW_LIMIT).await {
                 Ok((_, rows)) => {
-                    resolved["options"] = rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
+                    resolved["options"] = rows
+                        .into_iter()
+                        .filter_map(|r| r.into_iter().next().flatten())
+                        .collect();
                 }
                 Err(e) => notes.push(format!("filter {}: options_sql error: {}", name, e)),
             }
@@ -204,13 +228,33 @@ pub async fn run_report(
         };
         if kind == "markdown" {
             let text = b["text"].as_str().unwrap_or("");
-            notes.push(format!("{}: {}", label, crate::ai::tools::truncate_utf8(&text.replace('\n', " "), 60)));
+            notes.push(format!(
+                "{}: {}",
+                label,
+                crate::ai::tools::truncate_utf8(&text.replace('\n', " "), 60)
+            ));
         }
         if let Some(sql) = b["sql"].as_str().filter(|_| kind != "markdown") {
-            match crate::db::query_readonly(db, connection_id, &apply_filters(sql, &literals), REPORT_ROW_LIMIT + 1).await {
+            match crate::db::query_readonly(
+                db,
+                connection_id,
+                &apply_filters(sql, &literals),
+                REPORT_ROW_LIMIT + 1,
+            )
+            .await
+            {
                 Ok((columns, mut rows)) => {
-                    let count = if rows.len() > REPORT_ROW_LIMIT { format!("{}+", REPORT_ROW_LIMIT) } else { rows.len().to_string() };
-                    notes.push(format!("{}: {} rows, columns: {}", label, count, columns.join(", ")));
+                    let count = if rows.len() > REPORT_ROW_LIMIT {
+                        format!("{}+", REPORT_ROW_LIMIT)
+                    } else {
+                        rows.len().to_string()
+                    };
+                    notes.push(format!(
+                        "{}: {} rows, columns: {}",
+                        label,
+                        count,
+                        columns.join(", ")
+                    ));
                     out["total_rows"] = rows.len().into();
                     rows.truncate(REPORT_ROW_LIMIT);
                     out["columns"] = columns.into();
@@ -245,10 +289,18 @@ mod tests {
             {"type": "kpi"}, {"id": "b1", "type": "chart"}, {"id": "k7q2xf", "type": "table"}, {"id": "k7q2xf", "type": "map"}
         ]});
         assert!(ensure_block_ids(&mut spec));
-        let ids: Vec<String> = spec["blocks"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap().to_string()).collect();
+        let ids: Vec<String> = spec["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["id"].as_str().unwrap().to_string())
+            .collect();
         assert!(ids.iter().all(|id| is_block_id(id)), "{ids:?}");
         assert_eq!(ids[2], "k7q2xf");
-        assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 4);
+        assert_eq!(
+            ids.iter().collect::<std::collections::HashSet<_>>().len(),
+            4
+        );
         assert!(!ensure_block_ids(&mut spec));
     }
 
@@ -271,25 +323,45 @@ mod tests {
         let blocks = out["blocks"].as_array().unwrap();
         let ids: Vec<&str> = blocks.iter().map(|b| b["id"].as_str().unwrap()).collect();
         assert_eq!((ids[0], ids[2]), ("cccccc", "bbbbbb"));
-        assert!(is_block_id(ids[1]) && ids[1] != "b2", "added block gets a server id, got {}", ids[1]);
+        assert!(
+            is_block_id(ids[1]) && ids[1] != "b2",
+            "added block gets a server id, got {}",
+            ids[1]
+        );
         assert_eq!(blocks[2]["title"], "Weekly trend");
         assert!(blocks[2].get("stacked").is_none());
         assert_eq!(blocks[1]["text"], "hi");
         assert_eq!(out["title"], "New");
 
-        let typo = serde_json::json!([{"op": "remove", "id": "bbbbbb"}, {"op": "remove", "id": "aaaaab"}]);
+        let typo =
+            serde_json::json!([{"op": "remove", "id": "bbbbbb"}, {"op": "remove", "id": "aaaaab"}]);
         let err = apply_report_ops(&spec, typo.as_array().unwrap()).unwrap_err();
-        assert!(err.contains("op 1 (remove)") && err.contains("aaaaab"), "{err}");
+        assert!(
+            err.contains("op 1 (remove)") && err.contains("aaaaab"),
+            "{err}"
+        );
     }
 
     #[test]
     fn filters_become_escaped_literals() {
         let mut lits = HashMap::new();
-        lits.insert("region".to_string(), filter_literal("select", &serde_json::json!("O'Hare")));
-        lits.insert("min".to_string(), filter_literal("number", &serde_json::json!("5; DROP TABLE x")));
-        lits.insert("start".to_string(), filter_literal("date", &serde_json::json!("")));
+        lits.insert(
+            "region".to_string(),
+            filter_literal("select", &serde_json::json!("O'Hare")),
+        );
+        lits.insert(
+            "min".to_string(),
+            filter_literal("number", &serde_json::json!("5; DROP TABLE x")),
+        );
+        lits.insert(
+            "start".to_string(),
+            filter_literal("date", &serde_json::json!("")),
+        );
         assert_eq!(
-            apply_filters("WHERE r = {{ region }} AND n > {{min}} AND d >= {{start}} AND {{other}}", &lits),
+            apply_filters(
+                "WHERE r = {{ region }} AND n > {{min}} AND d >= {{start}} AND {{other}}",
+                &lits
+            ),
             "WHERE r = 'O''Hare' AND n > NULL AND d >= NULL AND {{other}}"
         );
         assert_eq!(filter_literal("number", &serde_json::json!(42)), "42");

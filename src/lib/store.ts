@@ -196,7 +196,9 @@ export const useStore = create<AppState>((set, get) => ({
   activeConnection: null,
   setActiveConnection: (config) => {
     if (!config) {
-      getCurrentWindow().setTitle("Selekt").catch(() => {});
+      getCurrentWindow()
+        .setTitle("Selekt")
+        .catch(() => {});
       applyTheme(DEFAULT_THEME);
       return set({
         activeConnection: null,
@@ -214,7 +216,9 @@ export const useStore = create<AppState>((set, get) => ({
       });
     }
 
-    getCurrentWindow().setTitle(config.name).catch(() => {});
+    getCurrentWindow()
+      .setTitle(config.name)
+      .catch(() => {});
     applyTheme(config.color || DEFAULT_THEME);
 
     const defaultTabs = [{ id: "query-default", type: "query" as const, title: "SQL Query", query: "" }];
@@ -255,23 +259,24 @@ export const useStore = create<AppState>((set, get) => ({
       if (state.activeConnection) {
         applyTheme(color);
         const updated = { ...state.activeConnection, color };
-        const conns = state.savedConnections.map((c) =>
-          c.id === updated.id ? { ...c, color } : c
-        );
+        const conns = state.savedConnections.map((c) => (c.id === updated.id ? { ...c, color } : c));
         import("@/lib/commands").then(({ saveStoredConnection }) => {
-          saveStoredConnection({
-            id: updated.id,
-            name: updated.name,
-            host: updated.host,
-            port: updated.port,
-            database: updated.database,
-            username: updated.user,
-            ssl_mode: updated.ssl_mode,
-            color: color || null,
-            db_type: updated.db_type,
-            file_path: updated.file_path ?? null,
-            ssh_config: updated.ssh_config ?? null,
-          }, null);
+          saveStoredConnection(
+            {
+              id: updated.id,
+              name: updated.name,
+              host: updated.host,
+              port: updated.port,
+              database: updated.database,
+              username: updated.user,
+              ssl_mode: updated.ssl_mode,
+              color: color || null,
+              db_type: updated.db_type,
+              file_path: updated.file_path ?? null,
+              ssh_config: updated.ssh_config ?? null,
+            },
+            null,
+          );
         });
         return { activeConnection: updated, savedConnections: conns };
       }
@@ -280,12 +285,12 @@ export const useStore = create<AppState>((set, get) => ({
   updateActiveConnectionDatabase: (database: string) =>
     set((state) => {
       if (state.activeConnection) {
-        getCurrentWindow().setTitle(`${state.activeConnection.name} / ${database}`).catch(() => {});
+        getCurrentWindow()
+          .setTitle(`${state.activeConnection.name} / ${database}`)
+          .catch(() => {});
       }
       return {
-        activeConnection: state.activeConnection
-          ? { ...state.activeConnection, database }
-          : null,
+        activeConnection: state.activeConnection ? { ...state.activeConnection, database } : null,
       };
     }),
 
@@ -317,15 +322,18 @@ export const useStore = create<AppState>((set, get) => ({
     set((state) => {
       const tabs = state.tabs.map((t) =>
         t.id === state.activeTabId && t.type === "query"
-          ? { ...t, query: state.queryText, queryResult: state.queryResult, queryError: state.queryError, suggestedFix: state.suggestedFix }
-          : t
+          ? {
+              ...t,
+              query: state.queryText,
+              queryResult: state.queryResult,
+              queryError: state.queryError,
+              suggestedFix: state.suggestedFix,
+            }
+          : t,
       );
       if (tab.type === "query") {
         const queryCount = tabs.filter((t) => t.type === "query").length;
-        const title =
-          tab.title === "SQL Query" && queryCount > 0
-            ? `SQL Query ${queryCount + 1}`
-            : tab.title;
+        const title = tab.title === "SQL Query" && queryCount > 0 ? `SQL Query ${queryCount + 1}` : tab.title;
         return {
           tabs: [...tabs, { ...tab, title, query: tab.query ?? "" }],
           activeTabId: tab.id,
@@ -377,8 +385,14 @@ export const useStore = create<AppState>((set, get) => ({
 
       const tabs = state.tabs.map((t) =>
         t.id === state.activeTabId && t.type === "query"
-          ? { ...t, query: state.queryText, queryResult: state.queryResult, queryError: state.queryError, suggestedFix: state.suggestedFix }
-          : t
+          ? {
+              ...t,
+              query: state.queryText,
+              queryResult: state.queryResult,
+              queryError: state.queryError,
+              suggestedFix: state.suggestedFix,
+            }
+          : t,
       );
       const target = tabs.find((t) => t.id === id);
       if (target?.type === "query") {
@@ -438,9 +452,8 @@ export const useStore = create<AppState>((set, get) => ({
       const chatOrder = st.chatOrder.filter((c) => c !== id);
       const chats = { ...st.chats };
       delete chats[id];
-      const chatSessionId = st.chatSessionId === id
-        ? chatOrder[Math.min(idx, chatOrder.length - 1)] ?? null
-        : st.chatSessionId;
+      const chatSessionId =
+        st.chatSessionId === id ? (chatOrder[Math.min(idx, chatOrder.length - 1)] ?? null) : st.chatSessionId;
       return { chats, chatOrder, chatSessionId };
     }),
   patchChat: (id, patch) =>
@@ -459,17 +472,18 @@ export const useStore = create<AppState>((set, get) => ({
     model: "",
     baseUrl: "",
   },
-  setAiSettings: (settings) => set((st) => ({
-    ...(st.aiSettings.provider !== settings.provider || st.aiSettings.model !== (settings.model ?? "")
-      ? { chats: Object.fromEntries(Object.entries(st.chats).map(([id, c]) => [id, { ...c, model: null }])) }
-      : {}),
-    aiSettings: {
-      ...settings,
-      apiKey: settings.apiKey ?? "",
-      model: settings.model ?? "",
-      baseUrl: settings.baseUrl ?? "",
-    },
-  })),
+  setAiSettings: (settings) =>
+    set((st) => ({
+      ...(st.aiSettings.provider !== settings.provider || st.aiSettings.model !== (settings.model ?? "")
+        ? { chats: Object.fromEntries(Object.entries(st.chats).map(([id, c]) => [id, { ...c, model: null }])) }
+        : {}),
+      aiSettings: {
+        ...settings,
+        apiKey: settings.apiKey ?? "",
+        model: settings.model ?? "",
+        baseUrl: settings.baseUrl ?? "",
+      },
+    })),
   providerStatuses: {},
   loadProviders: (ids, creds) => {
     const { providerStatuses } = get();
@@ -479,9 +493,16 @@ export const useStore = create<AppState>((set, get) => ({
       const seq = (providerProbeSeq[id] = (providerProbeSeq[id] ?? 0) + 1);
       set((st) => ({ providerStatuses: { ...st.providerStatuses, [id]: undefined } }));
       providerStatus(id, apiKey, baseUrl)
-        .catch((e): ProviderStatus => ({ installed: false, connected: false, detail: String(e), login: "", models: [] }))
+        .catch((e): ProviderStatus => ({
+          installed: false,
+          connected: false,
+          detail: String(e),
+          login: "",
+          models: [],
+        }))
         .then((status) => {
-          if (providerProbeSeq[id] === seq) set((st) => ({ providerStatuses: { ...st.providerStatuses, [id]: status } }));
+          if (providerProbeSeq[id] === seq)
+            set((st) => ({ providerStatuses: { ...st.providerStatuses, [id]: status } }));
         });
     }
   },
@@ -494,7 +515,8 @@ export const useStore = create<AppState>((set, get) => ({
   tableViewStates: {},
   setTableViewState: (key, state) => set((s) => ({ tableViewStates: { ...s.tableViewStates, [key]: state } })),
   tableViewVersion: {},
-  bumpTableView: (key) => set((s) => ({ tableViewVersion: { ...s.tableViewVersion, [key]: (s.tableViewVersion[key] ?? 0) + 1 } })),
+  bumpTableView: (key) =>
+    set((s) => ({ tableViewVersion: { ...s.tableViewVersion, [key]: (s.tableViewVersion[key] ?? 0) + 1 } })),
 
   gridSelection: null,
   setGridSelection: (sel) => set({ gridSelection: sel }),

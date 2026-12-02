@@ -1,20 +1,7 @@
 import { useState, useRef, useEffect } from "react";
-import {
-  X,
-  Plus,
-  Trash,
-  Key,
-  CircleNotch,
-  Table,
-} from "@phosphor-icons/react";
+import { X, Plus, Trash, Key, CircleNotch, Table } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
-import {
-  executeQuery,
-  getTables,
-  getFunctions,
-  getCompletionSchema,
-  getSchemaContext,
-} from "@/lib/commands";
+import { executeQuery, getTables, getFunctions, getCompletionSchema, getSchemaContext } from "@/lib/commands";
 import { toast } from "sonner";
 import { Select } from "./Select";
 
@@ -113,13 +100,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
   }
 
   function togglePk(id: string) {
-    setColumns((p) =>
-      p.map((c) =>
-        c.id === id
-          ? { ...c, isPk: !c.isPk, nullable: c.isPk ? c.nullable : false }
-          : c
-      )
-    );
+    setColumns((p) => p.map((c) => (c.id === id ? { ...c, isPk: !c.isPk, nullable: c.isPk ? c.nullable : false } : c)));
   }
 
   async function submit() {
@@ -143,9 +124,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
 
     const pkCols = validCols.filter((c) => c.isPk);
     if (pkCols.length > 0) {
-      colDefs.push(
-        `  PRIMARY KEY (${pkCols.map((c) => qi(c.name.trim())).join(", ")})`
-      );
+      colDefs.push(`  PRIMARY KEY (${pkCols.map((c) => qi(c.name.trim())).join(", ")})`);
     }
 
     const tblRef = isSqlite ? qi(tableName.trim()) : `${qi(schema)}.${qi(tableName.trim())}`;
@@ -164,7 +143,9 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
       setTables(t);
       setFunctions(f);
       setCompletionSchema(cs);
-      getSchemaContext(connId).then(setSchemaContext).catch(() => {});
+      getSchemaContext(connId)
+        .then(setSchemaContext)
+        .catch(() => {});
 
       addTab({
         id: `structure-${schema}-${tableName.trim()}`,
@@ -193,12 +174,8 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
         <div className="flex items-center justify-between px-5 h-12 border-b border-line-soft shrink-0">
           <div className="flex items-center gap-3">
             <Table size={15} weight="duotone" className="text-info" />
-            <span className="text-body-lg font-semibold text-text">
-              Create Table
-            </span>
-            <span className="text-small text-text-3">
-              in {schema}
-            </span>
+            <span className="text-body-lg font-semibold text-text">Create Table</span>
+            <span className="text-small text-text-3">in {schema}</span>
           </div>
           <button
             onClick={onClose}
@@ -212,9 +189,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
         <div className="flex-1 overflow-auto p-5 space-y-5">
           {/* Table name */}
           <div>
-            <label className="block text-tiny tracking-wider text-text-3 uppercase mb-1.5">
-              Table Name
-            </label>
+            <label className="block text-tiny tracking-wider text-text-3 uppercase mb-1.5">Table Name</label>
             <input
               autoFocus
               value={tableName}
@@ -228,9 +203,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
           {/* Columns */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="text-tiny tracking-wider text-text-3 uppercase">
-                Columns
-              </label>
+              <label className="text-tiny tracking-wider text-text-3 uppercase">Columns</label>
               <button
                 onClick={addColumn}
                 className="flex items-center gap-1.5 h-6 px-2.5 rounded bg-accent-soft text-accent text-small font-semibold hover:bg-accent-medium transition-colors"
@@ -244,32 +217,19 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
               {/* Header */}
               <div className="grid grid-cols-[28px_1fr_1fr_70px_1fr_28px] gap-2 px-1">
                 <div />
-                <span className="text-tiny tracking-wider text-text-4 uppercase">
-                  Name
-                </span>
-                <span className="text-tiny tracking-wider text-text-4 uppercase">
-                  Type
-                </span>
-                <span className="text-tiny tracking-wider text-text-4 uppercase">
-                  Null
-                </span>
-                <span className="text-tiny tracking-wider text-text-4 uppercase">
-                  Default
-                </span>
+                <span className="text-tiny tracking-wider text-text-4 uppercase">Name</span>
+                <span className="text-tiny tracking-wider text-text-4 uppercase">Type</span>
+                <span className="text-tiny tracking-wider text-text-4 uppercase">Null</span>
+                <span className="text-tiny tracking-wider text-text-4 uppercase">Default</span>
                 <div />
               </div>
 
               {columns.map((col) => (
-                <div
-                  key={col.id}
-                  className="grid grid-cols-[28px_1fr_1fr_70px_1fr_28px] gap-2 items-center px-1"
-                >
+                <div key={col.id} className="grid grid-cols-[28px_1fr_1fr_70px_1fr_28px] gap-2 items-center px-1">
                   <button
                     onClick={() => togglePk(col.id)}
                     className={`w-7 h-7 flex items-center justify-center rounded transition-colors ${
-                      col.isPk
-                        ? "text-accent bg-accent-soft"
-                        : "text-text-4 hover:text-text-3 hover:bg-hover"
+                      col.isPk ? "text-accent bg-accent-soft" : "text-text-4 hover:text-text-3 hover:bg-hover"
                     }`}
                     title={col.isPk ? "Remove from primary key" : "Add to primary key"}
                   >
@@ -277,9 +237,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
                   </button>
                   <input
                     value={col.name}
-                    onChange={(e) =>
-                      updateColumn(col.id, { name: e.target.value })
-                    }
+                    onChange={(e) => updateColumn(col.id, { name: e.target.value })}
                     placeholder="column_name"
                     className="font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-text placeholder:text-text-4 focus:border-accent transition-colors"
                   />
@@ -289,9 +247,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
                     isSqlite={isSqlite}
                   />
                   <button
-                    onClick={() =>
-                      updateColumn(col.id, { nullable: !col.nullable })
-                    }
+                    onClick={() => updateColumn(col.id, { nullable: !col.nullable })}
                     className={`text-tiny h-7 rounded border transition-colors ${
                       col.nullable
                         ? "text-text-3 border-line-soft hover:border-line-strong"
@@ -302,9 +258,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
                   </button>
                   <input
                     value={col.defaultVal}
-                    onChange={(e) =>
-                      updateColumn(col.id, { defaultVal: e.target.value })
-                    }
+                    onChange={(e) => updateColumn(col.id, { defaultVal: e.target.value })}
                     placeholder="none"
                     className="font-mono text-body bg-inset border border-line-soft rounded px-2 h-7 text-text-2 placeholder:text-text-4 focus:border-accent transition-colors"
                   />
@@ -339,11 +293,7 @@ export function CreateTableDialog({ onClose }: { onClose: () => void }) {
               disabled={busy}
               className="h-8 px-5 rounded bg-accent text-bg text-body font-semibold hover:bg-accent-bright transition-colors disabled:opacity-50"
             >
-              {busy ? (
-                <CircleNotch size={14} className="animate-spin" />
-              ) : (
-                "Create Table"
-              )}
+              {busy ? <CircleNotch size={14} className="animate-spin" /> : "Create Table"}
             </button>
           </div>
         </div>
@@ -361,13 +311,5 @@ function MiniTypeSelect({
   onChange: (v: string) => void;
   isSqlite?: boolean;
 }) {
-  return (
-    <Select
-      value={value}
-      onChange={onChange}
-      options={isSqlite ? SQLITE_TYPES : PG_TYPES}
-      allowCustom
-      mono
-    />
-  );
+  return <Select value={value} onChange={onChange} options={isSqlite ? SQLITE_TYPES : PG_TYPES} allowCustom mono />;
 }

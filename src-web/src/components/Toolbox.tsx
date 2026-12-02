@@ -2,7 +2,10 @@ import { Reveal } from "./Reveal";
 
 const TOOLS = [
   ["SSH tunnels & SSL", "Reach databases behind a bastion host. PostgreSQL and SQLite."],
-  ["Full object browser", "Tables, views, materialized views, partitions, functions, triggers, sequences, enums, extensions, roles, RLS policies."],
+  [
+    "Full object browser",
+    "Tables, views, materialized views, partitions, functions, triggers, sequences, enums, extensions, roles, RLS policies.",
+  ],
   ["Inline data editing", "Edit, insert, and delete rows in the grid, then apply as one batch. Copy rows as INSERT."],
   ["Query plan visualizer", "EXPLAIN ANALYZE as a readable tree, plus an AI read of where the time goes."],
   ["ER diagram", "A zoomable map of your tables and foreign keys."],

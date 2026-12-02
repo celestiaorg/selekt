@@ -30,7 +30,7 @@ interface QueryPlanViewerProps {
 interface PlanNode {
   "Node Type": string;
   "Relation Name"?: string;
-  "Alias"?: string;
+  Alias?: string;
   "Startup Cost"?: number;
   "Total Cost"?: number;
   "Plan Rows"?: number;
@@ -41,7 +41,7 @@ interface PlanNode {
   "Actual Loops"?: number;
   "Shared Hit Blocks"?: number;
   "Shared Read Blocks"?: number;
-  "Filter"?: string;
+  Filter?: string;
   "Join Filter"?: string;
   "Index Cond"?: string;
   "Hash Cond"?: string;
@@ -49,8 +49,8 @@ interface PlanNode {
   "Sort Key"?: string[];
   "Index Name"?: string;
   "Scan Direction"?: string;
-  "Strategy"?: string;
-  "Output"?: string[];
+  Strategy?: string;
+  Output?: string[];
   "Rows Removed by Filter"?: number;
   Plans?: PlanNode[];
   [key: string]: unknown;
@@ -85,7 +85,8 @@ function NodeRow({ node, depth, maxTime }: { node: PlanNode; depth: number; maxT
   const rows = node["Actual Rows"] ?? node["Plan Rows"] ?? 0;
   const loops = node["Actual Loops"] ?? 1;
   const relation = node["Relation Name"] || node["Alias"] || "";
-  const filter = node["Filter"] || node["Index Cond"] || node["Hash Cond"] || node["Join Filter"] || node["Merge Cond"] || "";
+  const filter =
+    node["Filter"] || node["Index Cond"] || node["Hash Cond"] || node["Join Filter"] || node["Merge Cond"] || "";
   const indexName = node["Index Name"] || "";
   const removedRows = node["Rows Removed by Filter"] ?? 0;
 
@@ -102,30 +103,16 @@ function NodeRow({ node, depth, maxTime }: { node: PlanNode; depth: number; maxT
             onClick={() => setExpanded(!expanded)}
             className="shrink-0 p-0.5 text-text-3 hover:text-accent transition-colors"
           >
-            <CaretDown
-              size={10}
-              weight="bold"
-              className={`transition-transform ${expanded ? "" : "-rotate-90"}`}
-            />
+            <CaretDown size={10} weight="bold" className={`transition-transform ${expanded ? "" : "-rotate-90"}`} />
           </button>
         ) : (
           <span className="w-4 shrink-0" />
         )}
 
-        <span className="text-body font-semibold text-text whitespace-nowrap">
-          {node["Node Type"]}
-        </span>
+        <span className="text-body font-semibold text-text whitespace-nowrap">{node["Node Type"]}</span>
 
-        {relation && (
-          <span className="text-small text-accent font-medium whitespace-nowrap">
-            {relation}
-          </span>
-        )}
-        {indexName && (
-          <span className="text-small text-info font-mono whitespace-nowrap">
-            [{indexName}]
-          </span>
-        )}
+        {relation && <span className="text-small text-accent font-medium whitespace-nowrap">{relation}</span>}
+        {indexName && <span className="text-small text-info font-mono whitespace-nowrap">[{indexName}]</span>}
 
         {filter && (
           <span className="text-tiny text-text-3 font-mono truncate max-w-[200px]" title={filter}>
@@ -144,8 +131,14 @@ function NodeRow({ node, depth, maxTime }: { node: PlanNode; depth: number; maxT
           <span className="text-tiny text-text-3 tabular w-14 text-right" title={`${rows} rows × ${loops} loops`}>
             {rows.toLocaleString()} r
           </span>
-          <div className="w-16 h-1.5 bg-panel-2 rounded-full overflow-hidden" title={`${actualTime > 0 ? actualTime.toFixed(2) + "ms" : "cost " + estimatedCost.toFixed(1)}`}>
-            <div className={`h-full rounded-full ${barColor} transition-all`} style={{ width: `${Math.max(timeRatio * 100, 2)}%` }} />
+          <div
+            className="w-16 h-1.5 bg-panel-2 rounded-full overflow-hidden"
+            title={`${actualTime > 0 ? actualTime.toFixed(2) + "ms" : "cost " + estimatedCost.toFixed(1)}`}
+          >
+            <div
+              className={`h-full rounded-full ${barColor} transition-all`}
+              style={{ width: `${Math.max(timeRatio * 100, 2)}%` }}
+            />
           </div>
           <span className="text-tiny text-text-4 tabular w-16 text-right font-mono">
             {actualTime > 0 ? `${actualTime.toFixed(2)}ms` : `$${estimatedCost.toFixed(0)}`}
@@ -153,14 +146,24 @@ function NodeRow({ node, depth, maxTime }: { node: PlanNode; depth: number; maxT
         </div>
       </div>
 
-      {expanded && hasChildren && node.Plans!.map((child, i) => (
-        <NodeRow key={i} node={child} depth={depth + 1} maxTime={maxTime} />
-      ))}
+      {expanded &&
+        hasChildren &&
+        node.Plans!.map((child, i) => <NodeRow key={i} node={child} depth={depth + 1} maxTime={maxTime} />)}
     </div>
   );
 }
 
-function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPlanResponse | null; sql: string; planJson: string; onApplySql?: (sql: string) => void }) {
+function AiInsight({
+  result,
+  sql,
+  planJson,
+  onApplySql,
+}: {
+  result: AiExplainPlanResponse | null;
+  sql: string;
+  planJson: string;
+  onApplySql?: (sql: string) => void;
+}) {
   const settings = useStore((s) => s.aiSettings);
   const schemaContext = useStore((s) => s.schemaContext);
   const [loading, setLoading] = useState(false);
@@ -229,9 +232,7 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
           <Sparkle size={13} weight="fill" />
           Analyze with AI
         </button>
-        {!aiEnabled && (
-          <p className="text-tiny text-text-4">Configure an AI provider in Settings</p>
-        )}
+        {!aiEnabled && <p className="text-tiny text-text-4">Configure an AI provider in Settings</p>}
       </div>
     );
   }
@@ -351,7 +352,7 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
 
 export function QueryPlanViewer({ result, sql, onClose, onApplySql }: QueryPlanViewerProps) {
   const rootNode = useMemo(() => parsePlan(result.plan_json), [result.plan_json]);
-  const maxTime = useMemo(() => rootNode ? getMaxTime(rootNode) : 1, [rootNode]);
+  const maxTime = useMemo(() => (rootNode ? getMaxTime(rootNode) : 1), [rootNode]);
   const [tab, setTab] = useState<"plan" | "ai">("plan");
 
   function copyPlan() {
@@ -366,7 +367,10 @@ export function QueryPlanViewer({ result, sql, onClose, onApplySql }: QueryPlanV
           <TreeView size={12} className="text-accent" />
           <span className="font-semibold text-body text-text">Query Plan</span>
           <div className="ml-auto">
-            <button onClick={onClose} className="p-1 rounded text-text-3 hover:text-text hover:bg-hover transition-colors">
+            <button
+              onClick={onClose}
+              className="p-1 rounded text-text-3 hover:text-text hover:bg-hover transition-colors"
+            >
               <ArrowsOutSimple size={12} />
             </button>
           </div>

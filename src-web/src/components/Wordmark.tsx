@@ -4,12 +4,7 @@ interface WordmarkProps {
 
 export function Wordmark({ className }: WordmarkProps) {
   return (
-    <svg
-      className={className}
-      viewBox="0 0 1020 300"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
+    <svg className={className} viewBox="0 0 1020 300" fill="none" xmlns="http://www.w3.org/2000/svg">
       <g
         transform="translate(30, 50)"
         stroke="#ECE6D8"

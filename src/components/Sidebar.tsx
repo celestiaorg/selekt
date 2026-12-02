@@ -59,11 +59,7 @@ import { ImportDialog } from "./ImportDialog";
 import { ExportDialog } from "./ExportDialog";
 import { aiActions, promptText } from "@/lib/ai-actions";
 
-export function Sidebar({
-  onCreateTable,
-}: {
-  onCreateTable?: () => void;
-}) {
+export function Sidebar({ onCreateTable }: { onCreateTable?: () => void }) {
   const connId = useStore((s) => s.activeConnectionId);
   const conn = useStore((s) => s.activeConnection);
   const databases = useStore((s) => s.databases);
@@ -100,7 +96,14 @@ export function Sidebar({
   const [open, setOpen] = useState<Set<string>>(new Set(["pinned", "tables", "views", "matviews"]));
   const [switchingDb, setSwitchingDb] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; key: string; name: string; tableType: string; functionArgs?: string } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    key: string;
+    name: string;
+    tableType: string;
+    functionArgs?: string;
+  } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [confirm, setConfirm] = useState<{
@@ -149,7 +152,13 @@ export function Sidebar({
     }
   }
 
-  function handleRowContextMenu(e: React.MouseEvent, key: string, name: string, tableType: string, functionArgs?: string) {
+  function handleRowContextMenu(
+    e: React.MouseEvent,
+    key: string,
+    name: string,
+    tableType: string,
+    functionArgs?: string,
+  ) {
     e.preventDefault();
     if (!selected.has(key)) {
       setSelected(new Set([key]));
@@ -173,11 +182,18 @@ export function Sidebar({
     if (!tab) return;
 
     if (tab.type === "object_detail" && tab.objectKind && tab.objectName && tab.schema === schema) {
-      const kindToPrefix: Record<string, string> = { function: "FN:", trigger: "TRIGGER:", sequence: "SEQ:", enum: "ENUM:", extension: "EXT:", role: "ROLE:" };
+      const kindToPrefix: Record<string, string> = {
+        function: "FN:",
+        trigger: "TRIGGER:",
+        sequence: "SEQ:",
+        enum: "ENUM:",
+        extension: "EXT:",
+        role: "ROLE:",
+      };
       const prefix = kindToPrefix[tab.objectKind];
       if (prefix) {
         const key = `${prefix}${tab.objectName}`;
-        setSelected((prev) => (prev.size === 1 && prev.has(key)) ? prev : new Set([key]));
+        setSelected((prev) => (prev.size === 1 && prev.has(key) ? prev : new Set([key])));
       }
       return;
     }
@@ -186,7 +202,7 @@ export function Sidebar({
     const tableInfo = tables.find((t) => t.name === tab.table);
     if (!tableInfo) return;
     const key = selKey(objType(tableInfo.table_type), tab.table);
-    setSelected((prev) => (prev.size === 1 && prev.has(key)) ? prev : new Set([key]));
+    setSelected((prev) => (prev.size === 1 && prev.has(key) ? prev : new Set([key])));
   }, [activeTabId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleSwitchDatabase(dbName: string) {
@@ -198,16 +214,16 @@ export function Sidebar({
       await switchDatabase(updatedConfig);
       updateActiveConnectionDatabase(dbName);
 
-      getDatabases(conn.id).then(setDatabases).catch(() => {});
+      getDatabases(conn.id)
+        .then(setDatabases)
+        .catch(() => {});
 
       const newSchemas = await getSchemas(conn.id);
       setSchemas(newSchemas);
 
       const defaultSchema = newSchemas.find((s) => s.name === "public")
         ? "public"
-        : newSchemas.filter((s) => !s.is_system)[0]?.name ||
-          newSchemas[0]?.name ||
-          "public";
+        : newSchemas.filter((s) => !s.is_system)[0]?.name || newSchemas[0]?.name || "public";
       setSchema(defaultSchema);
 
       const [t, f, cs] = await Promise.all([
@@ -219,7 +235,9 @@ export function Sidebar({
       setFunctions(f);
       setCompletionSchema(cs);
 
-      getSchemaContext(conn.id).then(setSchemaContext).catch(() => {});
+      getSchemaContext(conn.id)
+        .then(setSchemaContext)
+        .catch(() => {});
       toast.success(`Switched to ${dbName}`);
     } catch (e) {
       toast.error(String(e));
@@ -257,9 +275,15 @@ export function Sidebar({
       setSequences(seq);
       setEnums(en);
       setExtensions(ext);
-      getRoles(connId).then(setRoles).catch(() => {});
-      getSchemaContext(connId).then(setSchemaContext).catch(() => {});
-    } catch { /* best effort */ }
+      getRoles(connId)
+        .then(setRoles)
+        .catch(() => {});
+      getSchemaContext(connId)
+        .then(setSchemaContext)
+        .catch(() => {});
+    } catch {
+      /* best effort */
+    }
   }
 
   async function handleRefresh() {
@@ -286,9 +310,7 @@ export function Sidebar({
         for (const name of names) {
           try {
             await executeQuery(connId, `DROP TABLE ${tbl(name)}${suffix}`);
-            allTabs
-              .filter((t) => t.schema === schema && t.table === name)
-              .forEach((t) => removeTab(t.id));
+            allTabs.filter((t) => t.schema === schema && t.table === name).forEach((t) => removeTab(t.id));
             dropped++;
           } catch (e) {
             toast.error(`${name}: ${String(e)}`);
@@ -343,14 +365,9 @@ export function Sidebar({
       return;
     }
     try {
-      await executeQuery(
-        connId,
-        `ALTER TABLE ${tbl(oldName)} RENAME TO ${qi(newName.trim())}`
-      );
+      await executeQuery(connId, `ALTER TABLE ${tbl(oldName)} RENAME TO ${qi(newName.trim())}`);
       toast.success(`Table renamed to "${newName.trim()}"`);
-      allTabs
-        .filter((t) => t.schema === schema && t.table === oldName)
-        .forEach((t) => removeTab(t.id));
+      allTabs.filter((t) => t.schema === schema && t.table === oldName).forEach((t) => removeTab(t.id));
       setRenaming(null);
       await refreshSidebarData();
     } catch (e) {
@@ -412,9 +429,7 @@ export function Sidebar({
         for (const name of names) {
           try {
             await executeQuery(connId, `DROP ${materialized ? "MATERIALIZED VIEW" : "VIEW"} ${tbl(name)}${suffix}`);
-            allTabs
-              .filter((t) => t.schema === schema && t.table === name)
-              .forEach((t) => removeTab(t.id));
+            allTabs.filter((t) => t.schema === schema && t.table === name).forEach((t) => removeTab(t.id));
             dropped++;
           } catch (e) {
             toast.error(`${name}: ${String(e)}`);
@@ -431,14 +446,11 @@ export function Sidebar({
 
   function handleRefreshMatview(name: string) {
     if (!connId) return;
-    toast.promise(
-      executeQuery(connId, `REFRESH MATERIALIZED VIEW ${tbl(name)}`).then(refreshSidebarData),
-      {
-        loading: `Refreshing "${name}"…`,
-        success: `Materialized view "${name}" refreshed`,
-        error: (e) => String(e),
-      },
-    );
+    toast.promise(executeQuery(connId, `REFRESH MATERIALIZED VIEW ${tbl(name)}`).then(refreshSidebarData), {
+      loading: `Refreshing "${name}"…`,
+      success: `Materialized view "${name}" refreshed`,
+      error: (e) => String(e),
+    });
   }
 
   useEffect(() => {
@@ -447,7 +459,12 @@ export function Sidebar({
     let cancelled = false;
     getAppSetting(`pinned_tables:${connId}`)
       .then((raw) => {
-        if (!cancelled && raw) try { setPins(JSON.parse(raw)); } catch { /* ignore corrupt setting */ }
+        if (!cancelled && raw)
+          try {
+            setPins(JSON.parse(raw));
+          } catch {
+            /* ignore corrupt setting */
+          }
       })
       .catch(() => {});
     return () => {
@@ -490,7 +507,9 @@ export function Sidebar({
         setSequences(seq);
         setEnums(en);
         setExtensions(ext);
-        getRoles(connId!).then(setRoles).catch(() => {});
+        getRoles(connId!)
+          .then(setRoles)
+          .catch(() => {});
       })
       .catch(() => {})
       .finally(() => {
@@ -543,16 +562,16 @@ export function Sidebar({
     const type = objType(t.table_type);
     const key = selKey(type, t.name);
     const icon =
-      type === "VIEW" ? <Eye size={13} weight="duotone" className="text-type-bool" />
-      : type === "MATERIALIZED VIEW" ? <Stack size={13} weight="duotone" className="text-type-number" />
-      : <Table size={13} weight="duotone" className="text-info" />;
+      type === "VIEW" ? (
+        <Eye size={13} weight="duotone" className="text-type-bool" />
+      ) : type === "MATERIALIZED VIEW" ? (
+        <Stack size={13} weight="duotone" className="text-type-number" />
+      ) : (
+        <Table size={13} weight="duotone" className="text-info" />
+      );
     if (tree && renaming === t.name) {
       return (
-        <div
-          key={t.name}
-          className="flex items-center gap-2 h-7 pr-3 mx-2"
-          style={{ paddingLeft: 24 + depth * 14 }}
-        >
+        <div key={t.name} className="flex items-center gap-2 h-7 pr-3 mx-2" style={{ paddingLeft: 24 + depth * 14 }}>
           <span className="shrink-0">{icon}</span>
           <input
             autoFocus
@@ -580,7 +599,9 @@ export function Sidebar({
           selected={selected.has(key)}
           meta={
             type !== "VIEW" && est != null && est >= 0
-              ? est > 999 ? `${(est / 1000).toFixed(1)}k` : String(est)
+              ? est > 999
+                ? `${(est / 1000).toFixed(1)}k`
+                : String(est)
               : undefined
           }
           expanded={kids ? expanded : undefined}
@@ -627,10 +648,7 @@ export function Sidebar({
           />
         )}
         <div className="relative">
-          <MagnifyingGlass
-            size={12}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-text-4"
-          />
+          <MagnifyingGlass size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-4" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -732,13 +750,22 @@ export function Sidebar({
                       onClick={(e) => {
                         handleSelect(e, key);
                         if (!e.metaKey && !e.ctrlKey) {
-                          addTab({ id: `fn-${schema}-${f.name}`, type: "object_detail", title: f.name, schema, objectKind: "function", objectName: f.name });
+                          addTab({
+                            id: `fn-${schema}-${f.name}`,
+                            type: "object_detail",
+                            title: f.name,
+                            schema,
+                            objectKind: "function",
+                            objectName: f.name,
+                          });
                         }
                       }}
                       onContextMenu={(e) => handleRowContextMenu(e, key, f.name, "FUNCTION", f.arguments)}
                     >
                       <FnIcon size={13} weight="duotone" className="text-ok shrink-0" />
-                      <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{f.name}</span>
+                      <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>
+                        {f.name}
+                      </span>
                     </div>
                   );
                 })}
@@ -758,21 +785,32 @@ export function Sidebar({
                   const key = `TRIGGER:${t.name}`;
                   const isSel = selected.has(key);
                   return (
-                  <div
-                    key={t.name + t.table_name}
-                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
-                      isSel ? "bg-accent-soft" : "hover:bg-hover"
-                    }`}
-                    title={`${t.timing} ${t.event} ON ${t.table_name}`}
-                    onClick={() => {
-                      setSelected(new Set([key]));
-                      addTab({ id: `trigger-${schema}-${t.name}`, type: "object_detail", title: t.name, schema, objectKind: "trigger", objectName: t.name });
-                    }}
-                  >
-                    <Lightning size={13} weight="duotone" className="text-warning shrink-0" />
-                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{t.name}</span>
-                    <span className="ml-auto font-mono text-tiny text-text-4 truncate max-w-[80px]">{t.table_name}</span>
-                  </div>
+                    <div
+                      key={t.name + t.table_name}
+                      className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                        isSel ? "bg-accent-soft" : "hover:bg-hover"
+                      }`}
+                      title={`${t.timing} ${t.event} ON ${t.table_name}`}
+                      onClick={() => {
+                        setSelected(new Set([key]));
+                        addTab({
+                          id: `trigger-${schema}-${t.name}`,
+                          type: "object_detail",
+                          title: t.name,
+                          schema,
+                          objectKind: "trigger",
+                          objectName: t.name,
+                        });
+                      }}
+                    >
+                      <Lightning size={13} weight="duotone" className="text-warning shrink-0" />
+                      <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>
+                        {t.name}
+                      </span>
+                      <span className="ml-auto font-mono text-tiny text-text-4 truncate max-w-[80px]">
+                        {t.table_name}
+                      </span>
+                    </div>
                   );
                 })}
               </Section>
@@ -790,23 +828,34 @@ export function Sidebar({
                   const key = `SEQ:${s.name}`;
                   const isSel = selected.has(key);
                   return (
-                  <div
-                    key={s.name}
-                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
-                      isSel ? "bg-accent-soft" : "hover:bg-hover"
-                    }`}
-                    title={`${s.data_type} | current: ${s.current_value ?? "?"} | increment: ${s.increment ?? "1"}`}
-                    onClick={() => {
-                      setSelected(new Set([key]));
-                      addTab({ id: `seq-${schema}-${s.name}`, type: "object_detail", title: s.name, schema, objectKind: "sequence", objectName: s.name });
-                    }}
-                  >
-                    <Hash size={13} weight="duotone" className="text-type-number shrink-0" />
-                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{s.name}</span>
-                    {s.current_value && (
-                      <span className="ml-auto font-mono text-tiny text-text-4 tabular shrink-0">{s.current_value}</span>
-                    )}
-                  </div>
+                    <div
+                      key={s.name}
+                      className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                        isSel ? "bg-accent-soft" : "hover:bg-hover"
+                      }`}
+                      title={`${s.data_type} | current: ${s.current_value ?? "?"} | increment: ${s.increment ?? "1"}`}
+                      onClick={() => {
+                        setSelected(new Set([key]));
+                        addTab({
+                          id: `seq-${schema}-${s.name}`,
+                          type: "object_detail",
+                          title: s.name,
+                          schema,
+                          objectKind: "sequence",
+                          objectName: s.name,
+                        });
+                      }}
+                    >
+                      <Hash size={13} weight="duotone" className="text-type-number shrink-0" />
+                      <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>
+                        {s.name}
+                      </span>
+                      {s.current_value && (
+                        <span className="ml-auto font-mono text-tiny text-text-4 tabular shrink-0">
+                          {s.current_value}
+                        </span>
+                      )}
+                    </div>
                   );
                 })}
               </Section>
@@ -824,21 +873,30 @@ export function Sidebar({
                   const key = `ENUM:${e.name}`;
                   const isSel = selected.has(key);
                   return (
-                  <div
-                    key={e.name}
-                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
-                      isSel ? "bg-accent-soft" : "hover:bg-hover"
-                    }`}
-                    title={e.values.join(", ")}
-                    onClick={() => {
-                      setSelected(new Set([key]));
-                      addTab({ id: `enum-${schema}-${e.name}`, type: "object_detail", title: e.name, schema, objectKind: "enum", objectName: e.name });
-                    }}
-                  >
-                    <ListBullets size={13} weight="duotone" className="text-type-string shrink-0" />
-                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{e.name}</span>
-                    <span className="ml-auto font-mono text-tiny text-text-4 shrink-0">{e.values.length}</span>
-                  </div>
+                    <div
+                      key={e.name}
+                      className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                        isSel ? "bg-accent-soft" : "hover:bg-hover"
+                      }`}
+                      title={e.values.join(", ")}
+                      onClick={() => {
+                        setSelected(new Set([key]));
+                        addTab({
+                          id: `enum-${schema}-${e.name}`,
+                          type: "object_detail",
+                          title: e.name,
+                          schema,
+                          objectKind: "enum",
+                          objectName: e.name,
+                        });
+                      }}
+                    >
+                      <ListBullets size={13} weight="duotone" className="text-type-string shrink-0" />
+                      <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>
+                        {e.name}
+                      </span>
+                      <span className="ml-auto font-mono text-tiny text-text-4 shrink-0">{e.values.length}</span>
+                    </div>
                   );
                 })}
               </Section>
@@ -856,21 +914,30 @@ export function Sidebar({
                   const key = `EXT:${ext.name}`;
                   const isSel = selected.has(key);
                   return (
-                  <div
-                    key={ext.name}
-                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
-                      isSel ? "bg-accent-soft" : "hover:bg-hover"
-                    }`}
-                    title={ext.description || ext.name}
-                    onClick={() => {
-                      setSelected(new Set([key]));
-                      addTab({ id: `ext-${ext.name}`, type: "object_detail", title: ext.name, schema, objectKind: "extension", objectName: ext.name });
-                    }}
-                  >
-                    <PuzzlePiece size={13} weight="duotone" className="text-accent shrink-0" />
-                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{ext.name}</span>
-                    <span className="ml-auto font-mono text-tiny text-text-4 shrink-0">v{ext.version}</span>
-                  </div>
+                    <div
+                      key={ext.name}
+                      className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                        isSel ? "bg-accent-soft" : "hover:bg-hover"
+                      }`}
+                      title={ext.description || ext.name}
+                      onClick={() => {
+                        setSelected(new Set([key]));
+                        addTab({
+                          id: `ext-${ext.name}`,
+                          type: "object_detail",
+                          title: ext.name,
+                          schema,
+                          objectKind: "extension",
+                          objectName: ext.name,
+                        });
+                      }}
+                    >
+                      <PuzzlePiece size={13} weight="duotone" className="text-accent shrink-0" />
+                      <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>
+                        {ext.name}
+                      </span>
+                      <span className="ml-auto font-mono text-tiny text-text-4 shrink-0">v{ext.version}</span>
+                    </div>
                   );
                 })}
               </Section>
@@ -888,24 +955,45 @@ export function Sidebar({
                   const key = `ROLE:${r.name}`;
                   const isSel = selected.has(key);
                   return (
-                  <div
-                    key={r.name}
-                    className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
-                      isSel ? "bg-accent-soft" : "hover:bg-hover"
-                    }`}
-                    title={`${r.can_login ? "LOGIN" : "NOLOGIN"}${r.is_superuser ? " SUPERUSER" : ""}`}
-                    onClick={() => {
-                      setSelected(new Set([key]));
-                      addTab({ id: `role-${r.name}`, type: "object_detail", title: r.name, schema, objectKind: "role", objectName: r.name });
-                    }}
-                  >
-                    <UserCircle size={13} weight="duotone" className={`shrink-0 ${r.is_superuser ? "text-warning" : r.can_login ? "text-info" : "text-text-4"}`} />
-                    <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>{r.name}</span>
-                    <div className="ml-auto flex items-center gap-1">
-                      {r.is_superuser && <span className="text-tiny tracking-wider uppercase text-warning bg-warning/10 px-1.5 py-px rounded font-semibold">su</span>}
-                      {r.can_login && !r.is_superuser && <span className="text-tiny tracking-wider uppercase text-info bg-info/10 px-1.5 py-px rounded font-semibold">login</span>}
+                    <div
+                      key={r.name}
+                      className={`group relative flex items-center gap-2.5 h-7 pl-6 pr-3 mx-2 rounded transition-colors cursor-pointer ${
+                        isSel ? "bg-accent-soft" : "hover:bg-hover"
+                      }`}
+                      title={`${r.can_login ? "LOGIN" : "NOLOGIN"}${r.is_superuser ? " SUPERUSER" : ""}`}
+                      onClick={() => {
+                        setSelected(new Set([key]));
+                        addTab({
+                          id: `role-${r.name}`,
+                          type: "object_detail",
+                          title: r.name,
+                          schema,
+                          objectKind: "role",
+                          objectName: r.name,
+                        });
+                      }}
+                    >
+                      <UserCircle
+                        size={13}
+                        weight="duotone"
+                        className={`shrink-0 ${r.is_superuser ? "text-warning" : r.can_login ? "text-info" : "text-text-4"}`}
+                      />
+                      <span className={`text-body font-medium truncate ${isSel ? "text-accent" : "text-text"}`}>
+                        {r.name}
+                      </span>
+                      <div className="ml-auto flex items-center gap-1">
+                        {r.is_superuser && (
+                          <span className="text-tiny tracking-wider uppercase text-warning bg-warning/10 px-1.5 py-px rounded font-semibold">
+                            su
+                          </span>
+                        )}
+                        {r.can_login && !r.is_superuser && (
+                          <span className="text-tiny tracking-wider uppercase text-info bg-info/10 px-1.5 py-px rounded font-semibold">
+                            login
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
                   );
                 })}
               </Section>
@@ -927,252 +1015,282 @@ export function Sidebar({
         </button>
       </div>
 
-      {ctxMenu && (() => {
-        const sel = Array.from(selected);
-        const multi = sel.length > 1;
-        const parsed = sel.map(parseKey);
-        const selTables = parsed.filter((p) => p.type === "BASE TABLE").map((p) => p.name);
-        const selViews = parsed.filter((p) => p.type === "VIEW").map((p) => p.name);
-        const selMatviews = parsed.filter((p) => p.type === "MATERIALIZED VIEW").map((p) => p.name);
-        const selFns = parsed.filter((p) => p.type === "FUNCTION").map((p) => ({ name: p.name, args: p.args ?? "" }));
+      {ctxMenu &&
+        (() => {
+          const sel = Array.from(selected);
+          const multi = sel.length > 1;
+          const parsed = sel.map(parseKey);
+          const selTables = parsed.filter((p) => p.type === "BASE TABLE").map((p) => p.name);
+          const selViews = parsed.filter((p) => p.type === "VIEW").map((p) => p.name);
+          const selMatviews = parsed.filter((p) => p.type === "MATERIALIZED VIEW").map((p) => p.name);
+          const selFns = parsed.filter((p) => p.type === "FUNCTION").map((p) => ({ name: p.name, args: p.args ?? "" }));
 
-        if (multi) {
-          return (
-            <ContextMenu x={ctxMenu.x} y={ctxMenu.y} onClose={closeCtx}>
-              {selTables.length > 0 && (
+          if (multi) {
+            return (
+              <ContextMenu x={ctxMenu.x} y={ctxMenu.y} onClose={closeCtx}>
+                {selTables.length > 0 && (
+                  <CtxItem
+                    icon={<Eraser size={14} />}
+                    danger
+                    onClick={() => {
+                      setCtxMenu(null);
+                      handleTruncateTable(selTables);
+                    }}
+                  >
+                    Truncate {selTables.length} {selTables.length === 1 ? "Table" : "Tables"}
+                  </CtxItem>
+                )}
+                {selTables.length > 0 && (
+                  <CtxItem
+                    icon={<Trash size={14} />}
+                    danger
+                    onClick={() => {
+                      setCtxMenu(null);
+                      handleDropTable(selTables);
+                    }}
+                  >
+                    Drop {selTables.length} {selTables.length === 1 ? "Table" : "Tables"}
+                  </CtxItem>
+                )}
+                {selViews.length > 0 && (
+                  <>
+                    {selTables.length > 0 && <CtxSeparator />}
+                    <CtxItem
+                      icon={<Trash size={14} />}
+                      danger
+                      onClick={() => {
+                        setCtxMenu(null);
+                        handleDropView(selViews);
+                      }}
+                    >
+                      Drop {selViews.length} {selViews.length === 1 ? "View" : "Views"}
+                    </CtxItem>
+                  </>
+                )}
+                {selMatviews.length > 0 && (
+                  <>
+                    {(selTables.length > 0 || selViews.length > 0) && <CtxSeparator />}
+                    <CtxItem
+                      icon={<Trash size={14} />}
+                      danger
+                      onClick={() => {
+                        setCtxMenu(null);
+                        handleDropView(selMatviews, true);
+                      }}
+                    >
+                      Drop {selMatviews.length} {selMatviews.length === 1 ? "Materialized View" : "Materialized Views"}
+                    </CtxItem>
+                  </>
+                )}
+                {selFns.length > 0 && (
+                  <>
+                    {(selTables.length > 0 || selViews.length > 0 || selMatviews.length > 0) && <CtxSeparator />}
+                    <CtxItem
+                      icon={<Trash size={14} />}
+                      danger
+                      onClick={() => {
+                        setCtxMenu(null);
+                        handleDropFunction(selFns);
+                      }}
+                    >
+                      Drop {selFns.length} {selFns.length === 1 ? "Function" : "Functions"}
+                    </CtxItem>
+                  </>
+                )}
+              </ContextMenu>
+            );
+          }
+
+          if (ctxMenu.tableType === "FUNCTION") {
+            return (
+              <ContextMenu x={ctxMenu.x} y={ctxMenu.y} onClose={closeCtx}>
                 <CtxItem
-                  icon={<Eraser size={14} />}
-                  danger
-                  onClick={() => { setCtxMenu(null); handleTruncateTable(selTables); }}
+                  icon={<Copy size={14} />}
+                  onClick={() => {
+                    const sig = `${ctxMenu.name}(${ctxMenu.functionArgs ?? ""})`;
+                    navigator.clipboard.writeText(sig);
+                    toast.success("Copied to clipboard");
+                    setCtxMenu(null);
+                  }}
                 >
-                  Truncate {selTables.length} {selTables.length === 1 ? "Table" : "Tables"}
+                  Copy Signature
                 </CtxItem>
-              )}
-              {selTables.length > 0 && (
+                <CtxSeparator />
                 <CtxItem
                   icon={<Trash size={14} />}
                   danger
-                  onClick={() => { setCtxMenu(null); handleDropTable(selTables); }}
+                  onClick={() => {
+                    setCtxMenu(null);
+                    handleDropFunction([{ name: ctxMenu.name, args: ctxMenu.functionArgs ?? "" }]);
+                  }}
                 >
-                  Drop {selTables.length} {selTables.length === 1 ? "Table" : "Tables"}
+                  Drop Function
                 </CtxItem>
-              )}
-              {selViews.length > 0 && (
-                <>
-                  {selTables.length > 0 && <CtxSeparator />}
-                  <CtxItem
-                    icon={<Trash size={14} />}
-                    danger
-                    onClick={() => { setCtxMenu(null); handleDropView(selViews); }}
-                  >
-                    Drop {selViews.length} {selViews.length === 1 ? "View" : "Views"}
-                  </CtxItem>
-                </>
-              )}
-              {selMatviews.length > 0 && (
-                <>
-                  {(selTables.length > 0 || selViews.length > 0) && <CtxSeparator />}
-                  <CtxItem
-                    icon={<Trash size={14} />}
-                    danger
-                    onClick={() => { setCtxMenu(null); handleDropView(selMatviews, true); }}
-                  >
-                    Drop {selMatviews.length} {selMatviews.length === 1 ? "Materialized View" : "Materialized Views"}
-                  </CtxItem>
-                </>
-              )}
-              {selFns.length > 0 && (
-                <>
-                  {(selTables.length > 0 || selViews.length > 0 || selMatviews.length > 0) && <CtxSeparator />}
-                  <CtxItem
-                    icon={<Trash size={14} />}
-                    danger
-                    onClick={() => { setCtxMenu(null); handleDropFunction(selFns); }}
-                  >
-                    Drop {selFns.length} {selFns.length === 1 ? "Function" : "Functions"}
-                  </CtxItem>
-                </>
-              )}
-            </ContextMenu>
-          );
-        }
+              </ContextMenu>
+            );
+          }
 
-        if (ctxMenu.tableType === "FUNCTION") {
           return (
             <ContextMenu x={ctxMenu.x} y={ctxMenu.y} onClose={closeCtx}>
               <CtxItem
-                icon={<Copy size={14} />}
+                icon={<Rows size={14} />}
                 onClick={() => {
-                  const sig = `${ctxMenu.name}(${ctxMenu.functionArgs ?? ""})`;
-                  navigator.clipboard.writeText(sig);
-                  toast.success("Copied to clipboard");
+                  openTab(ctxMenu.name, "content");
                   setCtxMenu(null);
                 }}
               >
-                Copy Signature
+                View Data
+              </CtxItem>
+              <CtxItem
+                icon={<TreeStructure size={14} />}
+                onClick={() => {
+                  openTab(ctxMenu.name, "structure");
+                  setCtxMenu(null);
+                }}
+              >
+                View Structure
               </CtxItem>
               <CtxSeparator />
+              {ctxMenu.tableType === "BASE TABLE" && (
+                <CtxItem
+                  icon={<DownloadSimple size={14} />}
+                  onClick={() => {
+                    setImportTarget(ctxMenu.name);
+                    setCtxMenu(null);
+                  }}
+                >
+                  Import Data
+                </CtxItem>
+              )}
+              <CtxItem
+                icon={<UploadSimple size={14} />}
+                onClick={() => {
+                  setExportTarget(ctxMenu.name);
+                  setCtxMenu(null);
+                }}
+              >
+                Export Data
+              </CtxItem>
+              {!isSqlite && (
+                <CtxItem
+                  icon={isPinned(ctxMenu.name) ? <PushPinSlash size={14} /> : <PushPin size={14} />}
+                  onClick={() => {
+                    togglePin(ctxMenu.name);
+                    setCtxMenu(null);
+                  }}
+                >
+                  {isPinned(ctxMenu.name) ? "Unpin" : "Pin"}
+                </CtxItem>
+              )}
+              <CtxSeparator />
+              {ctxMenu.tableType === "MATERIALIZED VIEW" ? (
+                <CtxItem
+                  icon={<ArrowsClockwise size={14} />}
+                  accent
+                  onClick={() => {
+                    setCtxMenu(null);
+                    handleRefreshMatview(ctxMenu.name);
+                  }}
+                >
+                  Refresh Materialized View
+                </CtxItem>
+              ) : (
+                <>
+                  <CtxItem
+                    icon={<Copy size={14} />}
+                    onClick={() => {
+                      setDuplicateTarget(ctxMenu.name);
+                      setCtxMenu(null);
+                    }}
+                  >
+                    Duplicate
+                  </CtxItem>
+                  <CtxItem
+                    icon={<PencilSimple size={14} />}
+                    onClick={() => {
+                      setRenaming(ctxMenu.name);
+                      setRenameValue(ctxMenu.name);
+                      setCtxMenu(null);
+                    }}
+                  >
+                    Rename
+                  </CtxItem>
+                </>
+              )}
+              {ctxMenu.tableType === "BASE TABLE" && (
+                <CtxItem
+                  icon={<Eraser size={14} />}
+                  danger
+                  onClick={() => {
+                    setCtxMenu(null);
+                    handleTruncateTable([ctxMenu.name]);
+                  }}
+                >
+                  Truncate
+                </CtxItem>
+              )}
               <CtxItem
                 icon={<Trash size={14} />}
                 danger
                 onClick={() => {
+                  const name = ctxMenu.name;
+                  const type = ctxMenu.tableType;
                   setCtxMenu(null);
-                  handleDropFunction([{ name: ctxMenu.name, args: ctxMenu.functionArgs ?? "" }]);
+                  if (type === "VIEW" || type === "MATERIALIZED VIEW") {
+                    handleDropView([name], type === "MATERIALIZED VIEW");
+                  } else {
+                    handleDropTable([name]);
+                  }
                 }}
               >
-                Drop Function
+                Drop{" "}
+                {ctxMenu.tableType === "VIEW"
+                  ? "View"
+                  : ctxMenu.tableType === "MATERIALIZED VIEW"
+                    ? "Materialized View"
+                    : "Table"}
               </CtxItem>
-            </ContextMenu>
-          );
-        }
-
-        return (
-          <ContextMenu x={ctxMenu.x} y={ctxMenu.y} onClose={closeCtx}>
-            <CtxItem
-              icon={<Rows size={14} />}
-              onClick={() => {
-                openTab(ctxMenu.name, "content");
-                setCtxMenu(null);
-              }}
-            >
-              View Data
-            </CtxItem>
-            <CtxItem
-              icon={<TreeStructure size={14} />}
-              onClick={() => {
-                openTab(ctxMenu.name, "structure");
-                setCtxMenu(null);
-              }}
-            >
-              View Structure
-            </CtxItem>
-            <CtxSeparator />
-            {ctxMenu.tableType === "BASE TABLE" && (
-              <CtxItem
-                icon={<DownloadSimple size={14} />}
-                onClick={() => {
-                  setImportTarget(ctxMenu.name);
-                  setCtxMenu(null);
-                }}
-              >
-                Import Data
-              </CtxItem>
-            )}
-            <CtxItem
-              icon={<UploadSimple size={14} />}
-              onClick={() => {
-                setExportTarget(ctxMenu.name);
-                setCtxMenu(null);
-              }}
-            >
-              Export Data
-            </CtxItem>
-            {!isSqlite && (
-              <CtxItem
-                icon={isPinned(ctxMenu.name) ? <PushPinSlash size={14} /> : <PushPin size={14} />}
-                onClick={() => {
-                  togglePin(ctxMenu.name);
-                  setCtxMenu(null);
-                }}
-              >
-                {isPinned(ctxMenu.name) ? "Unpin" : "Pin"}
-              </CtxItem>
-            )}
-            <CtxSeparator />
-            {ctxMenu.tableType === "MATERIALIZED VIEW" ? (
-              <CtxItem
-                icon={<ArrowsClockwise size={14} />}
-                accent
-                onClick={() => {
-                  setCtxMenu(null);
-                  handleRefreshMatview(ctxMenu.name);
-                }}
-              >
-                Refresh Materialized View
-              </CtxItem>
-            ) : (
-              <>
-                <CtxItem
-                  icon={<Copy size={14} />}
-                  onClick={() => {
-                    setDuplicateTarget(ctxMenu.name);
-                    setCtxMenu(null);
-                  }}
-                >
-                  Duplicate
-                </CtxItem>
-                <CtxItem
-                  icon={<PencilSimple size={14} />}
-                  onClick={() => {
-                    setRenaming(ctxMenu.name);
-                    setRenameValue(ctxMenu.name);
-                    setCtxMenu(null);
-                  }}
-                >
-                  Rename
-                </CtxItem>
-              </>
-            )}
-            {ctxMenu.tableType === "BASE TABLE" && (
-              <CtxItem
-                icon={<Eraser size={14} />}
-                danger
-                onClick={() => {
-                  setCtxMenu(null);
-                  handleTruncateTable([ctxMenu.name]);
-                }}
-              >
-                Truncate
-              </CtxItem>
-            )}
-            <CtxItem
-              icon={<Trash size={14} />}
-              danger
-              onClick={() => {
-                const name = ctxMenu.name;
-                const type = ctxMenu.tableType;
-                setCtxMenu(null);
-                if (type === "VIEW" || type === "MATERIALIZED VIEW") {
-                  handleDropView([name], type === "MATERIALIZED VIEW");
-                } else {
-                  handleDropTable([name]);
-                }
-              }}
-            >
-              Drop {ctxMenu.tableType === "VIEW" ? "View" : ctxMenu.tableType === "MATERIALIZED VIEW" ? "Materialized View" : "Table"}
-            </CtxItem>
-            <CtxSeparator />
-            <CtxItem
-              icon={<Sparkle size={14} />}
-              accent
-              onClick={() => { setCtxMenu(null); aiActions.explainTable(schema, ctxMenu.name); }}
-            >
-              Explain this table
-            </CtxItem>
-            <CtxItem
-              icon={<Sparkle size={14} />}
-              accent
-              onClick={() => { setCtxMenu(null); aiActions.profileTable(schema, ctxMenu.name); }}
-            >
-              Profile data
-            </CtxItem>
-            {ctxMenu.tableType === "BASE TABLE" && (
+              <CtxSeparator />
               <CtxItem
                 icon={<Sparkle size={14} />}
                 accent
-                onClick={async () => {
-                  const name = ctxMenu.name;
+                onClick={() => {
                   setCtxMenu(null);
-                  const n = parseInt((await promptText(`Generate test data for ${name}`, "Number of rows", "20")) ?? "", 10);
-                  if (n > 0) aiActions.generateTestData(schema, name, n);
+                  aiActions.explainTable(schema, ctxMenu.name);
                 }}
               >
-                Generate test data…
+                Explain this table
               </CtxItem>
-            )}
-          </ContextMenu>
-        );
-      })()}
+              <CtxItem
+                icon={<Sparkle size={14} />}
+                accent
+                onClick={() => {
+                  setCtxMenu(null);
+                  aiActions.profileTable(schema, ctxMenu.name);
+                }}
+              >
+                Profile data
+              </CtxItem>
+              {ctxMenu.tableType === "BASE TABLE" && (
+                <CtxItem
+                  icon={<Sparkle size={14} />}
+                  accent
+                  onClick={async () => {
+                    const name = ctxMenu.name;
+                    setCtxMenu(null);
+                    const n = parseInt(
+                      (await promptText(`Generate test data for ${name}`, "Number of rows", "20")) ?? "",
+                      10,
+                    );
+                    if (n > 0) aiActions.generateTestData(schema, name, n);
+                  }}
+                >
+                  Generate test data…
+                </CtxItem>
+              )}
+            </ContextMenu>
+          );
+        })()}
 
       {confirm && (
         <ConfirmDialog
@@ -1198,13 +1316,7 @@ export function Sidebar({
         />
       )}
 
-      {exportTarget && (
-        <ExportDialog
-          schema={schema}
-          table={exportTarget}
-          onClose={() => setExportTarget(null)}
-        />
-      )}
+      {exportTarget && <ExportDialog schema={schema} table={exportTarget} onClose={() => setExportTarget(null)} />}
 
       {duplicateTarget && (
         <DuplicateTableDialog
@@ -1238,7 +1350,9 @@ function DuplicateTableDialog({
   onDone: () => void;
 }) {
   const connId = useStore((s) => s.activeConnectionId);
-  function qi(identifier: string) { return `"${identifier.replace(/"/g, '""')}"`; }
+  function qi(identifier: string) {
+    return `"${identifier.replace(/"/g, '""')}"`;
+  }
   const [newName, setNewName] = useState(`${table}_copy`);
   const [includeData, setIncludeData] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1273,7 +1387,10 @@ function DuplicateTableDialog({
       <div className="relative bg-panel border border-line rounded-lg shadow-[0_32px_80px_rgba(0,0,0,0.5)] w-[400px] animate-scale-in">
         <div className="flex items-center justify-between px-5 py-4 border-b border-line-soft">
           <h2 className="text-[14px] font-semibold text-text">Duplicate Table</h2>
-          <button onClick={onClose} className="p-1.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors">
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors"
+          >
             <X size={14} weight="bold" />
           </button>
         </div>
@@ -1290,7 +1407,9 @@ function DuplicateTableDialog({
               autoFocus
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") handleDuplicate(); }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleDuplicate();
+              }}
               className="w-full h-9 px-3 rounded bg-inset border border-line-soft font-mono text-body text-text placeholder:text-text-4 focus:border-accent transition-colors"
             />
           </div>
@@ -1362,9 +1481,7 @@ function DatabasePicker({
         <div className="flex items-center gap-3 min-w-0">
           <Database size={11} weight="bold" className="text-text-3 shrink-0" />
           <span className="label-eyebrow text-text-3 shrink-0">DB</span>
-          <span className="text-body font-semibold text-accent truncate">
-            {value}
-          </span>
+          <span className="text-body font-semibold text-accent truncate">{value}</span>
         </div>
         <CaretDown
           size={10}
@@ -1383,9 +1500,7 @@ function DatabasePicker({
                   setOpen(false);
                 }}
                 className={`w-full flex items-center justify-between gap-3 px-3.5 h-7 text-body transition-colors ${
-                  d === value
-                    ? "text-accent bg-accent-soft"
-                    : "text-text hover:bg-hover"
+                  d === value ? "text-accent bg-accent-soft" : "text-text hover:bg-hover"
                 }`}
               >
                 <span className="truncate">{d}</span>
@@ -1433,9 +1548,7 @@ function SchemaPicker({
       >
         <div className="flex items-center gap-3 min-w-0">
           <span className="label-eyebrow text-text-3 shrink-0">SCHEMA</span>
-          <span className="text-body font-semibold text-accent truncate">
-            {value}
-          </span>
+          <span className="text-body font-semibold text-accent truncate">{value}</span>
         </div>
         <CaretDown
           size={10}
@@ -1485,9 +1598,7 @@ function SchemaPicker({
                   setOpen(false);
                 }}
                 className={`w-full flex items-center justify-between gap-3 px-3.5 h-7 text-body transition-colors ${
-                  s === value
-                    ? "text-accent bg-accent-soft"
-                    : "text-text hover:bg-hover"
+                  s === value ? "text-accent bg-accent-soft" : "text-text hover:bg-hover"
                 }`}
               >
                 <span className="truncate">{s}</span>
@@ -1533,11 +1644,7 @@ function Section({
           <span>{title}</span>
           <span className="ml-auto pl-3 font-normal tabular text-text-4">{count}</span>
         </button>
-        {action && (
-          <span className="ml-1 opacity-0 group-hover:opacity-100 transition-opacity">
-            {action}
-          </span>
-        )}
+        {action && <span className="ml-1 opacity-0 group-hover:opacity-100 transition-opacity">{action}</span>}
       </div>
       {isOpen && children}
     </div>
@@ -1594,11 +1701,7 @@ function Row({
       >
         {name}
       </button>
-      {meta && (
-        <span className="font-mono text-tiny text-text-4 tabular shrink-0 pl-2">
-          {meta}
-        </span>
-      )}
+      {meta && <span className="font-mono text-tiny text-text-4 tabular shrink-0 pl-2">{meta}</span>}
       <button
         onClick={onAlt}
         className="shrink-0 opacity-0 group-hover:opacity-100 text-tiny tracking-wider font-semibold text-text-3 hover:text-accent uppercase transition-all pl-1"

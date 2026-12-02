@@ -46,16 +46,22 @@ fn build_conn_str(config: &ConnectionConfig) -> String {
     )
 }
 
-fn extract_cell(row: &tokio_postgres::Row, i: usize, col: &tokio_postgres::Column) -> Option<String> {
+fn extract_cell(
+    row: &tokio_postgres::Row,
+    i: usize,
+    col: &tokio_postgres::Column,
+) -> Option<String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         extract_cell_inner(row, i, col)
     }))
-    .unwrap_or_else(|_| {
-        Some(format!("(error reading {})", col.type_().name()))
-    })
+    .unwrap_or_else(|_| Some(format!("(error reading {})", col.type_().name())))
 }
 
-fn extract_cell_inner(row: &tokio_postgres::Row, i: usize, col: &tokio_postgres::Column) -> Option<String> {
+fn extract_cell_inner(
+    row: &tokio_postgres::Row,
+    i: usize,
+    col: &tokio_postgres::Column,
+) -> Option<String> {
     let type_name = col.type_().name();
     match type_name {
         "bool" => row.get::<_, Option<bool>>(i).map(|v| v.to_string()),
@@ -85,38 +91,71 @@ fn extract_cell_inner(row: &tokio_postgres::Row, i: usize, col: &tokio_postgres:
             .get::<_, Option<chrono::NaiveTime>>(i)
             .map(|v| v.to_string()),
         "bytea" => row.get::<_, Option<Vec<u8>>>(i).map(|v| {
-            format!("\\x{}", v.iter().map(|b| format!("{:02x}", b)).collect::<String>())
+            format!(
+                "\\x{}",
+                v.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+            )
         }),
         "oid" => row.get::<_, Option<u32>>(i).map(|v| v.to_string()),
-        "inet" | "cidr" => {
-            row.get::<_, Option<std::net::IpAddr>>(i).map(|v| v.to_string())
-        }
-        "macaddr" | "macaddr8" => {
-            row.try_get::<_, Option<String>>(i)
-                .unwrap_or(Some(format!("({})", type_name)))
-        }
+        "inet" | "cidr" => row
+            .get::<_, Option<std::net::IpAddr>>(i)
+            .map(|v| v.to_string()),
+        "macaddr" | "macaddr8" => row
+            .try_get::<_, Option<String>>(i)
+            .unwrap_or(Some(format!("({})", type_name))),
         "interval" => row.get::<_, Option<String>>(i),
         t if t.starts_with('_') => {
             // Array types: try common array representations, fall back to text
             if let Ok(v) = row.try_get::<_, Option<Vec<String>>>(i) {
                 v.map(|arr| format!("{{{}}}", arr.join(",")))
             } else if let Ok(v) = row.try_get::<_, Option<Vec<i64>>>(i) {
-                v.map(|arr| format!("{{{}}}", arr.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
+                v.map(|arr| {
+                    format!(
+                        "{{{}}}",
+                        arr.iter()
+                            .map(|x| x.to_string())
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                })
             } else if let Ok(v) = row.try_get::<_, Option<Vec<f64>>>(i) {
-                v.map(|arr| format!("{{{}}}", arr.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
+                v.map(|arr| {
+                    format!(
+                        "{{{}}}",
+                        arr.iter()
+                            .map(|x| x.to_string())
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                })
             } else if let Ok(v) = row.try_get::<_, Option<Vec<bool>>>(i) {
-                v.map(|arr| format!("{{{}}}", arr.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
+                v.map(|arr| {
+                    format!(
+                        "{{{}}}",
+                        arr.iter()
+                            .map(|x| x.to_string())
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                })
             } else if let Ok(v) = row.try_get::<_, Option<Vec<Decimal>>>(i) {
-                v.map(|arr| format!("{{{}}}", arr.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")))
+                v.map(|arr| {
+                    format!(
+                        "{{{}}}",
+                        arr.iter()
+                            .map(|x| x.to_string())
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    )
+                })
             } else {
                 row.try_get::<_, Option<String>>(i)
                     .unwrap_or(Some(format!("({})", t)))
             }
         }
-        _ => {
-            row.try_get::<_, Option<String>>(i)
-                .unwrap_or(Some(format!("({})", type_name)))
-        }
+        _ => row
+            .try_get::<_, Option<String>>(i)
+            .unwrap_or(Some(format!("({})", type_name))),
     }
 }
 
@@ -158,31 +197,61 @@ pub(super) async fn query_readonly(
     let result = tokio::spawn(async move {
         let client = client.lock().await;
         let result = async {
-            client.batch_execute("BEGIN READ ONLY; SET LOCAL statement_timeout = '30s'").await?;
+            client
+                .batch_execute("BEGIN READ ONLY; SET LOCAL statement_timeout = '30s'")
+                .await?;
             // Extended protocol: Postgres rejects multiple statements here, so the SQL
             // cannot COMMIT its way out of the read-only transaction.
-            client.execute(&format!("DECLARE selekt_report NO SCROLL CURSOR FOR {}", sql), &[]).await?;
-            let stmt = client.prepare(&format!("FETCH {} FROM selekt_report", max_rows)).await?;
+            client
+                .execute(
+                    &format!("DECLARE selekt_report NO SCROLL CURSOR FOR {}", sql),
+                    &[],
+                )
+                .await?;
+            let stmt = client
+                .prepare(&format!("FETCH {} FROM selekt_report", max_rows))
+                .await?;
             let rows = client.query(&stmt, &[]).await?;
             Ok::<_, tokio_postgres::Error>((stmt, rows))
-        }.await;
+        }
+        .await;
         client.batch_execute("ROLLBACK").await.ok();
         result
-    }).await.map_err(|e| e.to_string())?;
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let (stmt, rows) = result.map_err(pg_err_str)?;
-    let columns = stmt.columns().iter().map(|c| c.name().to_string()).collect();
-    let rows = rows.iter().map(|row| {
-        row.columns().iter().enumerate().map(|(i, col)| extract_cell(row, i, col)).collect()
-    }).collect();
+    let columns = stmt
+        .columns()
+        .iter()
+        .map(|c| c.name().to_string())
+        .collect();
+    let rows = rows
+        .iter()
+        .map(|row| {
+            row.columns()
+                .iter()
+                .enumerate()
+                .map(|(i, col)| extract_cell(row, i, col))
+                .collect()
+        })
+        .collect();
     Ok((columns, rows))
 }
 
-pub(super) async fn export_rows(client: &Client, sql: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
+pub(super) async fn export_rows(
+    client: &Client,
+    sql: &str,
+) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
     let rows = client.query(sql, &[]).await.map_err(pg_err_str)?;
     if rows.is_empty() {
         return Ok((vec![], vec![]));
     }
-    let columns: Vec<String> = rows[0].columns().iter().map(|c| c.name().to_string()).collect();
+    let columns: Vec<String> = rows[0]
+        .columns()
+        .iter()
+        .map(|c| c.name().to_string())
+        .collect();
     let all_rows: Vec<Vec<String>> = rows
         .iter()
         .map(|row| {
@@ -205,8 +274,13 @@ pub(super) async fn test_connection(config: &ConnectionConfig) -> Result<String,
         let (client, conn) = tokio_postgres::connect(&base_str, tokio_postgres::NoTls)
             .await
             .map_err(|e| format!("Connection failed: {}", e))?;
-        tokio::spawn(async move { conn.await.ok(); });
-        let row = client.query_one("SELECT version()", &[]).await.map_err(pg_err_str)?;
+        tokio::spawn(async move {
+            conn.await.ok();
+        });
+        let row = client
+            .query_one("SELECT version()", &[])
+            .await
+            .map_err(pg_err_str)?;
         let version: String = row.get(0);
         let elapsed = start.elapsed().as_millis();
         Ok(format!("{} ({}ms)", version, elapsed))
@@ -220,8 +294,13 @@ pub(super) async fn test_connection(config: &ConnectionConfig) -> Result<String,
         let (client, conn) = tokio_postgres::connect(&ssl_str, connector)
             .await
             .map_err(|e| format!("Connection failed: {}", e))?;
-        tokio::spawn(async move { conn.await.ok(); });
-        let row = client.query_one("SELECT version()", &[]).await.map_err(pg_err_str)?;
+        tokio::spawn(async move {
+            conn.await.ok();
+        });
+        let row = client
+            .query_one("SELECT version()", &[])
+            .await
+            .map_err(pg_err_str)?;
         let version: String = row.get(0);
         let elapsed = start.elapsed().as_millis();
         Ok(format!("{} ({}ms)", version, elapsed))
@@ -297,7 +376,11 @@ pub(super) async fn get_tables(client: &Client, schema: &str) -> Result<Vec<Tabl
         .collect())
 }
 
-pub(super) async fn get_columns(client: &Client, schema: &str, table: &str) -> Result<Vec<ColumnDetail>, String> {
+pub(super) async fn get_columns(
+    client: &Client,
+    schema: &str,
+    table: &str,
+) -> Result<Vec<ColumnDetail>, String> {
     let rows = client
         .query(
             r#"
@@ -342,7 +425,11 @@ pub(super) async fn get_columns(client: &Client, schema: &str, table: &str) -> R
         .collect())
 }
 
-pub(super) async fn get_indexes(client: &Client, schema: &str, table: &str) -> Result<Vec<IndexInfo>, String> {
+pub(super) async fn get_indexes(
+    client: &Client,
+    schema: &str,
+    table: &str,
+) -> Result<Vec<IndexInfo>, String> {
     let rows = client
         .query(
             r#"
@@ -383,7 +470,11 @@ pub(super) async fn get_indexes(client: &Client, schema: &str, table: &str) -> R
         .collect())
 }
 
-pub(super) async fn get_constraints(client: &Client, schema: &str, table: &str) -> Result<Vec<ConstraintInfo>, String> {
+pub(super) async fn get_constraints(
+    client: &Client,
+    schema: &str,
+    table: &str,
+) -> Result<Vec<ConstraintInfo>, String> {
     let rows = client
         .query(
             r#"
@@ -426,7 +517,10 @@ pub(super) async fn get_constraints(client: &Client, schema: &str, table: &str) 
         .collect())
 }
 
-pub(super) async fn get_functions(client: &Client, schema: &str) -> Result<Vec<FunctionInfo>, String> {
+pub(super) async fn get_functions(
+    client: &Client,
+    schema: &str,
+) -> Result<Vec<FunctionInfo>, String> {
     let rows = client
         .query(
             r#"
@@ -475,10 +569,7 @@ pub(super) async fn execute_query(client: &Client, sql: &str) -> Result<QueryRes
         || trimmed.starts_with("TRUNCATE");
 
     if is_mutation && !trimmed.contains("RETURNING") {
-        let affected = client
-            .execute(sql, &[])
-            .await
-            .map_err(pg_err_str)?;
+        let affected = client.execute(sql, &[]).await.map_err(pg_err_str)?;
         let elapsed = start.elapsed().as_millis();
         return Ok(QueryResult {
             columns: vec![],
@@ -490,10 +581,7 @@ pub(super) async fn execute_query(client: &Client, sql: &str) -> Result<QueryRes
         });
     }
 
-    let rows = client
-        .query(sql, &[])
-        .await
-        .map_err(pg_err_str)?;
+    let rows = client.query(sql, &[]).await.map_err(pg_err_str)?;
 
     let elapsed = start.elapsed().as_millis();
 
@@ -539,7 +627,10 @@ pub(super) async fn execute_query(client: &Client, sql: &str) -> Result<QueryRes
     })
 }
 
-pub(super) async fn get_table_data(client: &Client, request: &TableDataRequest) -> Result<QueryResult, String> {
+pub(super) async fn get_table_data(
+    client: &Client,
+    request: &TableDataRequest,
+) -> Result<QueryResult, String> {
     let start = Instant::now();
 
     let order_clause = match (&request.sort_column, &request.sort_direction) {
@@ -562,10 +653,7 @@ pub(super) async fn get_table_data(client: &Client, request: &TableDataRequest) 
         request.offset,
     );
 
-    let rows = client
-        .query(&sql as &str, &[])
-        .await
-        .map_err(pg_err_str)?;
+    let rows = client.query(&sql as &str, &[]).await.map_err(pg_err_str)?;
 
     let elapsed = start.elapsed().as_millis();
 
@@ -611,7 +699,11 @@ pub(super) async fn get_table_data(client: &Client, request: &TableDataRequest) 
     })
 }
 
-pub(super) async fn get_row_count(client: &Client, schema: &str, table: &str) -> Result<i64, String> {
+pub(super) async fn get_row_count(
+    client: &Client,
+    schema: &str,
+    table: &str,
+) -> Result<i64, String> {
     let estimate_sql = format!(
         "SELECT c.reltuples::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
          WHERE n.nspname = {} AND c.relname = {}",
@@ -641,7 +733,10 @@ pub(super) async fn get_row_count(client: &Client, schema: &str, table: &str) ->
     Ok(count)
 }
 
-pub(super) async fn update_cell(client: &Client, request: &UpdateCellRequest) -> Result<(), String> {
+pub(super) async fn update_cell(
+    client: &Client,
+    request: &UpdateCellRequest,
+) -> Result<(), String> {
     if request.pk_columns.is_empty() {
         return Err("Cannot update: table has no primary key".to_string());
     }
@@ -660,7 +755,10 @@ pub(super) async fn update_cell(client: &Client, request: &UpdateCellRequest) ->
         where_clause,
     );
 
-    let affected = client.execute(&sql as &str, &[]).await.map_err(pg_err_str)?;
+    let affected = client
+        .execute(&sql as &str, &[])
+        .await
+        .map_err(pg_err_str)?;
     if affected == 0 {
         return Err("No rows matched — the row may have been modified or deleted".to_string());
     }
@@ -674,7 +772,10 @@ pub(super) async fn insert_row(client: &Client, request: &InsertRowRequest) -> R
             quote_ident(&request.schema),
             quote_ident(&request.table),
         );
-        client.execute(&sql as &str, &[]).await.map_err(pg_err_str)?;
+        client
+            .execute(&sql as &str, &[])
+            .await
+            .map_err(pg_err_str)?;
         return Ok(());
     }
 
@@ -696,7 +797,10 @@ pub(super) async fn insert_row(client: &Client, request: &InsertRowRequest) -> R
         vals.join(", "),
     );
 
-    client.execute(&sql as &str, &[]).await.map_err(pg_err_str)?;
+    client
+        .execute(&sql as &str, &[])
+        .await
+        .map_err(pg_err_str)?;
     Ok(())
 }
 
@@ -713,11 +817,18 @@ pub(super) async fn delete_row(client: &Client, request: &DeleteRowRequest) -> R
         where_clause,
     );
 
-    let affected = client.execute(&sql as &str, &[]).await.map_err(pg_err_str)?;
+    let affected = client
+        .execute(&sql as &str, &[])
+        .await
+        .map_err(pg_err_str)?;
     Ok(affected)
 }
 
-pub(super) async fn get_foreign_keys(client: &Client, schema: &str, table: &str) -> Result<Vec<ForeignKeyDetail>, String> {
+pub(super) async fn get_foreign_keys(
+    client: &Client,
+    schema: &str,
+    table: &str,
+) -> Result<Vec<ForeignKeyDetail>, String> {
     let rows = client
         .query(
             r#"
@@ -756,13 +867,17 @@ pub(super) async fn get_foreign_keys(client: &Client, schema: &str, table: &str)
         .collect())
 }
 
-pub(super) async fn apply_changes(client: &Client, request: &ApplyChangesRequest) -> Result<ApplyChangesResult, String> {
-    let tbl = format!("{}.{}", quote_ident(&request.schema), quote_ident(&request.table));
+pub(super) async fn apply_changes(
+    client: &Client,
+    request: &ApplyChangesRequest,
+) -> Result<ApplyChangesResult, String> {
+    let tbl = format!(
+        "{}.{}",
+        quote_ident(&request.schema),
+        quote_ident(&request.table)
+    );
 
-    client
-        .execute("BEGIN", &[])
-        .await
-        .map_err(pg_err_str)?;
+    client.execute("BEGIN", &[]).await.map_err(pg_err_str)?;
 
     let rollback = |msg: String| async move {
         client.execute("ROLLBACK", &[]).await.ok();
@@ -772,10 +887,11 @@ pub(super) async fn apply_changes(client: &Client, request: &ApplyChangesRequest
     // 1. Deletes
     let mut total_deleted: u64 = 0;
     for del in &request.deletes {
-        let where_clause = match build_pk_where(DbKind::Postgres, &request.pk_columns, &del.pk_values) {
-            Ok(w) => w,
-            Err(e) => return rollback(e).await,
-        };
+        let where_clause =
+            match build_pk_where(DbKind::Postgres, &request.pk_columns, &del.pk_values) {
+                Ok(w) => w,
+                Err(e) => return rollback(e).await,
+            };
         let sql = format!("DELETE FROM {} WHERE {}", tbl, where_clause);
         match client.execute(&sql as &str, &[]).await {
             Ok(n) => total_deleted += n,
@@ -786,10 +902,11 @@ pub(super) async fn apply_changes(client: &Client, request: &ApplyChangesRequest
     // 2. Updates
     let mut total_updated: u64 = 0;
     for edit in &request.edits {
-        let where_clause = match build_pk_where(DbKind::Postgres, &request.pk_columns, &edit.pk_values) {
-            Ok(w) => w,
-            Err(e) => return rollback(e).await,
-        };
+        let where_clause =
+            match build_pk_where(DbKind::Postgres, &request.pk_columns, &edit.pk_values) {
+                Ok(w) => w,
+                Err(e) => return rollback(e).await,
+            };
         let set_parts: Vec<String> = edit
             .changes
             .iter()
@@ -845,10 +962,7 @@ pub(super) async fn apply_changes(client: &Client, request: &ApplyChangesRequest
         }
     }
 
-    client
-        .execute("COMMIT", &[])
-        .await
-        .map_err(pg_err_str)?;
+    client.execute("COMMIT", &[]).await.map_err(pg_err_str)?;
 
     Ok(ApplyChangesResult {
         deleted: total_deleted,
@@ -857,7 +971,10 @@ pub(super) async fn apply_changes(client: &Client, request: &ApplyChangesRequest
     })
 }
 
-pub(super) async fn get_completion_schema(client: &Client, schema: &str) -> Result<HashMap<String, Vec<String>>, String> {
+pub(super) async fn get_completion_schema(
+    client: &Client,
+    schema: &str,
+) -> Result<HashMap<String, Vec<String>>, String> {
     let rows = client
         .query(
             r#"
@@ -977,12 +1094,19 @@ pub(super) async fn table_listing(client: &Client, _active_schema: &str) -> Resu
             'm' => " [matview]",
             _ => "",
         };
-        listing.push_str(&format!("{}.{}{} (~{} rows)\n", schema, table, kind_str, est));
+        listing.push_str(&format!(
+            "{}.{}{} (~{} rows)\n",
+            schema, table, kind_str, est
+        ));
     }
     Ok(listing)
 }
 
-pub(super) async fn focused_schema_context(client: &Client, schema: &str, table: &str) -> Result<String, String> {
+pub(super) async fn focused_schema_context(
+    client: &Client,
+    schema: &str,
+    table: &str,
+) -> Result<String, String> {
     // Get the target table + all tables it references (outbound FKs) and that reference it (inbound FKs)
     let rows = client
         .query(
@@ -1059,7 +1183,11 @@ pub(super) async fn focused_schema_context(client: &Client, schema: &str, table:
             if !current_table.is_empty() {
                 context.push_str(")\n\n");
             }
-            let marker = if s == schema && t == table { " ← CURRENT TABLE" } else { "" };
+            let marker = if s == schema && t == table {
+                " ← CURRENT TABLE"
+            } else {
+                ""
+            };
             context.push_str(&format!("TABLE {}{} (\n", full, marker));
             current_table = full;
         }
@@ -1067,7 +1195,9 @@ pub(super) async fn focused_schema_context(client: &Client, schema: &str, table:
         let null_str = if nullable { "NULL" } else { "NOT NULL" };
         let pk_str = if is_pk { " PRIMARY KEY" } else { "" };
         let fk_str = fk_ref.map(|r| format!(" FK→{}", r)).unwrap_or_default();
-        let def_str = default.map(|d| format!(" DEFAULT {}", d)).unwrap_or_default();
+        let def_str = default
+            .map(|d| format!(" DEFAULT {}", d))
+            .unwrap_or_default();
         context.push_str(&format!(
             "  {} {} {}{}{}{}\n",
             col, dtype, null_str, pk_str, fk_str, def_str
@@ -1156,7 +1286,10 @@ pub(super) async fn terminate_backend(client: &Client, pid: i32) -> Result<bool,
     Ok(result)
 }
 
-pub(super) async fn get_triggers(client: &Client, schema: &str) -> Result<Vec<TriggerInfo>, String> {
+pub(super) async fn get_triggers(
+    client: &Client,
+    schema: &str,
+) -> Result<Vec<TriggerInfo>, String> {
     let rows = client
         .query(
             r#"
@@ -1203,7 +1336,10 @@ pub(super) async fn get_triggers(client: &Client, schema: &str) -> Result<Vec<Tr
         .collect())
 }
 
-pub(super) async fn get_sequences(client: &Client, schema: &str) -> Result<Vec<SequenceInfo>, String> {
+pub(super) async fn get_sequences(
+    client: &Client,
+    schema: &str,
+) -> Result<Vec<SequenceInfo>, String> {
     let rows = client
         .query(
             r#"
@@ -1341,9 +1477,16 @@ pub(super) async fn get_roles(client: &Client) -> Result<Vec<RoleInfo>, String> 
         .collect())
 }
 
-pub(super) async fn explain(client: &Client, sql: &str, analyze: bool) -> Result<ExplainResult, String> {
+pub(super) async fn explain(
+    client: &Client,
+    sql: &str,
+    analyze: bool,
+) -> Result<ExplainResult, String> {
     let explain_sql = if analyze {
-        format!("EXPLAIN (ANALYZE, COSTS, VERBOSE, BUFFERS, FORMAT JSON) {}", sql)
+        format!(
+            "EXPLAIN (ANALYZE, COSTS, VERBOSE, BUFFERS, FORMAT JSON) {}",
+            sql
+        )
     } else {
         format!("EXPLAIN (COSTS, VERBOSE, FORMAT JSON) {}", sql)
     };
@@ -1361,26 +1504,31 @@ pub(super) async fn explain(client: &Client, sql: &str, analyze: bool) -> Result
         (s, v)
     } else {
         let text: String = rows[0].get(0);
-        let v: serde_json::Value = serde_json::from_str(&text)
-            .map_err(|e| format!("Failed to parse plan: {}", e))?;
+        let v: serde_json::Value =
+            serde_json::from_str(&text).map_err(|e| format!("Failed to parse plan: {}", e))?;
         (text, v)
     };
 
-    let plan_obj = parsed.as_array()
+    let plan_obj = parsed
+        .as_array()
         .and_then(|arr| arr.first())
         .ok_or("Empty plan array")?;
 
-    let execution_time = plan_obj.get("Execution Time")
+    let execution_time = plan_obj
+        .get("Execution Time")
         .and_then(|v| v.as_f64())
         .unwrap_or(0.0);
-    let planning_time = plan_obj.get("Planning Time")
+    let planning_time = plan_obj
+        .get("Planning Time")
         .and_then(|v| v.as_f64())
         .unwrap_or(0.0);
     let plan_node = plan_obj.get("Plan").unwrap_or(plan_obj);
-    let total_cost = plan_node.get("Total Cost")
+    let total_cost = plan_node
+        .get("Total Cost")
         .and_then(|v| v.as_f64())
         .unwrap_or(0.0);
-    let node_type = plan_node.get("Node Type")
+    let node_type = plan_node
+        .get("Node Type")
         .and_then(|v| v.as_str())
         .unwrap_or("Unknown")
         .to_string();
@@ -1394,15 +1542,28 @@ pub(super) async fn explain(client: &Client, sql: &str, analyze: bool) -> Result
     })
 }
 
-pub(super) async fn import_rows(client: &Client, request: &ImportRequest, columns: &[String], data_rows: &[Vec<String>]) -> Result<ImportResult, String> {
+pub(super) async fn import_rows(
+    client: &Client,
+    request: &ImportRequest,
+    columns: &[String],
+    data_rows: &[Vec<String>],
+) -> Result<ImportResult, String> {
     let mut imported: u64 = 0;
     let mut skipped: u64 = 0;
     let mut errors: Vec<String> = Vec::new();
-    let col_list = columns.iter().map(|c| quote_ident(c)).collect::<Vec<_>>().join(", ");
+    let col_list = columns
+        .iter()
+        .map(|c| quote_ident(c))
+        .collect::<Vec<_>>()
+        .join(", ");
     let table_ref = if request.schema.is_empty() || request.schema == "public" {
         quote_ident(&request.table)
     } else {
-        format!("{}.{}", quote_ident(&request.schema), quote_ident(&request.table))
+        format!(
+            "{}.{}",
+            quote_ident(&request.schema),
+            quote_ident(&request.table)
+        )
     };
 
     let conflict_clause = match request.on_conflict.as_str() {
@@ -1441,10 +1602,17 @@ pub(super) async fn import_rows(client: &Client, request: &ImportRequest, column
         }
     }
 
-    Ok(crate::types::ImportResult { rows_imported: imported, rows_skipped: skipped, errors })
+    Ok(crate::types::ImportResult {
+        rows_imported: imported,
+        rows_skipped: skipped,
+        errors,
+    })
 }
 
-pub(super) async fn get_schema_foreign_keys(client: &Client, schema: &str) -> Result<HashMap<String, Vec<ForeignKeyDetail>>, String> {
+pub(super) async fn get_schema_foreign_keys(
+    client: &Client,
+    schema: &str,
+) -> Result<HashMap<String, Vec<ForeignKeyDetail>>, String> {
     let rows = client
         .query(
             r#"
@@ -1497,13 +1665,21 @@ pub(super) async fn execute_multi(client: &Client, sql: &str) -> Result<Vec<Quer
     for msg in messages {
         match msg {
             SimpleQueryMessage::RowDescription(cols) => {
-                columns = Some(cols.iter().map(|c| ColumnInfo {
-                    name: c.name().to_string(),
-                    type_name: "text".to_string(),
-                }).collect());
+                columns = Some(
+                    cols.iter()
+                        .map(|c| ColumnInfo {
+                            name: c.name().to_string(),
+                            type_name: "text".to_string(),
+                        })
+                        .collect(),
+                );
             }
             SimpleQueryMessage::Row(row) => {
-                rows.push((0..row.len()).map(|i| row.get(i).map(str::to_string)).collect());
+                rows.push(
+                    (0..row.len())
+                        .map(|i| row.get(i).map(str::to_string))
+                        .collect(),
+                );
             }
             SimpleQueryMessage::CommandComplete(n) => {
                 let is_mutation = columns.is_none();
@@ -1552,7 +1728,11 @@ pub(super) async fn list_schemas_text(client: &Client) -> Result<String, String>
     for row in &rows {
         let name: String = row.get(0);
         let is_system: bool = row.get(1);
-        out.push_str(&format!("  {}{}\n", name, if is_system { " (system)" } else { "" }));
+        out.push_str(&format!(
+            "  {}{}\n",
+            name,
+            if is_system { " (system)" } else { "" }
+        ));
     }
     Ok(out)
 }
@@ -1581,7 +1761,11 @@ pub(super) async fn list_tables_text(client: &Client, schema: &str) -> Result<St
     Ok(out)
 }
 
-pub(super) async fn describe_table_text(client: &Client, schema: &str, table: &str) -> Result<String, String> {
+pub(super) async fn describe_table_text(
+    client: &Client,
+    schema: &str,
+    table: &str,
+) -> Result<String, String> {
     let col_sql = format!(
         "SELECT c.column_name, c.data_type, c.is_nullable, c.column_default, \
          CASE WHEN pk.column_name IS NOT NULL THEN true ELSE false END AS is_pk \
@@ -1609,7 +1793,11 @@ pub(super) async fn describe_table_text(client: &Client, schema: &str, table: &s
             "  {} {} {}{}{}\n",
             name,
             dtype,
-            if nullable == "YES" { "NULL" } else { "NOT NULL" },
+            if nullable == "YES" {
+                "NULL"
+            } else {
+                "NOT NULL"
+            },
             if is_pk { " PK" } else { "" },
             default
                 .map(|d| format!(" DEFAULT {}", d))
@@ -1653,8 +1841,14 @@ pub(super) async fn describe_table_text(client: &Client, schema: &str, table: &s
 }
 
 pub(super) async fn readonly_query_text(client: &Client, sql: &str) -> Result<String, String> {
-    client.execute("BEGIN READ ONLY", &[]).await.map_err(pg_err_str)?;
-    client.execute("SET LOCAL statement_timeout = '5s'", &[]).await.ok();
+    client
+        .execute("BEGIN READ ONLY", &[])
+        .await
+        .map_err(pg_err_str)?;
+    client
+        .execute("SET LOCAL statement_timeout = '5s'", &[])
+        .await
+        .ok();
     let result = client.query(sql, &[]).await;
     client.execute("ROLLBACK", &[]).await.ok();
     match result {
@@ -1664,8 +1858,14 @@ pub(super) async fn readonly_query_text(client: &Client, sql: &str) -> Result<St
 }
 
 pub(super) async fn explain_text(client: &Client, sql: &str) -> Result<String, String> {
-    client.execute("BEGIN READ ONLY", &[]).await.map_err(pg_err_str)?;
-    client.execute("SET LOCAL statement_timeout = '10s'", &[]).await.ok();
+    client
+        .execute("BEGIN READ ONLY", &[])
+        .await
+        .map_err(pg_err_str)?;
+    client
+        .execute("SET LOCAL statement_timeout = '10s'", &[])
+        .await
+        .ok();
     let explain_sql = format!("EXPLAIN (ANALYZE, COSTS, BUFFERS, FORMAT TEXT) {}", sql);
     let result = client.query(&explain_sql, &[]).await;
     client.execute("ROLLBACK", &[]).await.ok();
@@ -1701,9 +1901,16 @@ pub(super) async fn table_overview(client: &Client) -> Result<String, String> {
         let table: String = row.get(1);
         let kind: String = row.get(2);
         let est: i64 = row.get(3);
-        listing.push_str(&format!("  {}.{} ({}, ~{} rows)\n", schema, table, kind, est));
+        listing.push_str(&format!(
+            "  {}.{} ({}, ~{} rows)\n",
+            schema, table, kind, est
+        ));
     }
-    Ok(if listing.is_empty() { "(no tables found)".to_string() } else { listing })
+    Ok(if listing.is_empty() {
+        "(no tables found)".to_string()
+    } else {
+        listing
+    })
 }
 
 #[cfg(test)]
@@ -1711,9 +1918,15 @@ mod tests {
     #[test]
     fn error_position_is_human_readable() {
         use tokio_postgres::error::ErrorPosition;
-        assert_eq!(super::format_error_position(&ErrorPosition::Original(15)), "character 15");
         assert_eq!(
-            super::format_error_position(&ErrorPosition::Internal { position: 3, query: "SELECT x".into() }),
+            super::format_error_position(&ErrorPosition::Original(15)),
+            "character 15"
+        );
+        assert_eq!(
+            super::format_error_position(&ErrorPosition::Internal {
+                position: 3,
+                query: "SELECT x".into()
+            }),
             "character 3 of internal query: SELECT x"
         );
     }

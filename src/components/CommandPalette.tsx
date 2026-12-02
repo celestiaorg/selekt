@@ -78,9 +78,7 @@ export function CommandPalette() {
     if (conn) {
       const s = useStore.getState();
       const tabs = s.tabs.map(({ queryResult, queryError, suggestedFix, ...rest }) =>
-        rest.id === s.activeTabId && rest.type === "query"
-          ? { ...rest, query: s.queryText }
-          : rest
+        rest.id === s.activeTabId && rest.type === "query" ? { ...rest, query: s.queryText } : rest,
       );
       saveWorkspace(conn.id, {
         tabs,
@@ -120,9 +118,7 @@ export function CommandPalette() {
     const matchViews = tables
       .filter((t) => t.table_type === "VIEW" && (!q || t.name.toLowerCase().includes(q)))
       .slice(0, 4);
-    const matchFns = functions
-      .filter((f) => !q || f.name.toLowerCase().includes(q))
-      .slice(0, 4);
+    const matchFns = functions.filter((f) => !q || f.name.toLowerCase().includes(q)).slice(0, 4);
 
     matchTables.forEach((t) =>
       items.push({
@@ -140,7 +136,7 @@ export function CommandPalette() {
           });
           setOpen(false);
         },
-      })
+      }),
     );
     matchViews.forEach((v) =>
       items.push({
@@ -158,7 +154,7 @@ export function CommandPalette() {
           });
           setOpen(false);
         },
-      })
+      }),
     );
     matchFns.forEach((f) =>
       items.push({
@@ -167,7 +163,7 @@ export function CommandPalette() {
         label: f.name,
         hint: f.return_type,
         run: () => setOpen(false),
-      })
+      }),
     );
 
     const commands: ResultItem[] = [
@@ -201,30 +197,35 @@ export function CommandPalette() {
           setOpen(false);
         },
       },
-      ...(conn?.db_type !== "sqlite" ? [{
-        id: "cmd-active-sessions",
-        kind: "command" as const,
-        label: "Active Sessions",
-        hint: "⇧⌘A",
-        icon: Pulse,
-        run: () => {
-          addTab({
-            id: "activity",
-            type: "activity",
-            title: "Active Sessions",
-          });
-          setOpen(false);
-        },
-      }, {
-        id: "cmd-notify-monitor",
-        kind: "command" as const,
-        label: "LISTEN/NOTIFY Monitor",
-        icon: Broadcast,
-        run: () => {
-          addTab({ id: "notify", type: "notify", title: "Notifications" });
-          setOpen(false);
-        },
-      }] : []),
+      ...(conn?.db_type !== "sqlite"
+        ? [
+            {
+              id: "cmd-active-sessions",
+              kind: "command" as const,
+              label: "Active Sessions",
+              hint: "⇧⌘A",
+              icon: Pulse,
+              run: () => {
+                addTab({
+                  id: "activity",
+                  type: "activity",
+                  title: "Active Sessions",
+                });
+                setOpen(false);
+              },
+            },
+            {
+              id: "cmd-notify-monitor",
+              kind: "command" as const,
+              label: "LISTEN/NOTIFY Monitor",
+              icon: Broadcast,
+              run: () => {
+                addTab({ id: "notify", type: "notify", title: "Notifications" });
+                setOpen(false);
+              },
+            },
+          ]
+        : []),
       {
         id: "cmd-erd",
         kind: "command",
@@ -286,18 +287,28 @@ export function CommandPalette() {
         icon: SignOut,
         run: handleDisconnect,
       },
-      ...([
-        ["schema-health", "AI: Schema health check", () => aiActions.schemaHealthCheck(schema)],
-        ["migration", "AI: Write migration…", async () => {
-          const d = await promptText("Describe the migration", "e.g. add soft delete to orders");
-          if (d) aiActions.writeMigration(d);
-        }],
-        ["document-schema", "AI: Document schema", () => aiActions.documentSchema(schema)],
-        ["search-data", "AI: Search all data…", async () => {
-          const term = await promptText(`Search all data in ${schema}`, "Search term");
-          if (term) aiActions.searchAllData(schema, term);
-        }],
-      ] as const).map(([id, label, action]): ResultItem => ({
+      ...(
+        [
+          ["schema-health", "AI: Schema health check", () => aiActions.schemaHealthCheck(schema)],
+          [
+            "migration",
+            "AI: Write migration…",
+            async () => {
+              const d = await promptText("Describe the migration", "e.g. add soft delete to orders");
+              if (d) aiActions.writeMigration(d);
+            },
+          ],
+          ["document-schema", "AI: Document schema", () => aiActions.documentSchema(schema)],
+          [
+            "search-data",
+            "AI: Search all data…",
+            async () => {
+              const term = await promptText(`Search all data in ${schema}`, "Search term");
+              if (term) aiActions.searchAllData(schema, term);
+            },
+          ],
+        ] as const
+      ).map(([id, label, action]): ResultItem => ({
         id: `cmd-ai-${id}`,
         kind: "command",
         label,
@@ -308,9 +319,7 @@ export function CommandPalette() {
         },
       })),
     ];
-    commands
-      .filter((c) => !q || c.label.toLowerCase().includes(q))
-      .forEach((c) => items.push(c));
+    commands.filter((c) => !q || c.label.toLowerCase().includes(q)).forEach((c) => items.push(c));
 
     return items;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -389,21 +398,14 @@ export function CommandPalette() {
 
         <div className="overflow-y-auto max-h-[50vh] py-2">
           {results.length === 0 ? (
-            <div className="px-6 py-12 text-center text-text-3 text-body">
-              No matches found.
-            </div>
+            <div className="px-6 py-12 text-center text-text-3 text-body">No matches found.</div>
           ) : (
-            <SectionedList
-              items={results}
-              activeIndex={active}
-              setActive={setActive}
-              itemRefs={itemRefs}
-            />
+            <SectionedList items={results} activeIndex={active} setActive={setActive} itemRefs={itemRefs} />
           )}
         </div>
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }
 
@@ -470,8 +472,7 @@ function ResultRow({
   buttonRef: (el: HTMLButtonElement | null) => void;
 }) {
   const tint = tintFor(item.kind);
-  const isDuotone =
-    item.kind === "table" || item.kind === "view" || item.kind === "function";
+  const isDuotone = item.kind === "table" || item.kind === "view" || item.kind === "function";
   const weight = item.kind === "ai" ? "fill" : isDuotone ? "duotone" : "regular";
   const iconNode = createElement(item.icon ?? defaultIconFor(item.kind), {
     size: 14,
@@ -490,22 +491,21 @@ function ResultRow({
       {active && <span className="absolute left-0 top-0 bottom-0 w-[2px] bg-accent" />}
       {iconNode}
       <span className="text-body-lg truncate flex-1 min-w-0">{item.label}</span>
-      {item.hint && (
-        /[⌘⇧⌥⌃↵]/.test(item.hint) ? (
+      {item.hint &&
+        (/[⌘⇧⌥⌃↵]/.test(item.hint) ? (
           <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px shrink-0 ml-3">
             {item.hint}
           </kbd>
         ) : (
-          <span className="text-tiny text-text-4 tracking-wider uppercase tabular shrink-0 pl-3">
-            {item.hint}
-          </span>
-        )
-      )}
+          <span className="text-tiny text-text-4 tracking-wider uppercase tabular shrink-0 pl-3">{item.hint}</span>
+        ))}
       <CaretRight
         size={10}
         weight="bold"
         className={`shrink-0 ml-2 transition-all ${
-          active ? "text-accent translate-x-0" : "text-text-4 -translate-x-1 opacity-0 group-hover:opacity-100 group-hover:translate-x-0"
+          active
+            ? "text-accent translate-x-0"
+            : "text-text-4 -translate-x-1 opacity-0 group-hover:opacity-100 group-hover:translate-x-0"
         }`}
       />
     </button>

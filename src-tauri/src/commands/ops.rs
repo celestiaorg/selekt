@@ -23,9 +23,11 @@ pub async fn cancel_backend(
     connection_id: String,
     pid: i32,
 ) -> Result<bool, String> {
-    conn(&db, &connection_id).await
+    conn(&db, &connection_id)
+        .await
         .map_err(|_| "cancel_backend is only supported for PostgreSQL connections".to_string())?
-        .cancel_backend(pid).await
+        .cancel_backend(pid)
+        .await
 }
 
 #[tauri::command]
@@ -34,9 +36,11 @@ pub async fn terminate_backend(
     connection_id: String,
     pid: i32,
 ) -> Result<bool, String> {
-    conn(&db, &connection_id).await
+    conn(&db, &connection_id)
+        .await
         .map_err(|_| "terminate_backend is only supported for PostgreSQL connections".to_string())?
-        .terminate_backend(pid).await
+        .terminate_backend(pid)
+        .await
 }
 
 // ─── Data Export ───
@@ -74,27 +78,34 @@ pub async fn export_query_results(
             (content, "json", "JSON")
         }
         "sql" => {
-            let col_list = columns.iter()
+            let col_list = columns
+                .iter()
                 .map(|c| quote_ident(c))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let table_name = sql.trim()
+            let table_name = sql
+                .trim()
                 .split_whitespace()
                 .skip_while(|w| w.to_uppercase() != "FROM")
                 .nth(1)
                 .unwrap_or("table_name");
             let mut inserts = String::new();
             for row in &all_rows {
-                let values: Vec<String> = row.iter().map(|v| {
-                    if v == "NULL" || v.is_empty() {
-                        "NULL".to_string()
-                    } else {
-                        escape_literal(v)
-                    }
-                }).collect();
+                let values: Vec<String> = row
+                    .iter()
+                    .map(|v| {
+                        if v == "NULL" || v.is_empty() {
+                            "NULL".to_string()
+                        } else {
+                            escape_literal(v)
+                        }
+                    })
+                    .collect();
                 inserts.push_str(&format!(
                     "INSERT INTO {} ({}) VALUES ({});\n",
-                    table_name, col_list, values.join(", ")
+                    table_name,
+                    col_list,
+                    values.join(", ")
                 ));
             }
             (inserts, "sql", "SQL")
@@ -111,7 +122,11 @@ pub async fn export_query_results(
                 let line: Vec<String> = row
                     .iter()
                     .map(|v| {
-                        if v.contains(delim) || v.contains('"') || v.contains('\n') || v.contains('\r') {
+                        if v.contains(delim)
+                            || v.contains('"')
+                            || v.contains('\n')
+                            || v.contains('\r')
+                        {
                             format!("\"{}\"", v.replace('"', "\"\""))
                         } else {
                             v.clone()
@@ -137,7 +152,12 @@ pub async fn export_query_results(
     match file_path {
         Some(path) => {
             std::fs::write(path.as_path().unwrap(), &content).map_err(|e| e.to_string())?;
-            Ok(format!("Exported {} rows as {} ({} bytes)", all_rows.len(), filter_name, content.len()))
+            Ok(format!(
+                "Exported {} rows as {} ({} bytes)",
+                all_rows.len(),
+                filter_name,
+                content.len()
+            ))
         }
         None => Ok("Export cancelled by user".to_string()),
     }
@@ -179,11 +199,16 @@ pub async fn pg_dump_backup(
     };
 
     let mut cmd = tokio::process::Command::new("pg_dump");
-    cmd.arg("--host").arg(&host)
-        .arg("--port").arg(port.to_string())
-        .arg("--username").arg(&user)
-        .arg("--format").arg(fmt_flag)
-        .arg("--file").arg(&path)
+    cmd.arg("--host")
+        .arg(&host)
+        .arg("--port")
+        .arg(port.to_string())
+        .arg("--username")
+        .arg(&user)
+        .arg("--format")
+        .arg(fmt_flag)
+        .arg("--file")
+        .arg(&path)
         .arg("--no-password");
 
     if schema_only {
@@ -193,7 +218,9 @@ pub async fn pg_dump_backup(
     cmd.arg(&database);
     cmd.env("PGPASSWORD", &password);
 
-    let output = cmd.output().await
+    let output = cmd
+        .output()
+        .await
         .map_err(|e| format!("Failed to run pg_dump: {}. Is pg_dump installed?", e))?;
 
     if output.status.success() {
@@ -231,27 +258,36 @@ pub async fn pg_restore_backup(
 
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     if ext == "sql" {
-        let sql = std::fs::read_to_string(&path)
-            .map_err(|e| format!("Failed to read file: {}", e))?;
+        let sql =
+            std::fs::read_to_string(&path).map_err(|e| format!("Failed to read file: {}", e))?;
         let mut cmd = tokio::process::Command::new("psql");
-        cmd.arg("--host").arg(&host)
-            .arg("--port").arg(port.to_string())
-            .arg("--username").arg(&user)
-            .arg("--dbname").arg(&database)
+        cmd.arg("--host")
+            .arg(&host)
+            .arg("--port")
+            .arg(port.to_string())
+            .arg("--username")
+            .arg(&user)
+            .arg("--dbname")
+            .arg(&database)
             .arg("--no-password");
         cmd.env("PGPASSWORD", &password);
         cmd.stdin(std::process::Stdio::piped());
 
-        let mut child = cmd.spawn()
+        let mut child = cmd
+            .spawn()
             .map_err(|e| format!("Failed to run psql: {}. Is psql installed?", e))?;
 
         if let Some(mut stdin) = child.stdin.take() {
             use tokio::io::AsyncWriteExt;
-            stdin.write_all(sql.as_bytes()).await
+            stdin
+                .write_all(sql.as_bytes())
+                .await
                 .map_err(|e| format!("Failed to write to psql: {}", e))?;
         }
 
-        let output = child.wait_with_output().await
+        let output = child
+            .wait_with_output()
+            .await
             .map_err(|e| format!("psql error: {}", e))?;
 
         if output.status.success() {
@@ -262,15 +298,21 @@ pub async fn pg_restore_backup(
         }
     } else {
         let mut cmd = tokio::process::Command::new("pg_restore");
-        cmd.arg("--host").arg(&host)
-            .arg("--port").arg(port.to_string())
-            .arg("--username").arg(&user)
-            .arg("--dbname").arg(&database)
+        cmd.arg("--host")
+            .arg(&host)
+            .arg("--port")
+            .arg(port.to_string())
+            .arg("--username")
+            .arg(&user)
+            .arg("--dbname")
+            .arg(&database)
             .arg("--no-password")
             .arg(&path);
         cmd.env("PGPASSWORD", &password);
 
-        let output = cmd.output().await
+        let output = cmd
+            .output()
+            .await
             .map_err(|e| format!("Failed to run pg_restore: {}. Is pg_restore installed?", e))?;
 
         if output.status.success() {
@@ -298,8 +340,7 @@ pub async fn import_data(
     let (columns, data_rows): (Vec<String>, Vec<Vec<String>>) = match request.format.as_str() {
         "json" => {
             let parsed: Vec<serde_json::Map<String, serde_json::Value>> =
-                serde_json::from_str(&file_content)
-                    .map_err(|e| format!("Invalid JSON: {}", e))?;
+                serde_json::from_str(&file_content).map_err(|e| format!("Invalid JSON: {}", e))?;
             if parsed.is_empty() {
                 return Ok(crate::types::ImportResult {
                     rows_imported: 0,
@@ -340,7 +381,9 @@ pub async fn import_data(
             } else {
                 let first = rdr.records().next();
                 match first {
-                    Some(Ok(rec)) => (0..rec.len()).map(|i| format!("column_{}", i + 1)).collect(),
+                    Some(Ok(rec)) => (0..rec.len())
+                        .map(|i| format!("column_{}", i + 1))
+                        .collect(),
                     _ => return Err("CSV file is empty".to_string()),
                 }
             };
@@ -392,9 +435,12 @@ pub async fn start_ssh_tunnel(
         format!("{}:{}:{}", local_port, target_host, target_port),
         "-p".to_string(),
         ssh_config.port.to_string(),
-        "-o".to_string(), "StrictHostKeyChecking=accept-new".to_string(),
-        "-o".to_string(), "ExitOnForwardFailure=yes".to_string(),
-        "-o".to_string(), "ConnectTimeout=10".to_string(),
+        "-o".to_string(),
+        "StrictHostKeyChecking=accept-new".to_string(),
+        "-o".to_string(),
+        "ExitOnForwardFailure=yes".to_string(),
+        "-o".to_string(),
+        "ConnectTimeout=10".to_string(),
     ];
 
     let mut cmd = Command::new("ssh");
@@ -406,14 +452,20 @@ pub async fn start_ssh_tunnel(
                 .flatten()
                 .ok_or_else(|| "No SSH password stored for this connection".to_string())?,
         };
-        let exe = std::env::current_exe().map_err(|e| format!("Failed to locate app binary: {e}"))?;
+        let exe =
+            std::env::current_exe().map_err(|e| format!("Failed to locate app binary: {e}"))?;
         cmd.env("SSH_ASKPASS", exe)
             .env("SSH_ASKPASS_REQUIRE", "force")
             .env(crate::ASKPASS_ENV, password);
-        args.extend([
-            "-o", "PreferredAuthentications=password,keyboard-interactive",
-            "-o", "NumberOfPasswordPrompts=1",
-        ].map(String::from));
+        args.extend(
+            [
+                "-o",
+                "PreferredAuthentications=password,keyboard-interactive",
+                "-o",
+                "NumberOfPasswordPrompts=1",
+            ]
+            .map(String::from),
+        );
     } else if let Some(key_path) = ssh_config.key_path.as_ref().filter(|k| !k.is_empty()) {
         args.push("-i".to_string());
         args.push(key_path.clone());
@@ -439,7 +491,10 @@ pub async fn start_ssh_tunnel(
             }
             return Err(format!("SSH tunnel failed ({status}): {}", stderr.trim()));
         }
-        if tokio::net::TcpStream::connect(("127.0.0.1", local_port)).await.is_ok() {
+        if tokio::net::TcpStream::connect(("127.0.0.1", local_port))
+            .await
+            .is_ok()
+        {
             tunnels.0.lock().unwrap().insert(tunnel_id, child);
             return Ok(local_port);
         }
@@ -452,7 +507,10 @@ pub async fn start_ssh_tunnel(
 }
 
 #[tauri::command]
-pub async fn stop_ssh_tunnel(tunnels: State<'_, crate::SshTunnels>, tunnel_id: String) -> Result<(), String> {
+pub async fn stop_ssh_tunnel(
+    tunnels: State<'_, crate::SshTunnels>,
+    tunnel_id: String,
+) -> Result<(), String> {
     tunnels.0.lock().unwrap().remove(&tunnel_id);
     Ok(())
 }
@@ -471,7 +529,8 @@ async fn listener_client(
     db: &SharedDbManager,
     listen_id: &str,
 ) -> Result<std::sync::Arc<tokio_postgres::Client>, String> {
-    db.lock().await
+    db.lock()
+        .await
         .listeners
         .get(listen_id)
         .map(|(c, _)| c.clone())
@@ -489,29 +548,43 @@ pub async fn notify_listen(
     use tauri::Emitter;
     let config = {
         let manager = db.lock().await;
-        if manager.listeners.contains_key(&listen_id) { None } else { Some(manager.get_config(&connection_id)?) }
+        if manager.listeners.contains_key(&listen_id) {
+            None
+        } else {
+            Some(manager.get_config(&connection_id)?)
+        }
     };
     if let Some(config) = config {
         let id = listen_id.clone();
         let (client, handle) = crate::db::pg_connect(&config, move |msg| {
             if let tokio_postgres::AsyncMessage::Notification(n) = msg {
-                let _ = app.emit("pg-notification", PgNotification {
-                    listen_id: id.clone(),
-                    channel: n.channel().to_string(),
-                    payload: n.payload().to_string(),
-                    pid: n.process_id(),
-                });
+                let _ = app.emit(
+                    "pg-notification",
+                    PgNotification {
+                        listen_id: id.clone(),
+                        channel: n.channel().to_string(),
+                        payload: n.payload().to_string(),
+                        pid: n.process_id(),
+                    },
+                );
             }
-        }).await?;
+        })
+        .await?;
         let mut manager = db.lock().await;
-        if let Some((_, old)) = manager.listeners.insert(listen_id.clone(), (std::sync::Arc::new(client), handle)) {
+        if let Some((_, old)) = manager
+            .listeners
+            .insert(listen_id.clone(), (std::sync::Arc::new(client), handle))
+        {
             old.abort();
         }
     }
 
     let client = listener_client(&db, &listen_id).await?;
     for ch in channels {
-        client.batch_execute(&format!("LISTEN {}", quote_ident(&ch))).await.map_err(crate::db::pg_err_str)?;
+        client
+            .batch_execute(&format!("LISTEN {}", quote_ident(&ch)))
+            .await
+            .map_err(crate::db::pg_err_str)?;
     }
     Ok(())
 }
@@ -524,16 +597,16 @@ pub async fn notify_unlisten(
 ) -> Result<(), String> {
     let client = listener_client(&db, &listen_id).await?;
     for ch in channels {
-        client.batch_execute(&format!("UNLISTEN {}", quote_ident(&ch))).await.map_err(crate::db::pg_err_str)?;
+        client
+            .batch_execute(&format!("UNLISTEN {}", quote_ident(&ch)))
+            .await
+            .map_err(crate::db::pg_err_str)?;
     }
     Ok(())
 }
 
 #[tauri::command]
-pub async fn notify_stop(
-    db: State<'_, SharedDbManager>,
-    listen_id: String,
-) -> Result<(), String> {
+pub async fn notify_stop(db: State<'_, SharedDbManager>, listen_id: String) -> Result<(), String> {
     if let Some((_, handle)) = db.lock().await.listeners.remove(&listen_id) {
         handle.abort();
     }

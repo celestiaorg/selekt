@@ -11,7 +11,9 @@ pub async fn chat_create_session(
     model_id: Option<String>,
 ) -> Result<crate::app_db::ChatSession, String> {
     let id = uuid::Uuid::now_v7().to_string();
-    app_db.create_session(&id, &connection_id, model_id.as_deref()).map_err(|e| e.to_string())
+    app_db
+        .create_session(&id, &connection_id, model_id.as_deref())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -21,7 +23,9 @@ pub async fn chat_fork_session(
     message_uid: String,
 ) -> Result<crate::app_db::ChatSession, String> {
     let id = uuid::Uuid::now_v7().to_string();
-    app_db.fork_session(&id, &session_id, &message_uid).map_err(|e| e.to_string())
+    app_db
+        .fork_session(&id, &session_id, &message_uid)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -29,7 +33,9 @@ pub async fn chat_get_active_session(
     app_db: State<'_, AppDb>,
     connection_id: String,
 ) -> Result<Option<crate::app_db::ChatSession>, String> {
-    app_db.get_active_session(&connection_id).map_err(|e| e.to_string())
+    app_db
+        .get_active_session(&connection_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -37,7 +43,9 @@ pub async fn chat_list_sessions(
     app_db: State<'_, AppDb>,
     connection_id: String,
 ) -> Result<Vec<crate::app_db::ChatSession>, String> {
-    app_db.list_sessions(&connection_id).map_err(|e| e.to_string())
+    app_db
+        .list_sessions(&connection_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -46,7 +54,9 @@ pub async fn chat_set_session_model(
     session_id: String,
     model_id: String,
 ) -> Result<(), String> {
-    app_db.set_session_model(&session_id, &model_id).map_err(|e| e.to_string())
+    app_db
+        .set_session_model(&session_id, &model_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -55,7 +65,9 @@ pub async fn chat_archive_session(
     session_id: String,
     archived: bool,
 ) -> Result<(), String> {
-    app_db.archive_session(&session_id, archived).map_err(|e| e.to_string())
+    app_db
+        .archive_session(&session_id, archived)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -63,7 +75,9 @@ pub async fn chat_delete_session(
     app_db: State<'_, AppDb>,
     session_id: String,
 ) -> Result<(), String> {
-    app_db.delete_session(&session_id).map_err(|e| e.to_string())
+    app_db
+        .delete_session(&session_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -72,7 +86,9 @@ pub async fn chat_update_session_title(
     session_id: String,
     title: String,
 ) -> Result<(), String> {
-    app_db.update_session_title(&session_id, &title).map_err(|e| e.to_string())
+    app_db
+        .update_session_title(&session_id, &title)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -80,7 +96,9 @@ pub async fn chat_get_messages(
     app_db: State<'_, AppDb>,
     session_id: String,
 ) -> Result<Vec<LlmMessageWithContents>, String> {
-    app_db.load_thread_messages(&session_id).map_err(|e| e.to_string())
+    app_db
+        .load_thread_messages(&session_id)
+        .map_err(|e| e.to_string())
 }
 
 // ── Query History ──────────────────────────────────────────────────────
@@ -130,18 +148,14 @@ pub async fn history_list(
 }
 
 #[tauri::command]
-pub async fn history_clear(
-    app_db: State<'_, AppDb>,
-    connection_id: String,
-) -> Result<i64, String> {
-    app_db.clear_history(&connection_id).map_err(|e| e.to_string())
+pub async fn history_clear(app_db: State<'_, AppDb>, connection_id: String) -> Result<i64, String> {
+    app_db
+        .clear_history(&connection_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn history_delete(
-    app_db: State<'_, AppDb>,
-    id: String,
-) -> Result<(), String> {
+pub async fn history_delete(app_db: State<'_, AppDb>, id: String) -> Result<(), String> {
     app_db.delete_history_entry(&id).map_err(|e| e.to_string())
 }
 
@@ -166,7 +180,9 @@ pub async fn saved_query_list(
     app_db: State<'_, AppDb>,
     connection_id: String,
 ) -> Result<Vec<crate::app_db::SavedQueryRow>, String> {
-    app_db.list_saved_queries(&connection_id).map_err(|e| e.to_string())
+    app_db
+        .list_saved_queries(&connection_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -176,14 +192,13 @@ pub async fn saved_query_update(
     name: String,
     sql: String,
 ) -> Result<(), String> {
-    app_db.update_saved_query(&id, &name, &sql).map_err(|e| e.to_string())
+    app_db
+        .update_saved_query(&id, &name, &sql)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn saved_query_delete(
-    app_db: State<'_, AppDb>,
-    id: String,
-) -> Result<(), String> {
+pub async fn saved_query_delete(app_db: State<'_, AppDb>, id: String) -> Result<(), String> {
     app_db.delete_saved_query(&id).map_err(|e| e.to_string())
 }
 
@@ -194,7 +209,9 @@ pub async fn report_list(
     app_db: State<'_, AppDb>,
     connection_id: String,
 ) -> Result<Vec<crate::app_db::ReportSummary>, String> {
-    app_db.list_reports(&connection_id).map_err(|e| e.to_string())
+    app_db
+        .list_reports(&connection_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -202,7 +219,10 @@ pub async fn report_get(
     app_db: State<'_, AppDb>,
     id: String,
 ) -> Result<crate::app_db::ReportRow, String> {
-    app_db.get_report(&id).map_err(|e| e.to_string())?.ok_or_else(|| "Report not found".into())
+    app_db
+        .get_report(&id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Report not found".into())
 }
 
 #[tauri::command]
@@ -213,14 +233,28 @@ pub async fn report_run(
     filter_values: serde_json::Value,
 ) -> Result<crate::app_db::ReportRow, String> {
     for _ in 0..crate::report::REPORT_SAVE_ATTEMPTS {
-        let report = app_db.get_report(&id).map_err(|e| e.to_string())?.ok_or("Report not found")?;
+        let report = app_db
+            .get_report(&id)
+            .map_err(|e| e.to_string())?
+            .ok_or("Report not found")?;
         db.lock().await.get_conn(&report.connection_id)?;
-        let (result, _) = crate::report::run_report(&db, &report.connection_id, &report.spec, &filter_values).await;
+        let (result, _) =
+            crate::report::run_report(&db, &report.connection_id, &report.spec, &filter_values)
+                .await;
         if app_db
-            .update_report_if_unchanged(&report, &report.title, &report.spec, &filter_values, &result)
+            .update_report_if_unchanged(
+                &report,
+                &report.title,
+                &report.spec,
+                &filter_values,
+                &result,
+            )
             .map_err(|e| e.to_string())?
         {
-            return app_db.get_report(&id).map_err(|e| e.to_string())?.ok_or_else(|| "Report not found".into());
+            return app_db
+                .get_report(&id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Report not found".into());
         }
     }
     Err(crate::report::REPORT_BUSY.into())
@@ -249,10 +283,17 @@ pub async fn save_stored_connection(
     if let Some(pw) = password {
         keychain_store(&format!("conn:{}", connection.id), &pw)?;
     }
-    if let Some(pw) = connection.ssh_config.as_ref().and_then(|s| s.password.as_deref()).filter(|p| !p.is_empty()) {
+    if let Some(pw) = connection
+        .ssh_config
+        .as_ref()
+        .and_then(|s| s.password.as_deref())
+        .filter(|p| !p.is_empty())
+    {
         keychain_store(&format!("ssh:{}", connection.id), pw)?;
     }
-    app_db.save_connection(&connection).map_err(|e| e.to_string())
+    app_db
+        .save_connection(&connection)
+        .map_err(|e| e.to_string())
 }
 
 const KEYCHAIN_SERVICE: &str = "com.selekt.desktop";
@@ -281,7 +322,9 @@ fn read_secrets_file(path: &std::path::Path) -> Result<SecretMap, String> {
 }
 
 fn update_secrets_file(f: impl FnOnce(&mut SecretMap) -> bool) -> Result<(), String> {
-    let Some(path) = SECRETS_FILE.get() else { return Ok(()) };
+    let Some(path) = SECRETS_FILE.get() else {
+        return Ok(());
+    };
     let _guard = SECRETS_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut map = read_secrets_file(path)?;
     if !f(&mut map) {
@@ -309,9 +352,11 @@ fn keychain_store(key: &str, value: &str) -> Result<(), String> {
     let os = keyring::Entry::new(KEYCHAIN_SERVICE, key)
         .and_then(|e| e.set_password(value))
         .map_err(|e| format!("Keychain error: {e}"))
-        .and_then(|()| match keyring::Entry::new(KEYCHAIN_SERVICE, key).and_then(|e| e.get_password()) {
-            Ok(got) if got == value => Ok(()),
-            _ => Err("Keychain did not keep the password".to_string()),
+        .and_then(|()| {
+            match keyring::Entry::new(KEYCHAIN_SERVICE, key).and_then(|e| e.get_password()) {
+                Ok(got) if got == value => Ok(()),
+                _ => Err("Keychain did not keep the password".to_string()),
+            }
         });
     match os {
         Ok(()) => update_secrets_file(|m| m.remove(key).is_some()),
@@ -320,8 +365,12 @@ fn keychain_store(key: &str, value: &str) -> Result<(), String> {
                 m.insert(key.to_string(), value.to_string());
                 true
             })?;
-            static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-            let path = SECRETS_FILE.get().map(|p| p.display().to_string()).unwrap_or_default();
+            static WARNED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
+            let path = SECRETS_FILE
+                .get()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
             log::warn!("{e}; keeping secrets in {path}");
             if let Some(app) = SECRETS_APP.get() {
                 if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -361,20 +410,24 @@ fn keychain_delete(key: &str) {
 /// Moves passwords from the legacy column into the keychain, then drops the column.
 /// If any move fails the column stays (unread by the app) and the move retries next launch.
 pub fn move_passwords_to_keychain(app_db: &AppDb) {
-    let Ok(rows) = app_db.legacy_passwords() else { return };
-    match rows.iter().try_for_each(|(id, pw)| keychain_store(&format!("conn:{id}"), pw)) {
-        Ok(()) => if let Err(e) = app_db.drop_password_column() {
-            log::error!("[DB] Failed to drop connections.password: {e}");
-        },
+    let Ok(rows) = app_db.legacy_passwords() else {
+        return;
+    };
+    match rows
+        .iter()
+        .try_for_each(|(id, pw)| keychain_store(&format!("conn:{id}"), pw))
+    {
+        Ok(()) => {
+            if let Err(e) = app_db.drop_password_column() {
+                log::error!("[DB] Failed to drop connections.password: {e}");
+            }
+        }
         Err(e) => log::error!("[DB] Keeping connections.password until keychain works: {e}"),
     }
 }
 
 #[tauri::command]
-pub async fn delete_stored_connection(
-    app_db: State<'_, AppDb>,
-    id: String,
-) -> Result<(), String> {
+pub async fn delete_stored_connection(app_db: State<'_, AppDb>, id: String) -> Result<(), String> {
     app_db.delete_connection(&id).map_err(|e| e.to_string())?;
 
     for key in [format!("conn:{id}"), format!("ssh:{id}")] {
@@ -401,7 +454,9 @@ pub async fn set_connection_group(
     connection_id: String,
     group: String,
 ) -> Result<(), String> {
-    app_db.set_connection_group(&connection_id, &group).map_err(|e| e.to_string())
+    app_db
+        .set_connection_group(&connection_id, &group)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -426,7 +481,9 @@ pub async fn get_workspace_state(
     app_db: State<'_, AppDb>,
     connection_id: String,
 ) -> Result<Option<String>, String> {
-    app_db.get_workspace(&connection_id).map_err(|e| e.to_string())
+    app_db
+        .get_workspace(&connection_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -435,28 +492,23 @@ pub async fn save_workspace_state(
     connection_id: String,
     state: String,
 ) -> Result<(), String> {
-    app_db.save_workspace(&connection_id, &state).map_err(|e| e.to_string())
+    app_db
+        .save_workspace(&connection_id, &state)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn set_secret(
-    key: String,
-    value: String,
-) -> Result<(), String> {
+pub async fn set_secret(key: String, value: String) -> Result<(), String> {
     keychain_store(&key, &value)
 }
 
 #[tauri::command]
-pub async fn get_secret(
-    key: String,
-) -> Result<Option<String>, String> {
+pub async fn get_secret(key: String) -> Result<Option<String>, String> {
     keychain_get(&key)
 }
 
 #[tauri::command]
-pub async fn delete_secret(
-    key: String,
-) -> Result<(), String> {
+pub async fn delete_secret(key: String) -> Result<(), String> {
     keychain_delete(&key);
     Ok(())
 }
@@ -476,7 +528,10 @@ mod secrets_file_tests {
 
         keychain_store("conn:a", "pw-a").unwrap();
         keychain_store("conn:b", "pw-b").unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert_eq!(keychain_get("conn:a").unwrap().as_deref(), Some("pw-a"));
 
         keychain_store("conn:a", "pw-a2").unwrap();

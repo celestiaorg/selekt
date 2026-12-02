@@ -14,11 +14,15 @@ export function formatNumber(v: unknown, format?: string, compact = false): stri
   if (n === null) return v == null ? "" : String(v);
   const [kind, code] = (format ?? "number").split(":");
   const opts: Intl.NumberFormatOptions =
-    kind === "integer" ? { maximumFractionDigits: 0 }
-    : kind === "percent" ? { style: "percent", maximumFractionDigits: 1 }
-    : kind === "currency" ? { style: "currency", currency: (code || "USD").toUpperCase() }
-    : kind === "compact" ? { notation: "compact", maximumFractionDigits: 1 }
-    : { maximumFractionDigits: 2 };
+    kind === "integer"
+      ? { maximumFractionDigits: 0 }
+      : kind === "percent"
+        ? { style: "percent", maximumFractionDigits: 1 }
+        : kind === "currency"
+          ? { style: "currency", currency: (code || "USD").toUpperCase() }
+          : kind === "compact"
+            ? { notation: "compact", maximumFractionDigits: 1 }
+            : { maximumFractionDigits: 2 };
   if (compact) Object.assign(opts, { notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 1 });
   try {
     return new Intl.NumberFormat(undefined, opts).format(n);

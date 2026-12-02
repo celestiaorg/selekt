@@ -3,11 +3,11 @@ title: Database tools
 description: ER diagrams, schema diff, active sessions, LISTEN/NOTIFY, and backup & restore
 ---
 
-import erDiagram from "../../images/er-diagram.png"
-import schemaDiff from "../../images/schema-diff.png"
-import sessions from "../../images/active-sessions.png"
-import notify from "../../images/notify.png"
-import backupMenu from "../../images/backup-menu.png"
+import erDiagram from "../../images/er-diagram.png";
+import schemaDiff from "../../images/schema-diff.png";
+import sessions from "../../images/active-sessions.png";
+import notify from "../../images/notify.png";
+import backupMenu from "../../images/backup-menu.png";
 
 # Database tools
 
@@ -23,24 +23,31 @@ Open any of these from the command palette (`⌘P`).
 
 **Schema Diff** compares two schemas, on the same connection or on two different ones such as staging and production. Pick a **Source** and a **Target**, click **Compare**, and Selekt lists the tables, columns, indexes, and constraints that differ. It also generates the SQL that brings the target in line with the source, which you can **Copy** or **Open in editor**. Review the SQL before you run it against the target.
 
-<img src={schemaDiff} alt="Schema Diff comparing a staging schema with public, and the migration SQL it generated" className="shot" />
+<img
+  src={schemaDiff}
+  alt="Schema Diff comparing a staging schema with public, and the migration SQL it generated"
+  className="shot"
+/>
 
 ## Active sessions
 
 **Active Sessions** (`⇧⌘A`) lists what's running on the PostgreSQL server right now: each backend's user, application, state, wait event, and current query. Click a row to see its full query. Filter to **Active**, **Idle**, or **Idle in TX** sessions, and pick how often the list refreshes. Cancel a query or terminate a session from its row.
 
-<img src={sessions} alt="Active Sessions with a blocked update, a long-running report, and a session idle in a transaction" className="shot" />
+<img
+  src={sessions}
+  alt="Active Sessions with a blocked update, a long-running report, and a session idle in a transaction"
+  className="shot"
+/>
 
 ## LISTEN / NOTIFY monitor
 
 **LISTEN/NOTIFY Monitor** subscribes to one or more channels and shows notifications as they arrive, with their payloads.
 
-<img src={notify} alt="The LISTEN/NOTIFY monitor listening on two channels" className="shot" /> Type channel names separated by spaces or commas and click **Listen**. Click a channel's **×** to stop listening to it.
+<img src={notify} alt="The LISTEN/NOTIFY monitor listening on two channels" className="shot" /> Type channel names
+separated by spaces or commas and click **Listen**. Click a channel's **×** to stop listening to it.
 
 ## Backup & restore
 
 **Backup / Restore** in the toolbar runs `pg_dump` and `pg_restore` for the current PostgreSQL connection. **Export as SQL** writes a plain SQL dump, **Export as Custom** writes `pg_dump`'s compressed custom format, and **Schema Only (SQL)** skips the data. **Restore from File** loads a dump back into the current database. Both tools must be installed and on your `PATH`.
 
 <img src={backupMenu} alt="The Backup / Restore menu" width={193} className="shot" />
-
-

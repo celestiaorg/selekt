@@ -32,8 +32,8 @@ export function Download() {
           ?
         </h2>
         <p className="download-sub">
-          Free, open source, and built for developers who care about their
-          tools. Download for your platform and start querying in seconds.
+          Free, open source, and built for developers who care about their tools. Download for your platform and start
+          querying in seconds.
         </p>
 
         <div className="download-buttons">

@@ -193,10 +193,7 @@ export function QueryHistory() {
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div
-        className="absolute inset-0 bg-bg/70 backdrop-blur-sm"
-        onClick={() => setOpen(false)}
-      />
+      <div className="absolute inset-0 bg-bg/70 backdrop-blur-sm" onClick={() => setOpen(false)} />
       <aside className="relative w-full max-w-[540px] h-full flex flex-col bg-panel border-l border-line shadow-[-24px_0_60px_rgba(0,0,0,0.55)] animate-slide-in-right overflow-hidden">
         <div className="grain" />
 
@@ -204,11 +201,7 @@ export function QueryHistory() {
         <div className="shrink-0 flex items-center justify-between px-5 h-12 border-b border-line-soft bg-inset">
           <div className="flex items-center gap-3">
             <span className="label-eyebrow text-accent/80">QUERY LIBRARY</span>
-            {conn && (
-              <span className="font-mono text-tiny text-text-4 truncate">
-                {conn.name}
-              </span>
-            )}
+            {conn && <span className="font-mono text-tiny text-text-4 truncate">{conn.name}</span>}
           </div>
           <button
             onClick={() => setOpen(false)}
@@ -244,9 +237,7 @@ export function QueryHistory() {
                 Clear all
               </button>
             )}
-            {tab === "saved" && (
-              <SaveCurrentButton connId={connId} onSaved={(row) => setSaved((p) => [row, ...p])} />
-            )}
+            {tab === "saved" && <SaveCurrentButton connId={connId} onSaved={(row) => setSaved((p) => [row, ...p])} />}
           </div>
         </div>
 
@@ -268,10 +259,7 @@ export function QueryHistory() {
         {tab === "history" && (
           <div className="shrink-0 px-5 py-2.5 border-b border-line-soft">
             <div className="relative">
-              <MagnifyingGlass
-                size={12}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-text-4"
-              />
+              <MagnifyingGlass size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-4" />
               <input
                 value={search}
                 onChange={(e) => onSearchChange(e.target.value)}
@@ -307,7 +295,10 @@ export function QueryHistory() {
                     }}
                     onSaveNameChange={setSaveName}
                     onSaveCommit={() => commitSaveFromHistory(entry)}
-                    onSaveCancel={() => { setSavingHistoryId(null); setSaveName(""); }}
+                    onSaveCancel={() => {
+                      setSavingHistoryId(null);
+                      setSaveName("");
+                    }}
                     onDelete={() => handleDeleteEntry(entry.id)}
                   />
                 ))}
@@ -328,9 +319,7 @@ export function QueryHistory() {
                   onEdit={() => loadIntoEditor(entry.sql)}
                   onRun={() => openSaved(entry.sql, true)}
                   onCopy={() => copySql(entry.sql)}
-                  onUpdate={(name, sql) =>
-                    savedQueryUpdate(entry.id, name, sql).then(() => loadSaved())
-                  }
+                  onUpdate={(name, sql) => savedQueryUpdate(entry.id, name, sql).then(() => loadSaved())}
                   onDelete={() => handleDeleteSaved(entry.id)}
                 />
               ))}
@@ -387,35 +376,22 @@ function HistoryEntry({
           </span>
           {!entry.is_error && (
             <>
-              <span className="font-mono text-tiny text-text-4 tabular">
-                {entry.row_count} rows
-              </span>
-              <span className="font-mono text-tiny text-text-4 tabular">
-                {entry.execution_time_ms}ms
-              </span>
+              <span className="font-mono text-tiny text-text-4 tabular">{entry.row_count} rows</span>
+              <span className="font-mono text-tiny text-text-4 tabular">{entry.execution_time_ms}ms</span>
             </>
           )}
-          {entry.database && (
-            <span className="font-mono text-tiny text-text-4 truncate ml-auto">
-              {entry.database}
-            </span>
-          )}
+          {entry.database && <span className="font-mono text-tiny text-text-4 truncate ml-auto">{entry.database}</span>}
         </div>
 
         {/* SQL preview */}
-        <button
-          onClick={onLoad}
-          className="w-full text-left"
-        >
+        <button onClick={onLoad} className="w-full text-left">
           <pre className="font-mono text-body text-text leading-relaxed whitespace-pre-wrap break-all">
             {highlightSql(expanded ? entry.sql : preview)}
           </pre>
         </button>
 
         {entry.is_error && entry.error_message && (
-          <div className="mt-1.5 font-mono text-small text-bad/80 truncate">
-            {entry.error_message}
-          </div>
+          <div className="mt-1.5 font-mono text-small text-bad/80 truncate">{entry.error_message}</div>
         )}
 
         {/* Inline save name input */}
@@ -453,11 +429,7 @@ function HistoryEntry({
           <div className="flex items-center gap-1 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
             {isLong && (
               <SmBtn onClick={() => setExpanded(!expanded)}>
-                <CaretDown
-                  size={10}
-                  weight="bold"
-                  className={`transition-transform ${expanded ? "rotate-180" : ""}`}
-                />
+                <CaretDown size={10} weight="bold" className={`transition-transform ${expanded ? "rotate-180" : ""}`} />
                 {expanded ? "Less" : "More"}
               </SmBtn>
             )}
@@ -542,17 +514,12 @@ function SavedEntry({
               <button onClick={save} className="p-0.5 text-ok hover:bg-ok-soft rounded">
                 <Check size={11} weight="bold" />
               </button>
-              <button
-                onClick={() => setEditing(false)}
-                className="p-0.5 text-text-3 hover:bg-hover rounded"
-              >
+              <button onClick={() => setEditing(false)} className="p-0.5 text-text-3 hover:bg-hover rounded">
                 <X size={11} weight="bold" />
               </button>
             </div>
           ) : (
-            <span className="text-body font-semibold text-text truncate flex-1 min-w-0">
-              {entry.name}
-            </span>
+            <span className="text-body font-semibold text-text truncate flex-1 min-w-0">{entry.name}</span>
           )}
           <span className="font-mono text-tiny text-text-4 tabular tracking-wider shrink-0">
             {formatTimestamp(entry.updated_at)}
@@ -600,13 +567,7 @@ function SavedEntry({
   );
 }
 
-function SaveCurrentButton({
-  connId,
-  onSaved,
-}: {
-  connId: string | null;
-  onSaved: (row: SavedQueryRow) => void;
-}) {
+function SaveCurrentButton({ connId, onSaved }: { connId: string | null; onSaved: (row: SavedQueryRow) => void }) {
   const queryText = useStore((s) => s.queryText);
   const conn = useStore((s) => s.activeConnection);
   const [naming, setNaming] = useState(false);
@@ -634,7 +595,10 @@ function SaveCurrentButton({
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") commit();
-            if (e.key === "Escape") { setNaming(false); setName(""); }
+            if (e.key === "Escape") {
+              setNaming(false);
+              setName("");
+            }
           }}
           placeholder="Query name..."
           className="w-36 font-mono text-small bg-inset border border-accent/50 rounded px-2 h-6 text-text placeholder:text-text-4 focus:border-accent transition-colors"
@@ -646,7 +610,10 @@ function SaveCurrentButton({
           Save
         </button>
         <button
-          onClick={() => { setNaming(false); setName(""); }}
+          onClick={() => {
+            setNaming(false);
+            setName("");
+          }}
           className="p-0.5 rounded text-text-3 hover:text-text hover:bg-hover transition-colors"
         >
           <X size={10} weight="bold" />
@@ -673,15 +640,7 @@ function SaveCurrentButton({
   );
 }
 
-function SmBtn({
-  onClick,
-  children,
-  danger,
-}: {
-  onClick: () => void;
-  children: React.ReactNode;
-  danger?: boolean;
-}) {
+function SmBtn({ onClick, children, danger }: { onClick: () => void; children: React.ReactNode; danger?: boolean }) {
   return (
     <button
       onClick={(e) => {
@@ -689,9 +648,7 @@ function SmBtn({
         onClick();
       }}
       className={`flex items-center gap-1 h-5.5 px-2 rounded text-tiny tracking-wider uppercase transition-colors ${
-        danger
-          ? "text-text-4 hover:text-bad hover:bg-bad-soft"
-          : "text-text-3 hover:text-accent hover:bg-accent-soft"
+        danger ? "text-text-4 hover:text-bad hover:bg-bad-soft" : "text-text-3 hover:text-accent hover:bg-accent-soft"
       }`}
     >
       {children}

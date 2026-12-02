@@ -46,8 +46,7 @@ export function ConnectionManager() {
   const setDatabases = useStore((s) => s.setDatabases);
 
   const [showForm, setShowForm] = useState(false);
-  const [editingConnection, setEditingConnection] =
-    useState<ConnectionConfig | null>(null);
+  const [editingConnection, setEditingConnection] = useState<ConnectionConfig | null>(null);
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const [connectError, setConnectError] = useState<{ config: ConnectionConfig; error: string } | null>(null);
   const [groups, setGroups] = useState<Record<string, string>>({});
@@ -69,7 +68,9 @@ export function ConnectionManager() {
   }, []);
 
   useEffect(() => {
-    getConnectionGroups().then(setGroups).catch((e) => toast.error(`Couldn't load connection groups: ${e}`));
+    getConnectionGroups()
+      .then(setGroups)
+      .catch((e) => toast.error(`Couldn't load connection groups: ${e}`));
   }, []);
 
   function updateGroup(connId: string, group: string) {
@@ -171,22 +172,23 @@ export function ConnectionManager() {
       setEditingConnection(null);
 
       if (config.db_type !== "sqlite") {
-        getDatabases(config.id).then(setDatabases).catch(() => {});
+        getDatabases(config.id)
+          .then(setDatabases)
+          .catch(() => {});
       }
 
       const schemas = await getSchemas(config.id);
       setSchemas(schemas);
 
       const restoredSchema = useStore.getState().selectedSchema;
-      const defaultSchema = config.db_type === "sqlite"
-        ? "main"
-        : (schemas.some((s) => s.name === restoredSchema)
-          ? restoredSchema
-          : schemas.find((s) => s.name === "public")
-            ? "public"
-            : schemas.filter((s) => !s.is_system)[0]?.name ||
-              schemas[0]?.name ||
-              "public");
+      const defaultSchema =
+        config.db_type === "sqlite"
+          ? "main"
+          : schemas.some((s) => s.name === restoredSchema)
+            ? restoredSchema
+            : schemas.find((s) => s.name === "public")
+              ? "public"
+              : schemas.filter((s) => !s.is_system)[0]?.name || schemas[0]?.name || "public";
       setSelectedSchema(defaultSchema);
 
       const [tables, functions, completionSchema] = await Promise.all([
@@ -198,7 +200,9 @@ export function ConnectionManager() {
       setFunctions(functions);
       setCompletionSchema(completionSchema);
 
-      getSchemaContext(config.id).then(setSchemaContext).catch(() => {});
+      getSchemaContext(config.id)
+        .then(setSchemaContext)
+        .catch(() => {});
 
       toast.success(`Connected to ${config.name}`);
     } catch (e) {
@@ -228,22 +232,14 @@ export function ConnectionManager() {
   return (
     <div className="h-full flex flex-col bg-bg relative">
       <div className="grain" />
-      <div
-        className="drag-region h-12 shrink-0"
-        onMouseDown={() => getCurrentWindow().startDragging()}
-      />
+      <div className="drag-region h-12 shrink-0" onMouseDown={() => getCurrentWindow().startDragging()} />
 
       <div className="flex-1 min-h-0 flex items-center justify-center px-8 pt-2 pb-8">
         <div className="flex gap-14 animate-fade-in max-w-[960px] w-full h-full max-h-[680px]">
           {/* Left column — brand + action */}
           <div className="w-[260px] shrink-0 flex flex-col">
             <div className="relative h-[48px] mb-4 w-fit">
-              <img
-                src={wordmarkSvg}
-                alt=""
-                className="h-full"
-                draggable={false}
-              />
+              <img src={wordmarkSvg} alt="" className="h-full" draggable={false} />
             </div>
             <h1 className="font-display font-bold text-[22px] leading-[1.3] tracking-tight text-text whitespace-nowrap">
               A database client
@@ -278,8 +274,8 @@ export function ConnectionManager() {
               <div className="mt-6 px-4 py-4 rounded border border-line bg-panel-2/40">
                 <div className="label-eyebrow text-accent/80 mb-2">— Getting Started</div>
                 <p className="text-small text-text-2 leading-relaxed">
-                  Add a PostgreSQL or SQLite connection to begin. Credentials
-                  are stored locally and never leave this machine.
+                  Add a PostgreSQL or SQLite connection to begin. Credentials are stored locally and never leave this
+                  machine.
                 </p>
               </div>
             )}
@@ -289,7 +285,11 @@ export function ConnectionManager() {
           <div className="flex-1 min-w-0 max-w-[640px] flex flex-col min-h-0">
             {connectError && (
               <div className="mb-4 shrink-0">
-                <ConnectionErrorBox key={connectError.error} error={connectError.error} getConfig={() => connectError.config} />
+                <ConnectionErrorBox
+                  key={connectError.error}
+                  error={connectError.error}
+                  getConfig={() => connectError.config}
+                />
               </div>
             )}
             {savedConnections.length > 0 && (
@@ -312,7 +312,11 @@ export function ConnectionManager() {
                       className="group/fade relative flex flex-col min-h-0 -mr-1"
                       style={{ "--fade-offset": groupNames.length > 0 ? "54px" : "24px" } as React.CSSProperties}
                     >
-                      <div ref={listRef} onScroll={updateScrollFade} className="overflow-y-auto overscroll-none min-h-0 pr-1">
+                      <div
+                        ref={listRef}
+                        onScroll={updateScrollFade}
+                        className="overflow-y-auto overscroll-none min-h-0 pr-1"
+                      >
                         <div className="sticky top-0 z-30 h-[24px] px-1 bg-bg label-eyebrow text-text-3">
                           Saved Connections <span className="text-text-4 tabular">({savedConnections.length})</span>
                         </div>
@@ -398,7 +402,6 @@ export function ConnectionManager() {
           </div>
         </div>
       </div>
-
     </div>
   );
 }
@@ -459,9 +462,7 @@ function ConnectionRow({
         />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-display font-semibold text-body-lg text-text truncate">
-              {conn.name}
-            </span>
+            <span className="font-display font-semibold text-body-lg text-text truncate">{conn.name}</span>
             {conn.db_type === "sqlite" && (
               <span className="shrink-0 px-1.5 rounded-sm border border-line text-[10px] leading-4 tracking-wider uppercase text-text-4">
                 SQLite
@@ -470,16 +471,14 @@ function ConnectionRow({
           </div>
           <div
             className="mt-1 font-mono text-tiny text-text-4 truncate tabular"
-            title={conn.db_type === "sqlite" ? conn.file_path ?? conn.database : undefined}
+            title={conn.db_type === "sqlite" ? (conn.file_path ?? conn.database) : undefined}
           >
             {conn.db_type === "sqlite" ? (
               (conn.file_path ?? conn.database).replace(/^\/(Users|home)\/[^/]+/, "~")
             ) : (
               <>
                 {conn.user}@{conn.host}:{conn.port}/{conn.database}
-                {conn.ssl_mode !== "disable" && (
-                  <span className="ml-2 text-ok">[SSL]</span>
-                )}
+                {conn.ssl_mode !== "disable" && <span className="ml-2 text-ok">[SSL]</span>}
               </>
             )}
           </div>
@@ -491,11 +490,7 @@ function ConnectionRow({
           <span className="flex items-center gap-1.5 text-tiny tracking-wider uppercase text-text-4 group-hover:text-accent transition-colors shrink-0">
             <PlugsConnected size={11} weight="bold" />
             Connect
-            <CaretRight
-              size={9}
-              weight="bold"
-              className="group-hover:translate-x-0.5 transition-transform"
-            />
+            <CaretRight size={9} weight="bold" className="group-hover:translate-x-0.5 transition-transform" />
           </span>
         )}
       </button>

@@ -41,12 +41,42 @@ pub struct Provider {
 }
 
 pub const PROVIDERS: &[Provider] = &[
-    Provider { id: "claude-cli", bin: "claude", login: "claude auth login", protocol: Protocol::ClaudeStreamJson },
-    Provider { id: "codex", bin: "codex", login: "codex login", protocol: Protocol::Codex },
-    Provider { id: "opencode", bin: "opencode", login: "opencode auth login", protocol: Protocol::Acp(&["acp"]) },
-    Provider { id: "antigravity", bin: "agy", login: "agy", protocol: Protocol::Acp(&["acp"]) },
-    Provider { id: "grok", bin: "grok", login: "grok login", protocol: Protocol::Acp(&["agent", "stdio"]) },
-    Provider { id: "openai", bin: "", login: "", protocol: Protocol::OpenAi },
+    Provider {
+        id: "claude-cli",
+        bin: "claude",
+        login: "claude auth login",
+        protocol: Protocol::ClaudeStreamJson,
+    },
+    Provider {
+        id: "codex",
+        bin: "codex",
+        login: "codex login",
+        protocol: Protocol::Codex,
+    },
+    Provider {
+        id: "opencode",
+        bin: "opencode",
+        login: "opencode auth login",
+        protocol: Protocol::Acp(&["acp"]),
+    },
+    Provider {
+        id: "antigravity",
+        bin: "agy",
+        login: "agy",
+        protocol: Protocol::Acp(&["acp"]),
+    },
+    Provider {
+        id: "grok",
+        bin: "grok",
+        login: "grok login",
+        protocol: Protocol::Acp(&["agent", "stdio"]),
+    },
+    Provider {
+        id: "openai",
+        bin: "",
+        login: "",
+        protocol: Protocol::OpenAi,
+    },
 ];
 
 pub fn provider(id: &str) -> Option<&'static Provider> {
@@ -66,9 +96,19 @@ pub struct ProviderConfig<'a> {
 }
 
 impl<'a> ProviderConfig<'a> {
-    pub fn new(provider: &'a str, api_key: &'a str, model: &'a Option<String>, base_url: &'a Option<String>) -> Self {
+    pub fn new(
+        provider: &'a str,
+        api_key: &'a str,
+        model: &'a Option<String>,
+        base_url: &'a Option<String>,
+    ) -> Self {
         let set = |s: &'a Option<String>| s.as_deref().filter(|s| !s.trim().is_empty());
-        Self { provider, api_key, model: set(model), base_url: set(base_url) }
+        Self {
+            provider,
+            api_key,
+            model: set(model),
+            base_url: set(base_url),
+        }
     }
 }
 
@@ -124,7 +164,13 @@ pub async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<Reply, Str
     }
     let path = find_binary(p.bin)
         .ok_or_else(|| format!("`{}` not found. Install it, then run `{}`.", p.bin, p.login))?;
-    log::info!("[AI] {} ({}) model={:?} tools={:?}", p.id, path, cfg.model, turn.tools.as_ref().map(|s| s.toolset));
+    log::info!(
+        "[AI] {} ({}) model={:?} tools={:?}",
+        p.id,
+        path,
+        cfg.model,
+        turn.tools.as_ref().map(|s| s.toolset)
+    );
     // Claude Code's stream carries its tool calls; other agents' calls are recorded
     // by the MCP server.
     let mcp_recorder = match p.protocol {
@@ -132,15 +178,52 @@ pub async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<Reply, Str
         _ => turn.recorder.cloned(),
     };
     let mcp = match &turn.tools {
-        Some(s) => Some(McpSession::open(s.app, s.connection_id, s.toolset, turn.on_event, mcp_recorder).await),
+        Some(s) => Some(
+            McpSession::open(
+                s.app,
+                s.connection_id,
+                s.toolset,
+                turn.on_event,
+                mcp_recorder,
+            )
+            .await,
+        ),
         None => None,
     };
     let url = mcp.as_ref().map(|m| m.url.as_str());
     let prompt = agent_prompt(turn);
     let result = match p.protocol {
-        Protocol::ClaudeStreamJson => claude::run(&path, cfg.model, turn, &prompt, mcp.as_ref()).await,
-        Protocol::Codex => codex::run(&path, cfg.model, turn.system, &prompt, url, turn.on_event, turn.session, turn.recorder).await,
-        Protocol::Acp(args) => acp::run(p, &path, args, cfg.model, turn.system, &prompt, url, turn.on_event, turn.session, turn.recorder).await,
+        Protocol::ClaudeStreamJson => {
+            claude::run(&path, cfg.model, turn, &prompt, mcp.as_ref()).await
+        }
+        Protocol::Codex => {
+            codex::run(
+                &path,
+                cfg.model,
+                turn.system,
+                &prompt,
+                url,
+                turn.on_event,
+                turn.session,
+                turn.recorder,
+            )
+            .await
+        }
+        Protocol::Acp(args) => {
+            acp::run(
+                p,
+                &path,
+                args,
+                cfg.model,
+                turn.system,
+                &prompt,
+                url,
+                turn.on_event,
+                turn.session,
+                turn.recorder,
+            )
+            .await
+        }
         Protocol::OpenAi => unreachable!("handled above"),
     };
     if let Some(m) = mcp {
@@ -184,7 +267,10 @@ pub struct AgentModel {
 
 impl AgentModel {
     fn new(value: &str, label: &str) -> Self {
-        AgentModel { value: value.into(), label: label.into() }
+        AgentModel {
+            value: value.into(),
+            label: label.into(),
+        }
     }
 }
 
@@ -192,13 +278,21 @@ impl AgentModel {
 /// `base_url` only apply to the OpenAI-compatible provider.
 pub async fn provider_status(id: &str, api_key: &str, base_url: &str) -> ProviderStatus {
     let Some(p) = provider(id) else {
-        return ProviderStatus { detail: Some(format!("Unknown provider {}", id)), ..Default::default() };
+        return ProviderStatus {
+            detail: Some(format!("Unknown provider {}", id)),
+            ..Default::default()
+        };
     };
     if let Protocol::OpenAi = p.protocol {
         return openai::status(api_key, base_url).await;
     }
-    let mut st = ProviderStatus { login: p.login.into(), ..Default::default() };
-    let Some(path) = find_binary(p.bin) else { return st };
+    let mut st = ProviderStatus {
+        login: p.login.into(),
+        ..Default::default()
+    };
+    let Some(path) = find_binary(p.bin) else {
+        return st;
+    };
     st.installed = true;
     st.path = Some(path.clone());
     let signed_out = || format!("Not signed in. Run `{}` in a terminal.", p.login);
@@ -227,8 +321,14 @@ pub fn find_binary(bin: &str) -> Option<String> {
     let home = std::env::var("HOME").unwrap_or_default();
     let path = std::env::var("PATH").unwrap_or_default();
     let extra = [
-        ".local/bin", ".opencode/bin", ".grok/bin", ".claude/local",
-        ".bun/bin", ".npm-global/bin", ".volta/bin", "bin",
+        ".local/bin",
+        ".opencode/bin",
+        ".grok/bin",
+        ".claude/local",
+        ".bun/bin",
+        ".npm-global/bin",
+        ".volta/bin",
+        "bin",
     ];
     std::env::split_paths(&path)
         .chain(extra.iter().map(|d| std::path::Path::new(&home).join(d)))
@@ -269,9 +369,14 @@ fn drain_stderr(child: &mut Child) -> tokio::task::JoinHandle<String> {
 }
 
 async fn output(path: &str, args: &[&str]) -> Result<std::process::Output, String> {
-    let fut = Command::new(path).args(args).current_dir(work_dir())
-        .stdin(std::process::Stdio::null()).kill_on_drop(true).output();
-    tokio::time::timeout(std::time::Duration::from_secs(20), fut).await
+    let fut = Command::new(path)
+        .args(args)
+        .current_dir(work_dir())
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    tokio::time::timeout(std::time::Duration::from_secs(20), fut)
+        .await
         .map_err(|_| "Timed out".to_string())?
         .map_err(|e| e.to_string())
 }
@@ -284,9 +389,12 @@ pub(crate) fn send(on_event: Option<&Channel<AiStreamEvent>>, ev: AiStreamEvent)
 
 /// Convert loaded LLM thread messages into XML format for Claude CLI.
 pub(crate) fn history_to_claude_cli_xml(messages: &[LlmMessageWithContents]) -> String {
-    if messages.is_empty() { return String::new(); }
+    if messages.is_empty() {
+        return String::new();
+    }
     let mut parts = vec![
-        "This conversation started earlier; continue from the history below. Do not re-greet.".to_string(),
+        "This conversation started earlier; continue from the history below. Do not re-greet."
+            .to_string(),
         "<conversation_history>".to_string(),
     ];
     for msg in messages {
@@ -295,7 +403,9 @@ pub(crate) fn history_to_claude_cli_xml(messages: &[LlmMessageWithContents]) -> 
             let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
             match c.content_type.as_str() {
                 "text" => {
-                    if let Some(t) = parsed["text"].as_str() { parts.push(t.to_string()); }
+                    if let Some(t) = parsed["text"].as_str() {
+                        parts.push(t.to_string());
+                    }
                 }
                 "tool_use" => {
                     let name = parsed["name"].as_str().unwrap_or("?");
@@ -348,15 +458,17 @@ pub(crate) fn persist_llm_message(
         cache_read_input_tokens: 0,
         created_at: String::new(),
     };
-    let content_rows: Vec<LlmMessageContent> = contents.iter().enumerate().map(|(i, (ctype, cjson))| {
-        LlmMessageContent {
+    let content_rows: Vec<LlmMessageContent> = contents
+        .iter()
+        .enumerate()
+        .map(|(i, (ctype, cjson))| LlmMessageContent {
             uid: uuid::Uuid::now_v7().to_string(),
             message_uid: uid.clone(),
             idx: i as i64,
             content_type: ctype.clone(),
             content: cjson.to_string(),
-        }
-    }).collect();
+        })
+        .collect();
     if let Err(e) = app_db.save_llm_message(&msg, &content_rows) {
         log::error!("[AI] Failed to persist message: {}", e);
     }
@@ -369,13 +481,29 @@ mod tests {
 
     #[test]
     fn provider_ids_resolve() {
-        for id in ["claude-cli", "codex", "opencode", "antigravity", "grok", "openai"] {
+        for id in [
+            "claude-cli",
+            "codex",
+            "opencode",
+            "antigravity",
+            "grok",
+            "openai",
+        ] {
             assert_eq!(resolve(id).id, id);
         }
-        assert!(matches!(resolve("claude-cli").protocol, Protocol::ClaudeStreamJson));
+        assert!(matches!(
+            resolve("claude-cli").protocol,
+            Protocol::ClaudeStreamJson
+        ));
         assert!(matches!(resolve("codex").protocol, Protocol::Codex));
-        assert!(matches!(resolve("opencode").protocol, Protocol::Acp(["acp"])));
-        assert!(matches!(resolve("grok").protocol, Protocol::Acp(["agent", "stdio"])));
+        assert!(matches!(
+            resolve("opencode").protocol,
+            Protocol::Acp(["acp"])
+        ));
+        assert!(matches!(
+            resolve("grok").protocol,
+            Protocol::Acp(["agent", "stdio"])
+        ));
         assert!(matches!(resolve("openai").protocol, Protocol::OpenAi));
         for unknown in ["", "anthropic", "ollama"] {
             assert_eq!(resolve(unknown).id, "openai");
@@ -390,8 +518,15 @@ mod tests {
         for p in PROVIDERS {
             let st = provider_status(p.id, "", "").await;
             let first: Vec<&str> = st.models.iter().take(3).map(|m| m.value.as_str()).collect();
-            println!("{}: installed={} connected={} detail={:?} models={} {:?}",
-                p.id, st.installed, st.connected, st.detail, st.models.len(), first);
+            println!(
+                "{}: installed={} connected={} detail={:?} models={} {:?}",
+                p.id,
+                st.installed,
+                st.connected,
+                st.detail,
+                st.models.len(),
+                first
+            );
         }
     }
 
@@ -411,16 +546,38 @@ mod tests {
             "Reply with exactly: pong"
         };
         for p in PROVIDERS {
-            let Some(path) = find_binary(p.bin).filter(|_| only.as_deref().is_none_or(|o| o == p.id)) else { continue };
+            let Some(path) =
+                find_binary(p.bin).filter(|_| only.as_deref().is_none_or(|o| o == p.id))
+            else {
+                continue;
+            };
             let turn = |prompt: &str, resume: Option<&str>, rec: Option<&SharedRecorder>| {
-                let (path, model, mcp, prompt) = (path.clone(), model.clone(), mcp.clone(), prompt.to_string());
+                let (path, model, mcp, prompt) =
+                    (path.clone(), model.clone(), mcp.clone(), prompt.to_string());
                 let (resume, rec) = (resume.map(str::to_string), rec.cloned());
                 async move {
                     let (model, mcp, rec) = (model.as_deref(), mcp.as_deref(), rec.as_ref());
                     let session = resume.as_deref().map_or(Session::Start, Session::Resume);
                     match p.protocol {
-                        Protocol::Codex => Some(codex::run(&path, model, "Be terse.", &prompt, mcp, None, session, rec).await),
-                        Protocol::Acp(args) => Some(acp::run(p, &path, args, model, "Be terse.", &prompt, mcp, None, session, rec).await),
+                        Protocol::Codex => Some(
+                            codex::run(&path, model, "Be terse.", &prompt, mcp, None, session, rec)
+                                .await,
+                        ),
+                        Protocol::Acp(args) => Some(
+                            acp::run(
+                                p,
+                                &path,
+                                args,
+                                model,
+                                "Be terse.",
+                                &prompt,
+                                mcp,
+                                None,
+                                session,
+                                rec,
+                            )
+                            .await,
+                        ),
                         Protocol::ClaudeStreamJson | Protocol::OpenAi => None,
                     }
                 }
@@ -428,20 +585,42 @@ mod tests {
             let log: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
             let sink = log.clone();
             let rec = crate::recorder::TurnRecorder::new(0, move |_, role, blocks| {
-                sink.lock().unwrap().push(format!("{role}: {}", serde_json::to_string(blocks).unwrap()));
-            }).shared();
-            let Some(first) = turn(prompt, None, Some(&rec)).await else { continue };
+                sink.lock().unwrap().push(format!(
+                    "{role}: {}",
+                    serde_json::to_string(blocks).unwrap()
+                ));
+            })
+            .shared();
+            let Some(first) = turn(prompt, None, Some(&rec)).await else {
+                continue;
+            };
             rec.lock().unwrap().flush();
             println!("{} recorded: {:?}", p.id, log.lock().unwrap());
             let first = match first {
                 Ok(r) => r,
-                Err(e) => { println!("{}: {e}", p.id); continue; }
+                Err(e) => {
+                    println!("{}: {e}", p.id);
+                    continue;
+                }
             };
-            println!("{}: {:?} {:?} session={:?}", p.id, first.text, first.usage, first.session);
-            let Some(sid) = first.session.as_deref() else { continue };
-            let again = turn("What exactly did you reply last time?", Some(sid), None).await.unwrap();
-            println!("{} resumed: {:?}", p.id, again.map(|r| (r.text, r.usage, r.session)));
-            let gone = turn("hi", Some("00000000-0000-7000-8000-000000000000"), None).await.unwrap();
+            println!(
+                "{}: {:?} {:?} session={:?}",
+                p.id, first.text, first.usage, first.session
+            );
+            let Some(sid) = first.session.as_deref() else {
+                continue;
+            };
+            let again = turn("What exactly did you reply last time?", Some(sid), None)
+                .await
+                .unwrap();
+            println!(
+                "{} resumed: {:?}",
+                p.id,
+                again.map(|r| (r.text, r.usage, r.session))
+            );
+            let gone = turn("hi", Some("00000000-0000-7000-8000-000000000000"), None)
+                .await
+                .unwrap();
             println!("{} missing session: {:?}", p.id, gone.map(|r| r.text));
         }
     }
@@ -469,14 +648,25 @@ mod tests {
     #[test]
     fn system_prompt_ignores_what_the_user_is_viewing() {
         use prompts::{build_ai_prompts, with_context};
-        let (sys_a, ctx_a) = build_ai_prompts(&request("public", Some("users")), Some("CREATE TABLE users ()"));
+        let (sys_a, ctx_a) = build_ai_prompts(
+            &request("public", Some("users")),
+            Some("CREATE TABLE users ()"),
+        );
         let (sys_b, ctx_b) = build_ai_prompts(&request("sales", None), None);
-        let (user_a, user_b) = (with_context("count users", ctx_a.as_deref()), with_context("count users", ctx_b.as_deref()));
+        let (user_a, user_b) = (
+            with_context("count users", ctx_a.as_deref()),
+            with_context("count users", ctx_b.as_deref()),
+        );
         assert_eq!(sys_a, sys_b, "cacheable across turns");
         assert!(user_a.starts_with("count users\n\n<context>\nSelected schema: public\n\nViewing: content (table: users)"), "{user_a}");
-        assert!(user_a.contains("CREATE TABLE users ()") && user_a.contains("```sql\nselect 1\n```"));
+        assert!(
+            user_a.contains("CREATE TABLE users ()") && user_a.contains("```sql\nselect 1\n```")
+        );
         assert!(!user_a.contains("results"), "empty fields are skipped");
-        assert!(user_b.contains("Selected schema: sales\n\nViewing: content\n\n"), "{user_b}");
+        assert!(
+            user_b.contains("Selected schema: sales\n\nViewing: content\n\n"),
+            "{user_b}"
+        );
     }
 
     #[test]
@@ -484,10 +674,19 @@ mod tests {
         use prompts::with_context;
         let db = std::sync::Arc::new(AppDb::open(std::path::Path::new(":memory:")).unwrap());
         db.save_connection(&crate::app_db::StoredConnection {
-            id: "c".into(), name: "n".into(), host: String::new(), port: 5432, database: String::new(),
-            username: String::new(), ssl_mode: "prefer".into(), color: None, db_type: Default::default(),
-            file_path: None, ssh_config: None,
-        }).unwrap();
+            id: "c".into(),
+            name: "n".into(),
+            host: String::new(),
+            port: 5432,
+            database: String::new(),
+            username: String::new(),
+            ssl_mode: "prefer".into(),
+            color: None,
+            db_type: Default::default(),
+            file_path: None,
+            ssh_config: None,
+        })
+        .unwrap();
         db.create_session("s", "c", None).unwrap();
         let sink_db = db.clone();
         let mut r = crate::recorder::TurnRecorder::new(0, move |idx, role, blocks| {
@@ -496,25 +695,49 @@ mod tests {
         r.prompt("count users", Some("Selected schema: public"));
         r.thinking("plan");
         r.text("Checking.");
-        r.tool_use("call_1", "run_sql", serde_json::json!({"sql": "select count(*) from users"}));
+        r.tool_use(
+            "call_1",
+            "run_sql",
+            serde_json::json!({"sql": "select count(*) from users"}),
+        );
         r.tool_result("call_1", "42", false);
         r.text("There are 42 users.");
         drop(r);
 
         let rows = db.load_thread_messages("s").unwrap();
-        let kinds: Vec<Vec<&str>> = rows.iter().map(|m| m.contents.iter().map(|c| c.content_type.as_str()).collect()).collect();
-        assert_eq!(kinds, [vec!["text", "context"], vec!["thinking", "text", "tool_use"], vec!["tool_result"], vec!["text"]]);
+        let kinds: Vec<Vec<&str>> = rows
+            .iter()
+            .map(|m| m.contents.iter().map(|c| c.content_type.as_str()).collect())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                vec!["text", "context"],
+                vec!["thinking", "text", "tool_use"],
+                vec!["tool_result"],
+                vec!["text"]
+            ]
+        );
 
         let openai = openai::history_to_openai(&rows);
-        assert_eq!(openai[0]["content"], with_context("count users", Some("Selected schema: public")));
+        assert_eq!(
+            openai[0]["content"],
+            with_context("count users", Some("Selected schema: public"))
+        );
         assert_eq!(openai[1]["content"], "Checking.");
         assert_eq!(openai[1]["tool_calls"][0]["id"], "call_1");
-        assert_eq!(openai[2], serde_json::json!({"role": "tool", "tool_call_id": "call_1", "content": "42"}));
+        assert_eq!(
+            openai[2],
+            serde_json::json!({"role": "tool", "tool_call_id": "call_1", "content": "42"})
+        );
         assert_eq!(openai[3]["content"], "There are 42 users.");
         assert_eq!(openai.len(), 4);
 
         let transcript = with_transcript(&rows, "next");
         assert!(transcript.contains("count users") && transcript.contains("[Tool result: 42]"));
-        assert!(!transcript.contains("plan") && !transcript.contains("Selected schema"), "no thinking or stale context");
+        assert!(
+            !transcript.contains("plan") && !transcript.contains("Selected schema"),
+            "no thinking or stale context"
+        );
     }
 }

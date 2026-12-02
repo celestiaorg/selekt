@@ -65,7 +65,12 @@ export function migrateAiSettings(s: AiSettings): AiSettings {
     case "anthropic":
       return { ...s, provider: "openai", baseUrl: "https://api.anthropic.com/v1", model: s.model || "claude-sonnet-5" };
     case "gemini":
-      return { ...s, provider: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: s.model || "gemini-2.5-flash" };
+      return {
+        ...s,
+        provider: "openai",
+        baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+        model: s.model || "gemini-2.5-flash",
+      };
     case "ollama":
       return {
         ...s,
