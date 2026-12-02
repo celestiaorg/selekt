@@ -158,7 +158,17 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
 
-      - run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg
+      - run: pnpm tauri build --target universal-apple-darwin --bundles app
+
+      # dmgbuild writes the window layout itself; Tauri's DMG step scripts Finder, which drops it.
+      - name: DMG
+        run: |
+          B=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p "$B/dmg"
+          pipx run --spec dmgbuild==1.6.7 dmgbuild -s src-tauri/dmg/settings.py \
+            -D app="$B/macos/Selekt.app" -D background=src-tauri/dmg/background.tiff \
+            -D volume_icon=src-tauri/icons/icon.icns \
+            Selekt "$B/dmg/Selekt_${{ needs.version.outputs.version }}_universal.dmg"
 
       - name: Verify
         run: |
