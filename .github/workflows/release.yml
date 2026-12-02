@@ -2,7 +2,7 @@ name: Release
 
 # Builds a universal macOS .dmg, plus .deb, .rpm, .AppImage and an Arch
 # .pkg.tar.zst for x86_64 and arm64. A v* tag (which must match
-# scripts/version.sh) publishes them with a SHA256SUMS file as a draft release;
+# scripts/version.sh) publishes them with a SHA256SUMS file and generated notes;
 # a manual run only keeps them as workflow artifacts.
 #
 # macOS signing secrets (Tauri signs, notarizes and staples the app itself):
@@ -195,10 +195,14 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Draft release with checksums
+      # Stays a draft until every asset is up, so a failed upload never publishes a partial release.
+      - name: Publish release with checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           cd dist
           sha256sum * > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Selekt $GITHUB_REF_NAME" *
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --generate-notes --verify-tag --title "Selekt $GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" * --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
