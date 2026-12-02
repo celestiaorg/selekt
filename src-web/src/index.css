@@ -691,6 +691,42 @@ body::before {
   margin-bottom: 32px;
 }
 
+.download-other {
+  display: grid;
+  gap: 8px;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.download-other div {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.download-other dt {
+  min-width: 80px;
+  text-align: right;
+}
+
+.download-other dd {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.download-other a {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.download-other a:hover {
+  color: var(--accent);
+}
+
 /* ── Footer ─────────────────────────────────────────── */
 .footer {
   padding: 48px 0;

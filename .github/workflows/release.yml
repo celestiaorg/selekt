@@ -204,6 +204,17 @@ jobs:
           cd dist
           find . -mindepth 2 -type f -exec mv -t . {} +
           find . -mindepth 1 -type d -delete
+          # Unversioned names give the landing page stable releases/latest/download/<name> links.
+          V="${GITHUB_REF_NAME#v}"
+          mv "Selekt_${V}_universal.dmg" Selekt-macos-universal.dmg
+          mv "Selekt_${V}_amd64.deb" Selekt-linux-amd64.deb
+          mv "Selekt_${V}_arm64.deb" Selekt-linux-arm64.deb
+          mv "Selekt-${V}-1.x86_64.rpm" Selekt-linux-amd64.rpm
+          mv "Selekt-${V}-1.aarch64.rpm" Selekt-linux-arm64.rpm
+          mv "Selekt_${V}_amd64.AppImage" Selekt-linux-amd64.AppImage
+          mv "Selekt_${V}_aarch64.AppImage" Selekt-linux-arm64.AppImage
+          mv "selekt-${V}-1-x86_64.pkg.tar.zst" Selekt-linux-amd64.pkg.tar.zst
+          mv "selekt-${V}-1-aarch64.pkg.tar.zst" Selekt-linux-arm64.pkg.tar.zst
           sha256sum * > SHA256SUMS
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --generate-notes --verify-tag --title "Selekt $GITHUB_REF_NAME"
           gh release upload "$GITHUB_REF_NAME" * --clobber
