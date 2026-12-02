@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use super::sql::{build_pk_where, escape_literal, quote_ident};
 use crate::types::*;
 
 type SqliteConn = Arc<Mutex<rusqlite::Connection>>;
@@ -13,30 +14,7 @@ where
     f(&c).map_err(|e| format!("SQLite error: {}", e))
 }
 
-fn qi(s: &str) -> String {
-    format!("\"{}\"", s.replace('"', "\"\""))
-}
-
-fn escape_literal(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
-fn build_pk_where(pk_cols: &[String], pk_vals: &[Option<String>]) -> Result<String, String> {
-    if pk_cols.len() != pk_vals.len() {
-        return Err("PK column/value count mismatch".to_string());
-    }
-    let parts: Vec<String> = pk_cols
-        .iter()
-        .zip(pk_vals.iter())
-        .map(|(col, val)| match val {
-            Some(v) => format!("{} = {}", qi(col), escape_literal(v)),
-            None => format!("{} IS NULL", qi(col)),
-        })
-        .collect();
-    Ok(parts.join(" AND "))
-}
-
-pub fn test_connection(path: &str) -> Result<String, String> {
+pub(super) fn test_connection(path: &str) -> Result<String, String> {
     let start = Instant::now();
     let conn = rusqlite::Connection::open(path)
         .map_err(|e| format!("Connection failed: {}", e))?;
@@ -47,18 +25,18 @@ pub fn test_connection(path: &str) -> Result<String, String> {
     Ok(format!("SQLite {} ({}ms)", version, elapsed))
 }
 
-pub fn get_databases(_conn: &SqliteConn) -> Result<Vec<String>, String> {
+pub(super) fn get_databases(_conn: &SqliteConn) -> Result<Vec<String>, String> {
     Ok(vec!["main".to_string()])
 }
 
-pub fn get_schemas(_conn: &SqliteConn) -> Result<Vec<SchemaInfo>, String> {
+pub(super) fn get_schemas(_conn: &SqliteConn) -> Result<Vec<SchemaInfo>, String> {
     Ok(vec![SchemaInfo {
         name: "main".to_string(),
         is_system: false,
     }])
 }
 
-pub fn get_tables(conn: &SqliteConn, _schema: &str) -> Result<Vec<TableInfo>, String> {
+pub(super) fn get_tables(conn: &SqliteConn, _schema: &str) -> Result<Vec<TableInfo>, String> {
     with_conn(conn, |c| {
         let mut stmt = c.prepare(
             "SELECT name, type FROM sqlite_master \
@@ -81,7 +59,7 @@ pub fn get_tables(conn: &SqliteConn, _schema: &str) -> Result<Vec<TableInfo>, St
         for t in &mut tables {
             if t.table_type == "BASE TABLE" {
                 if let Ok(count) = c.query_row(
-                    &format!("SELECT COUNT(*) FROM {}", qi(&t.name)),
+                    &format!("SELECT COUNT(*) FROM {}", quote_ident(&t.name)),
                     [],
                     |r| r.get::<_, i64>(0),
                 ) {
@@ -93,9 +71,9 @@ pub fn get_tables(conn: &SqliteConn, _schema: &str) -> Result<Vec<TableInfo>, St
     })
 }
 
-pub fn get_columns(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<ColumnDetail>, String> {
+pub(super) fn get_columns(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<ColumnDetail>, String> {
     with_conn(conn, |c| {
-        let mut stmt = c.prepare(&format!("PRAGMA table_info({})", qi(table)))?;
+        let mut stmt = c.prepare(&format!("PRAGMA table_info({})", quote_ident(table)))?;
         let rows = stmt.query_map([], |row| {
             let cid: i32 = row.get(0)?;
             let name: String = row.get(1)?;
@@ -117,9 +95,9 @@ pub fn get_columns(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<
     })
 }
 
-pub fn get_indexes(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<IndexInfo>, String> {
+pub(super) fn get_indexes(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<IndexInfo>, String> {
     with_conn(conn, |c| {
-        let mut stmt = c.prepare(&format!("PRAGMA index_list({})", qi(table)))?;
+        let mut stmt = c.prepare(&format!("PRAGMA index_list({})", quote_ident(table)))?;
         let index_list: Vec<(String, bool, String)> = stmt.query_map([], |row| {
             let name: String = row.get(1)?;
             let unique: bool = row.get(2)?;
@@ -129,7 +107,7 @@ pub fn get_indexes(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<
 
         let mut indexes = Vec::new();
         for (idx_name, unique, origin) in &index_list {
-            let mut col_stmt = c.prepare(&format!("PRAGMA index_info({})", qi(idx_name)))?;
+            let mut col_stmt = c.prepare(&format!("PRAGMA index_info({})", quote_ident(idx_name)))?;
             let cols: Vec<String> = col_stmt.query_map([], |row| {
                 row.get::<_, String>(2)
             })?.filter_map(|r| r.ok()).collect();
@@ -153,12 +131,12 @@ pub fn get_indexes(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<
     })
 }
 
-pub fn get_constraints(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<ConstraintInfo>, String> {
+pub(super) fn get_constraints(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<ConstraintInfo>, String> {
     with_conn(conn, |c| {
         let mut constraints = Vec::new();
 
         // Primary key
-        let mut stmt = c.prepare(&format!("PRAGMA table_info({})", qi(table)))?;
+        let mut stmt = c.prepare(&format!("PRAGMA table_info({})", quote_ident(table)))?;
         let pk_cols: Vec<String> = stmt.query_map([], |row| {
             let pk: i32 = row.get(5)?;
             let name: String = row.get(1)?;
@@ -177,7 +155,7 @@ pub fn get_constraints(conn: &SqliteConn, _schema: &str, table: &str) -> Result<
         }
 
         // Foreign keys
-        let mut fk_stmt = c.prepare(&format!("PRAGMA foreign_key_list({})", qi(table)))?;
+        let mut fk_stmt = c.prepare(&format!("PRAGMA foreign_key_list({})", quote_ident(table)))?;
         let fks: Vec<(i32, String, String, String)> = fk_stmt.query_map([], |row| {
             let id: i32 = row.get(0)?;
             let ref_table: String = row.get(2)?;
@@ -209,13 +187,13 @@ pub fn get_constraints(conn: &SqliteConn, _schema: &str, table: &str) -> Result<
     })
 }
 
-pub fn get_functions(_conn: &SqliteConn, _schema: &str) -> Result<Vec<FunctionInfo>, String> {
+pub(super) fn get_functions(_conn: &SqliteConn, _schema: &str) -> Result<Vec<FunctionInfo>, String> {
     Ok(vec![])
 }
 
-pub fn get_foreign_keys(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<ForeignKeyDetail>, String> {
+pub(super) fn get_foreign_keys(conn: &SqliteConn, _schema: &str, table: &str) -> Result<Vec<ForeignKeyDetail>, String> {
     with_conn(conn, |c| {
-        let mut stmt = c.prepare(&format!("PRAGMA foreign_key_list({})", qi(table)))?;
+        let mut stmt = c.prepare(&format!("PRAGMA foreign_key_list({})", quote_ident(table)))?;
         let rows = stmt.query_map([], |row| {
             let id: i32 = row.get(0)?;
             let ref_table: String = row.get(2)?;
@@ -233,9 +211,9 @@ pub fn get_foreign_keys(conn: &SqliteConn, _schema: &str, table: &str) -> Result
     })
 }
 
-pub fn get_row_count(conn: &SqliteConn, _schema: &str, table: &str) -> Result<i64, String> {
+pub(super) fn get_row_count(conn: &SqliteConn, _schema: &str, table: &str) -> Result<i64, String> {
     with_conn(conn, |c| {
-        let sql = format!("SELECT COUNT(*) FROM {}", qi(table));
+        let sql = format!("SELECT COUNT(*) FROM {}", quote_ident(table));
         c.query_row(&sql, [], |r| r.get(0))
     })
 }
@@ -258,7 +236,7 @@ fn extract_sqlite_row(row: &rusqlite::Row, col_count: usize) -> Vec<Option<Strin
         .collect()
 }
 
-pub fn execute_query(conn: &SqliteConn, sql: &str) -> Result<QueryResult, String> {
+pub(super) fn execute_query(conn: &SqliteConn, sql: &str) -> Result<QueryResult, String> {
     let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
     let start = Instant::now();
     let trimmed = sql.trim().to_uppercase();
@@ -314,9 +292,9 @@ pub fn execute_query(conn: &SqliteConn, sql: &str) -> Result<QueryResult, String
     })
 }
 
-pub fn get_table_data(conn: &SqliteConn, request: &TableDataRequest) -> Result<QueryResult, String> {
+pub(super) fn get_table_data(conn: &SqliteConn, request: &TableDataRequest) -> Result<QueryResult, String> {
     let order_clause = match (&request.sort_column, &request.sort_direction) {
-        (Some(col), Some(dir)) => format!("ORDER BY {} {}", qi(&col.replace('"', "\"\"")), dir),
+        (Some(col), Some(dir)) => format!("ORDER BY {} {}", quote_ident(col), dir),
         _ => String::new(),
     };
 
@@ -327,7 +305,7 @@ pub fn get_table_data(conn: &SqliteConn, request: &TableDataRequest) -> Result<Q
 
     let sql = format!(
         "SELECT * FROM {} {} {} LIMIT {} OFFSET {}",
-        qi(&request.table),
+        quote_ident(&request.table),
         where_clause,
         order_clause,
         request.limit,
@@ -338,16 +316,16 @@ pub fn get_table_data(conn: &SqliteConn, request: &TableDataRequest) -> Result<Q
         .map(|mut r| { r.is_mutation = false; r.affected_rows = None; r })
 }
 
-pub fn update_cell(conn: &SqliteConn, request: &UpdateCellRequest) -> Result<(), String> {
+pub(super) fn update_cell(conn: &SqliteConn, request: &UpdateCellRequest) -> Result<(), String> {
     if request.pk_columns.is_empty() {
         return Err("Cannot update: table has no primary key".to_string());
     }
     let set_clause = match &request.value {
-        Some(v) => format!("{} = {}", qi(&request.column), escape_literal(v)),
-        None => format!("{} = NULL", qi(&request.column)),
+        Some(v) => format!("{} = {}", quote_ident(&request.column), escape_literal(v)),
+        None => format!("{} = NULL", quote_ident(&request.column)),
     };
-    let where_clause = build_pk_where(&request.pk_columns, &request.pk_values)?;
-    let sql = format!("UPDATE {} SET {} WHERE {}", qi(&request.table), set_clause, where_clause);
+    let where_clause = build_pk_where(DbKind::Sqlite, &request.pk_columns, &request.pk_values)?;
+    let sql = format!("UPDATE {} SET {} WHERE {}", quote_ident(&request.table), set_clause, where_clause);
 
     let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
     let affected = c.execute(&sql, []).map_err(|e| format!("SQLite error: {}", e))?;
@@ -357,16 +335,16 @@ pub fn update_cell(conn: &SqliteConn, request: &UpdateCellRequest) -> Result<(),
     Ok(())
 }
 
-pub fn insert_row(conn: &SqliteConn, request: &InsertRowRequest) -> Result<(), String> {
+pub(super) fn insert_row(conn: &SqliteConn, request: &InsertRowRequest) -> Result<(), String> {
     let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
 
     if request.columns.is_empty() {
-        let sql = format!("INSERT INTO {} DEFAULT VALUES", qi(&request.table));
+        let sql = format!("INSERT INTO {} DEFAULT VALUES", quote_ident(&request.table));
         c.execute(&sql, []).map_err(|e| format!("SQLite error: {}", e))?;
         return Ok(());
     }
 
-    let cols: Vec<String> = request.columns.iter().map(|c| qi(c)).collect();
+    let cols: Vec<String> = request.columns.iter().map(|c| quote_ident(c)).collect();
     let vals: Vec<String> = request.values.iter().map(|v| match v {
         Some(val) => escape_literal(val),
         None => "NULL".to_string(),
@@ -374,7 +352,7 @@ pub fn insert_row(conn: &SqliteConn, request: &InsertRowRequest) -> Result<(), S
 
     let sql = format!(
         "INSERT INTO {} ({}) VALUES ({})",
-        qi(&request.table),
+        quote_ident(&request.table),
         cols.join(", "),
         vals.join(", "),
     );
@@ -382,21 +360,21 @@ pub fn insert_row(conn: &SqliteConn, request: &InsertRowRequest) -> Result<(), S
     Ok(())
 }
 
-pub fn delete_row(conn: &SqliteConn, request: &DeleteRowRequest) -> Result<u64, String> {
+pub(super) fn delete_row(conn: &SqliteConn, request: &DeleteRowRequest) -> Result<u64, String> {
     if request.pk_columns.is_empty() {
         return Err("Cannot delete: table has no primary key".to_string());
     }
-    let where_clause = build_pk_where(&request.pk_columns, &request.pk_values)?;
-    let sql = format!("DELETE FROM {} WHERE {}", qi(&request.table), where_clause);
+    let where_clause = build_pk_where(DbKind::Sqlite, &request.pk_columns, &request.pk_values)?;
+    let sql = format!("DELETE FROM {} WHERE {}", quote_ident(&request.table), where_clause);
 
     let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
     let affected = c.execute(&sql, []).map_err(|e| format!("SQLite error: {}", e))?;
     Ok(affected as u64)
 }
 
-pub fn apply_changes(conn: &SqliteConn, request: &ApplyChangesRequest) -> Result<ApplyChangesResult, String> {
+pub(super) fn apply_changes(conn: &SqliteConn, request: &ApplyChangesRequest) -> Result<ApplyChangesResult, String> {
     let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
-    let tbl = qi(&request.table);
+    let tbl = quote_ident(&request.table);
 
     c.execute_batch("BEGIN").map_err(|e| format!("SQLite error: {}", e))?;
 
@@ -407,7 +385,7 @@ pub fn apply_changes(conn: &SqliteConn, request: &ApplyChangesRequest) -> Result
 
     let mut total_deleted: u64 = 0;
     for del in &request.deletes {
-        let where_clause = match build_pk_where(&request.pk_columns, &del.pk_values) {
+        let where_clause = match build_pk_where(DbKind::Sqlite, &request.pk_columns, &del.pk_values) {
             Ok(w) => w,
             Err(e) => return rollback(&c, e),
         };
@@ -420,13 +398,13 @@ pub fn apply_changes(conn: &SqliteConn, request: &ApplyChangesRequest) -> Result
 
     let mut total_updated: u64 = 0;
     for edit in &request.edits {
-        let where_clause = match build_pk_where(&request.pk_columns, &edit.pk_values) {
+        let where_clause = match build_pk_where(DbKind::Sqlite, &request.pk_columns, &edit.pk_values) {
             Ok(w) => w,
             Err(e) => return rollback(&c, e),
         };
         let set_parts: Vec<String> = edit.changes.iter().map(|(col, val)| match val {
-            Some(v) => format!("{} = {}", qi(col), escape_literal(v)),
-            None => format!("{} = NULL", qi(col)),
+            Some(v) => format!("{} = {}", quote_ident(col), escape_literal(v)),
+            None => format!("{} = NULL", quote_ident(col)),
         }).collect();
         if set_parts.is_empty() { continue; }
         let sql = format!("UPDATE {} SET {} WHERE {}", tbl, set_parts.join(", "), where_clause);
@@ -445,7 +423,7 @@ pub fn apply_changes(conn: &SqliteConn, request: &ApplyChangesRequest) -> Result
                 Err(e) => return rollback(&c, format!("Insert failed: {}", e)),
             }
         } else {
-            let cols: Vec<String> = ins.columns.iter().map(|c| qi(c)).collect();
+            let cols: Vec<String> = ins.columns.iter().map(|c| quote_ident(c)).collect();
             let vals: Vec<String> = ins.values.iter().map(|v| match v {
                 Some(val) => escape_literal(val),
                 None => "NULL".to_string(),
@@ -467,7 +445,7 @@ pub fn apply_changes(conn: &SqliteConn, request: &ApplyChangesRequest) -> Result
     })
 }
 
-pub fn get_completion_schema(conn: &SqliteConn, _schema: &str) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+pub(super) fn get_completion_schema(conn: &SqliteConn, _schema: &str) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
     with_conn(conn, |c| {
         let mut tables_stmt = c.prepare(
             "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'"
@@ -479,7 +457,7 @@ pub fn get_completion_schema(conn: &SqliteConn, _schema: &str) -> Result<std::co
 
         let mut map = std::collections::HashMap::new();
         for table in table_names {
-            let mut col_stmt = c.prepare(&format!("PRAGMA table_info({})", qi(&table)))?;
+            let mut col_stmt = c.prepare(&format!("PRAGMA table_info({})", quote_ident(&table)))?;
             let cols: Vec<String> = col_stmt
                 .query_map([], |r| r.get::<_, String>(1))?
                 .filter_map(|r| r.ok())
@@ -490,7 +468,7 @@ pub fn get_completion_schema(conn: &SqliteConn, _schema: &str) -> Result<std::co
     })
 }
 
-pub fn get_table_listing(conn: &SqliteConn, _schema: &str) -> Result<String, String> {
+pub(super) fn get_table_listing(conn: &SqliteConn, _schema: &str) -> Result<String, String> {
     with_conn(conn, |c| {
         let mut stmt = c.prepare(
             "SELECT name, type FROM sqlite_master \
@@ -506,7 +484,7 @@ pub fn get_table_listing(conn: &SqliteConn, _schema: &str) -> Result<String, Str
         for (name, kind) in &entries {
             let kind_str = if kind == "view" { " [view]" } else { "" };
             let row_count: i64 = if kind != "view" {
-                c.query_row(&format!("SELECT COUNT(*) FROM {}", qi(name)), [], |r| r.get(0))
+                c.query_row(&format!("SELECT COUNT(*) FROM {}", quote_ident(name)), [], |r| r.get(0))
                     .unwrap_or(0)
             } else { 0 };
             listing.push_str(&format!("{}{} (~{} rows)\n", name, kind_str, row_count));
@@ -515,7 +493,7 @@ pub fn get_table_listing(conn: &SqliteConn, _schema: &str) -> Result<String, Str
     })
 }
 
-pub fn get_schema_context(conn: &SqliteConn) -> Result<String, String> {
+pub(super) fn get_schema_context(conn: &SqliteConn) -> Result<String, String> {
     with_conn(conn, |c| {
         let mut stmt = c.prepare(
             "SELECT name, type, sql FROM sqlite_master \
@@ -533,7 +511,7 @@ pub fn get_schema_context(conn: &SqliteConn) -> Result<String, String> {
             let kind_str = if kind == "view" { " [view]" } else { "" };
 
             let row_count: i64 = if kind != "view" {
-                c.query_row(&format!("SELECT COUNT(*) FROM {}", qi(name)), [], |r| r.get(0))
+                c.query_row(&format!("SELECT COUNT(*) FROM {}", quote_ident(name)), [], |r| r.get(0))
                     .unwrap_or(0)
             } else {
                 0
@@ -545,7 +523,7 @@ pub fn get_schema_context(conn: &SqliteConn) -> Result<String, String> {
                 context.push_str(&format!("  DDL: {}\n", sql));
             }
 
-            let mut col_stmt = c.prepare(&format!("PRAGMA table_info({})", qi(name)))?;
+            let mut col_stmt = c.prepare(&format!("PRAGMA table_info({})", quote_ident(name)))?;
             let cols: Vec<(String, String, bool, i32)> = col_stmt
                 .query_map([], |r| {
                     Ok((r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?, r.get::<_, i32>(5)?))
@@ -565,7 +543,7 @@ pub fn get_schema_context(conn: &SqliteConn) -> Result<String, String> {
     })
 }
 
-pub fn get_focused_schema_context(conn: &SqliteConn, _schema: &str, table: &str) -> Result<String, String> {
+pub(super) fn get_focused_schema_context(conn: &SqliteConn, _schema: &str, table: &str) -> Result<String, String> {
     with_conn(conn, |c| {
         let mut context = String::new();
 
@@ -581,7 +559,7 @@ pub fn get_focused_schema_context(conn: &SqliteConn, _schema: &str, table: &str)
         }
 
         // Get FK-related tables
-        let mut fk_stmt = c.prepare(&format!("PRAGMA foreign_key_list({})", qi(table)))?;
+        let mut fk_stmt = c.prepare(&format!("PRAGMA foreign_key_list({})", quote_ident(table)))?;
         let ref_tables: Vec<String> = fk_stmt
             .query_map([], |r| r.get::<_, String>(2))?
             .filter_map(|r| r.ok())
@@ -602,7 +580,7 @@ pub fn get_focused_schema_context(conn: &SqliteConn, _schema: &str, table: &str)
     })
 }
 
-pub fn query_readonly(conn: &SqliteConn, sql: &str, max_rows: usize) -> Result<(Vec<String>, Vec<Vec<Option<String>>>), String> {
+pub(super) fn query_readonly(conn: &SqliteConn, sql: &str, max_rows: usize) -> Result<(Vec<String>, Vec<Vec<Option<String>>>), String> {
     let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
     let mut stmt = c.prepare(sql).map_err(|e| format!("SQLite error: {}", e))?;
     if !stmt.readonly() || stmt.column_count() == 0 {
@@ -619,7 +597,7 @@ pub fn query_readonly(conn: &SqliteConn, sql: &str, max_rows: usize) -> Result<(
     Ok((columns, out))
 }
 
-pub fn export_rows(conn: &SqliteConn, sql: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
+pub(super) fn export_rows(conn: &SqliteConn, sql: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
     let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
     let mut stmt = c.prepare(sql).map_err(|e| format!("SQLite error: {}", e))?;
     let col_count = stmt.column_count();
@@ -642,7 +620,7 @@ pub fn export_rows(conn: &SqliteConn, sql: &str) -> Result<(Vec<String>, Vec<Vec
     Ok((columns, all_rows))
 }
 
-pub fn execute_multi(conn: &SqliteConn, sql: &str) -> Result<Vec<QueryResult>, String> {
+pub(super) fn execute_multi(conn: &SqliteConn, sql: &str) -> Result<Vec<QueryResult>, String> {
     use rusqlite::fallible_iterator::FallibleIterator;
     let c = conn.lock().map_err(|e| format!("SQLite lock error: {}", e))?;
     let err = |e: rusqlite::Error| format!("SQLite error: {}", e);
@@ -686,6 +664,158 @@ pub fn execute_multi(conn: &SqliteConn, sql: &str) -> Result<Vec<QueryResult>, S
     Ok(results)
 }
 
+pub(super) fn get_triggers(conn: &SqliteConn) -> Result<Vec<TriggerInfo>, String> {
+    let db = conn.lock().map_err(|e| e.to_string())?;
+    let mut stmt = db
+        .prepare("SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(TriggerInfo {
+                name: row.get(0)?,
+                table_name: row.get(1)?,
+                event: "".to_string(),
+                timing: "".to_string(),
+                definition: row.get::<_, String>(2).unwrap_or_default(),
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+pub(super) fn explain(conn: &SqliteConn, sql: &str) -> Result<ExplainResult, String> {
+    let db = conn.lock().map_err(|e| e.to_string())?;
+    let explain_sql = format!("EXPLAIN QUERY PLAN {}", sql);
+    let mut stmt = db.prepare(&explain_sql).map_err(|e| e.to_string())?;
+    let mut plan_text = String::new();
+    let rows = stmt
+        .query_map([], |row| {
+            let detail: String = row.get(3)?;
+            Ok(detail)
+        })
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        let line = row.map_err(|e| e.to_string())?;
+        plan_text.push_str(&line);
+        plan_text.push('\n');
+    }
+    Ok(ExplainResult {
+        plan_json: plan_text,
+        execution_time_ms: 0.0,
+        planning_time_ms: 0.0,
+        total_cost: 0.0,
+        node_type: "SQLite Plan".to_string(),
+    })
+}
+
+pub(super) fn import_rows(conn: &SqliteConn, table: &str, columns: &[String], data_rows: &[Vec<String>]) -> Result<ImportResult, String> {
+    let mut imported: u64 = 0;
+    let mut skipped: u64 = 0;
+    let mut errors: Vec<String> = Vec::new();
+    let db = conn.lock().map_err(|e| e.to_string())?;
+    let placeholders = columns.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+    let col_list = columns.iter().map(|c| quote_ident(c)).collect::<Vec<_>>().join(", ");
+    let table_ref = quote_ident(table);
+    let sql = format!("INSERT INTO {} ({}) VALUES ({})", table_ref, col_list, placeholders);
+
+    for (i, row) in data_rows.iter().enumerate() {
+        let params: Vec<&dyn rusqlite::types::ToSql> = row
+            .iter()
+            .map(|v| {
+                if v == "NULL" {
+                    &rusqlite::types::Null as &dyn rusqlite::types::ToSql
+                } else {
+                    v as &dyn rusqlite::types::ToSql
+                }
+            })
+            .collect();
+        match db.execute(&sql, params.as_slice()) {
+            Ok(_) => imported += 1,
+            Err(e) => {
+                skipped += 1;
+                if errors.len() < 10 {
+                    errors.push(format!("Row {}: {}", i + 1, e));
+                }
+            }
+        }
+    }
+    Ok(ImportResult { rows_imported: imported, rows_skipped: skipped, errors })
+}
+
+pub(super) fn get_schema_foreign_keys(conn: &SqliteConn, schema: &str) -> Result<std::collections::HashMap<String, Vec<ForeignKeyDetail>>, String> {
+    let mut map = std::collections::HashMap::new();
+    for t in get_tables(conn, schema)? {
+        if t.table_type != "BASE TABLE" {
+            continue;
+        }
+        let fks = get_foreign_keys(conn, schema, &t.name)?;
+        if !fks.is_empty() {
+            map.insert(t.name, fks);
+        }
+    }
+    Ok(map)
+}
+
+pub(super) fn run_sql_text(conn: &SqliteConn, sql: &str) -> String {
+    match execute_query(conn, sql) {
+        Ok(r) => format!("Query executed in {}ms. {} rows returned.", r.execution_time_ms, r.row_count),
+        Err(e) => format!("Query error: {}", e),
+    }
+}
+
+pub(super) fn list_tables_text(conn: &SqliteConn) -> Result<String, String> {
+    let tables = get_tables(conn, "main")?;
+    let mut out = String::from("Tables:\n");
+    for t in &tables {
+        out.push_str(&format!("  {} ({}, ~{} rows)\n", t.name,
+            if t.table_type == "VIEW" { "view" } else { "table" },
+            t.row_count_estimate.unwrap_or(0)));
+    }
+    if tables.is_empty() { out.push_str("  (none)\n"); }
+    Ok(out)
+}
+
+pub(super) fn table_overview(conn: &SqliteConn) -> Result<String, String> {
+    let tables = get_tables(conn, "main")?;
+    let mut listing = String::new();
+    for t in &tables {
+        listing.push_str(&format!("  {} ({}, ~{} rows)\n", t.name,
+            if t.table_type == "VIEW" { "view" } else { "table" },
+            t.row_count_estimate.unwrap_or(0)));
+    }
+    Ok(if listing.is_empty() { "(no tables found)".to_string() } else { listing })
+}
+
+pub(super) fn readonly_query_text(conn: &SqliteConn, sql: &str) -> String {
+    let limit = 50;
+    match query_readonly(conn, sql, limit + 1) {
+        Ok((columns, rows)) => {
+            let mut out = columns.join(" | ") + "\n";
+            for row in rows.iter().take(limit) {
+                out.push_str(&row.iter().map(|v| v.as_deref().unwrap_or("NULL")).collect::<Vec<_>>().join(" | "));
+                out.push('\n');
+            }
+            if rows.len() > limit { out.push_str(&format!("... (more than {} rows)\n", limit)); }
+            out
+        }
+        Err(e) => format!("Query error: {}", e),
+    }
+}
+
+pub(super) fn explain_text(conn: &SqliteConn, sql: &str) -> String {
+    match execute_query(conn, &format!("EXPLAIN QUERY PLAN {}", sql)) {
+        Ok(qr) => {
+            let mut out = String::from("EXPLAIN QUERY PLAN:\n");
+            for row in &qr.rows {
+                out.push_str(&row.iter().map(|v| v.as_deref().unwrap_or("")).collect::<Vec<_>>().join(" | "));
+                out.push('\n');
+            }
+            out
+        }
+        Err(e) => format!("Explain error: {}", e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -700,5 +830,7 @@ mod tests {
         let (cols, rows) = query_readonly(&conn, "SELECT x FROM t", 10).unwrap();
         assert_eq!((cols, rows), (vec!["x".to_string()], vec![vec![Some("1".to_string())]]));
         assert!(conn.lock().unwrap().is_autocommit());
+        assert!(readonly_query_text(&conn, "DROP TABLE t").starts_with("Query error"));
+        assert_eq!(readonly_query_text(&conn, "SELECT x FROM t"), "x\n1\n");
     }
 }

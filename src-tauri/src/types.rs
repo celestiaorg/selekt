@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+pub use crate::db::DbKind;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConnectionConfig {
     pub id: String,
@@ -11,15 +13,11 @@ pub struct ConnectionConfig {
     pub password: String,
     pub ssl_mode: String,
     pub color: Option<String>,
-    #[serde(default = "default_db_type")]
-    pub db_type: String,
+    #[serde(default)]
+    pub db_type: DbKind,
     pub file_path: Option<String>,
     #[serde(default)]
     pub ssh_config: Option<SshConfig>,
-}
-
-fn default_db_type() -> String {
-    "postgres".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,8 +107,8 @@ pub struct AiRequest {
     pub api_key: String,
     pub model: Option<String>,
     pub base_url: Option<String>,
-    #[serde(default = "default_db_type")]
-    pub db_type: String,
+    #[serde(default)]
+    pub db_type: DbKind,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -135,8 +133,8 @@ pub struct AiQuickFixRequest {
     pub api_key: String,
     pub model: Option<String>,
     pub base_url: Option<String>,
-    #[serde(default = "default_db_type")]
-    pub db_type: String,
+    #[serde(default)]
+    pub db_type: DbKind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -290,6 +288,7 @@ pub struct AiFilterRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiFilterResponse {
     pub sql: String,
+    #[serde(default)]
     pub explanation: String,
 }
 
@@ -309,6 +308,7 @@ pub struct AiGenerateSqlRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiGenerateSqlResponse {
     pub sql: String,
+    #[serde(default)]
     pub explanation: String,
 }
 
@@ -325,8 +325,8 @@ pub struct AiInlineEditRequest {
     pub api_key: String,
     pub model: Option<String>,
     pub base_url: Option<String>,
-    #[serde(default = "default_db_type")]
-    pub db_type: String,
+    #[serde(default)]
+    pub db_type: DbKind,
 }
 
 // ─── Schema Objects (Sidebar) ───
@@ -453,8 +453,8 @@ pub struct AiCompleteSqlRequest {
     pub api_key: String,
     pub model: Option<String>,
     pub base_url: Option<String>,
-    #[serde(default = "default_db_type")]
-    pub db_type: String,
+    #[serde(default)]
+    pub db_type: DbKind,
 }
 
 /// Tokens one AI turn used. `input` excludes cached input, as in Anthropic's API, so the

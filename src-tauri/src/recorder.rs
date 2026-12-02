@@ -27,7 +27,7 @@ pub struct TurnRecorder {
     role: &'static str,
     pending: Vec<(String, Value)>,
     tool_names: HashMap<String, String>,
-    /// Blocks recorded after the prompt.
+    /// Blocks recorded, or streams shown to the user, after the prompt.
     steps: usize,
 }
 
@@ -51,6 +51,11 @@ impl TurnRecorder {
     /// True until the provider produced anything for this turn.
     pub fn idle(&self) -> bool {
         self.steps == 0
+    }
+
+    /// Text reached the user ahead of its block, so the turn is no longer idle.
+    pub fn streamed(&mut self) {
+        self.steps += 1;
     }
 
     pub fn prompt(&mut self, text: &str, context: Option<&str>) {
@@ -148,6 +153,9 @@ mod tests {
         let mut r = TurnRecorder::new(4, move |i, role, b| log.lock().unwrap().push((i, role.into(), b.to_vec())));
         r.prompt("count users", Some("Selected schema: public"));
         assert!(r.idle());
+        let mut shown = TurnRecorder::new(0, |_, _, _| {});
+        shown.streamed();
+        assert!(!shown.idle());
         r.thinking("Let me ");
         r.thinking("check.");
         r.text("Looking");

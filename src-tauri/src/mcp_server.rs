@@ -8,9 +8,12 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
-use crate::db::SharedDbManager;
+use crate::ai::tools::{self, truncate_utf8, Tool, Toolset};
+use crate::recorder::SharedRecorder;
 use crate::types::AiStreamEvent;
 
 // JSON-RPC 2.0 types for MCP protocol
@@ -61,67 +64,67 @@ impl JsonRpcResponse {
     }
 }
 
-// MCP tool schema definition
-
-fn build_mcp_tools() -> Vec<serde_json::Value> {
-    let tools_json: Vec<serde_json::Value> =
-        serde_json::from_str(crate::commands::AI_TOOLS_ANTHROPIC).unwrap();
-    tools_json
-        .into_iter()
-        .map(|t| {
-            serde_json::json!({
-                "name": t["name"],
-                "description": t["description"],
-                "inputSchema": t["input_schema"],
-            })
-        })
-        .collect()
-}
-
 /// Per-conversation context needed by the MCP handler to execute tools.
 /// Stored in a shared map keyed by a per-conversation id, so concurrent chats
 /// on the same connection don't overwrite each other.
 pub struct McpConversationContext {
-    pub connection_id: String,
-    pub on_event: tauri::ipc::Channel<AiStreamEvent>,
-    pub app_handle: tauri::AppHandle,
+    connection_id: String,
+    toolset: Toolset,
+    on_event: tauri::ipc::Channel<AiStreamEvent>,
+    app_handle: tauri::AppHandle,
     /// Records tool calls into the chat for agents whose own stream does not carry
     /// them (Codex, ACP). `None` when the stream does (Claude Code) or nothing persists.
-    pub recorder: Option<crate::recorder::SharedRecorder>,
+    recorder: Option<SharedRecorder>,
 }
 
 pub type ConversationMapHandle = Arc<Mutex<HashMap<String, Arc<McpConversationContext>>>>;
 
 #[derive(Clone)]
 struct McpState {
-    db: SharedDbManager,
     conversations: ConversationMapHandle,
 }
 
-/// Register a conversation context so the MCP server can dispatch UI actions
-/// and tool results for it. Returns the key used in the `/mcp/{key}` URL.
-pub async fn register_conversation(
-    conversations: &ConversationMapHandle,
-    ctx: McpConversationContext,
-) -> String {
-    let key = uuid::Uuid::new_v4().to_string();
-    conversations.lock().await.insert(key.clone(), Arc::new(ctx));
-    key
+/// A conversation registered with the MCP server for one agent turn: the
+/// agent reaches `toolset` on `connection_id` at `url`. Call `close` when the
+/// turn ends.
+pub struct McpSession {
+    pub key: String,
+    pub url: String,
+    conversations: ConversationMapHandle,
 }
 
-/// Remove the conversation context when the agent session ends.
-pub async fn unregister_conversation(conversations: &ConversationMapHandle, key: &str) {
-    conversations.lock().await.remove(key);
+impl McpSession {
+    pub async fn open(
+        app: &AppHandle,
+        connection_id: &str,
+        toolset: Toolset,
+        on_event: Option<&Channel<AiStreamEvent>>,
+        recorder: Option<SharedRecorder>,
+    ) -> Self {
+        let state = app.state::<crate::McpServerState>();
+        let conversations = state.conversations.clone();
+        let key = uuid::Uuid::new_v4().to_string();
+        let ctx = McpConversationContext {
+            connection_id: connection_id.to_string(),
+            toolset,
+            on_event: on_event.cloned().unwrap_or_else(|| Channel::new(|_| Ok(()))),
+            app_handle: app.clone(),
+            recorder,
+        };
+        conversations.lock().await.insert(key.clone(), Arc::new(ctx));
+        Self { url: format!("http://{}/mcp/{}", state.addr, key), key, conversations }
+    }
+
+    pub async fn close(self) {
+        self.conversations.lock().await.remove(&self.key);
+    }
 }
 
 /// Start the MCP HTTP server. Returns the bound address and the conversation map
 /// for registering/unregistering contexts.
-pub async fn start_mcp_server(
-    db: SharedDbManager,
-) -> Result<(SocketAddr, ConversationMapHandle), String> {
+pub async fn start_mcp_server() -> Result<(SocketAddr, ConversationMapHandle), String> {
     let conversations: ConversationMapHandle = Arc::new(Mutex::new(HashMap::new()));
     let state = McpState {
-        db,
         conversations: conversations.clone(),
     };
 
@@ -205,7 +208,8 @@ async fn handle_mcp_post(
         }
 
         "tools/list" => {
-            let tools = build_mcp_tools();
+            let toolset = state.conversations.lock().await.get(&key).map(|ctx| ctx.toolset);
+            let tools: Vec<_> = toolset.into_iter().flat_map(Toolset::tools).map(Tool::to_mcp).collect();
             JsonRpcResponse::success(id, serde_json::json!({ "tools": tools }))
         }
 
@@ -242,13 +246,13 @@ async fn handle_mcp_post(
             }
 
             let result = if let Some(ref ctx) = ctx {
-                crate::commands::execute_tool_public(
+                tools::execute(
                     &ctx.app_handle,
-                    &state.db,
                     &ctx.connection_id,
+                    ctx.toolset,
                     &tool_name,
                     &arguments,
-                    &ctx.on_event,
+                    Some(&ctx.on_event),
                 )
                 .await
             } else {
@@ -257,7 +261,7 @@ async fn handle_mcp_post(
 
             if let Some(ref ctx) = ctx {
                 let (summary, full_result, is_err) = match &result {
-                    Ok(text) => (crate::commands::truncate_utf8_public(text, 200), text.clone(), false),
+                    Ok(text) => (truncate_utf8(text, 200), text.clone(), false),
                     Err(e) => { let msg = format!("Error: {}", e); (msg.clone(), msg, true) }
                 };
                 let _ = ctx.on_event.send(crate::types::AiStreamEvent::ToolResult {

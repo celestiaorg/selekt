@@ -25,7 +25,13 @@ The editor theme is defined in `src/lib/cm-theme.ts`. Colors reference CSS custo
 
 ## Tauri Commands
 
-Backend commands live in `src-tauri/src/commands.rs`. TypeScript wrappers go in `src/lib/commands.ts` with matching types in `src/lib/types.ts`. Register new commands in `src-tauri/src/lib.rs`.
+Backend commands are thin wrappers in `src-tauri/src/commands/` (grouped by area). Database work goes behind a method on `DbConn` in `src-tauri/src/db/mod.rs` that matches exhaustively on the backend, with implementations in `db/postgres.rs` and `db/sqlite.rs` and SQL quoting helpers in `db/sql.rs`. Don't branch on the backend in handlers. TypeScript wrappers go in `src/lib/commands.ts` with matching types in `src/lib/types.ts`. Register new commands in `src-tauri/src/lib.rs`.
+
+## AI Providers
+
+Features in `src-tauri/src/ai/features.rs` build a `Turn` and call `ai::run`; they never branch on the provider. Each provider is a row in `PROVIDERS` (`ai/mod.rs`) with a `Protocol`, and unknown ids fall back to OpenAI-compatible. To add a provider that speaks an existing protocol, add a row. For a new protocol, add a variant plus one file (like `ai/codex.rs`) with `run` and a status check, and handle the variant in `run` and `provider_status`.
+
+DB tools are defined once in `ai/tools.rs` (MCP shape, with the OpenAI form derived from it) and run by `tools::execute`. CLI agents reach them through `mcp_server.rs`, limited to the turn's `Toolset`.
 
 ## Local Persistence
 

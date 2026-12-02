@@ -168,7 +168,7 @@ pub struct StoredConnection {
     pub username: String,
     pub ssl_mode: String,
     pub color: Option<String>,
-    pub db_type: String,
+    pub db_type: crate::db::DbKind,
     pub file_path: Option<String>,
     /// Stored without the password, which lives in the keychain under `ssh:<id>`.
     #[serde(default)]
@@ -910,7 +910,7 @@ mod tests {
         let c = StoredConnection {
             id: "c1".into(), name: "n2".into(), host: "h".into(), port: 5432,
             database: "d".into(), username: "u".into(), ssl_mode: "prefer".into(),
-            color: None, db_type: "postgres".into(), file_path: None,
+            color: None, db_type: crate::db::DbKind::Postgres, file_path: None,
             ssh_config: Some(crate::types::SshConfig {
                 enabled: true, host: "bastion".into(), port: 22, user: "me".into(),
                 auth_method: "password".into(), password: Some("secret".into()), key_path: None,
@@ -1108,7 +1108,7 @@ mod tests {
         let db = AppDb::open(Path::new(":memory:")).unwrap();
         db.save_connection(&StoredConnection {
             id: "c1".into(), name: "n".into(), host: String::new(), port: 5432, database: String::new(),
-            username: String::new(), ssl_mode: "prefer".into(), color: None, db_type: "postgres".into(),
+            username: String::new(), ssl_mode: "prefer".into(), color: None, db_type: crate::db::DbKind::Postgres,
             file_path: None, ssh_config: None,
         }).unwrap();
         let spec = serde_json::json!({"blocks": []});
