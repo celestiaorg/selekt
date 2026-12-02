@@ -233,6 +233,13 @@ async fn handle_mcp_post(
             let ctx = conversations.get(&connection_id).cloned();
             drop(conversations);
 
+            if let Some(ref ctx) = ctx {
+                let _ = ctx.on_event.send(crate::types::AiStreamEvent::ToolCall {
+                    name: tool_name.clone(),
+                    input: arguments.to_string(),
+                });
+            }
+
             let result = if let Some(ref ctx) = ctx {
                 crate::commands::execute_tool_public(
                     &ctx.app_handle,

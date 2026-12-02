@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -39,24 +39,8 @@ import type { AiMessage, LlmContentBlock, LlmMessageWithContents } from "@/lib/t
 import { AiIcon } from "@/lib/icons";
 import { highlightSql } from "@/lib/sql-highlight";
 import { toast } from "sonner";
-
-const MODEL_LABELS: Record<string, string> = {
-  "claude-fable-5": "FABLE 5",
-  "claude-opus-5": "OPUS 5",
-  "claude-sonnet-5": "SONNET 5",
-  "claude-haiku-4-5": "HAIKU 4.5",
-  "claude-opus-4-8": "OPUS 4.8",
-  "claude-opus-4-7": "OPUS 4.7",
-  "claude-opus-4-7[1m]": "OPUS 4.7 (1M)",
-  "claude-opus-4-6": "OPUS 4.6",
-  "claude-opus-4-6[1m]": "OPUS 4.6 (1M)",
-  "claude-sonnet-4-6": "SONNET 4.6",
-  "claude-sonnet-4-6[1m]": "SONNET 4.6 (1M)",
-};
-
-function formatModelName(model: string): string {
-  return MODEL_LABELS[model] ?? model.toUpperCase();
-}
+import { aiConfigured } from "@/lib/ai-providers";
+import { ModelPicker } from "@/components/ModelPicker";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -189,7 +173,7 @@ export function handleUiAction(action: string, params: Record<string, unknown>) 
             st.setQueryLoading(false);
             const tabId = st.activeTabId;
             const aiSettings = st.aiSettings;
-            if (tabId && sql.trim().length >= 15 && (aiSettings.apiKey || aiSettings.provider === "ollama" || aiSettings.provider === "claude-cli")) {
+            if (tabId && sql.trim().length >= 15 && aiConfigured(aiSettings)) {
               aiTabName({
                 sql: sql.trim(),
                 provider: aiSettings.provider,
@@ -333,7 +317,13 @@ export function AiPanel() {
   const clearMsgs = useStore((s) => s.clearAiMessages);
   const busy = useStore((s) => s.aiLoading);
   const setBusy = useStore((s) => s.setAiLoading);
-  const settings = useStore((s) => s.aiSettings);
+  const defaultSettings = useStore((s) => s.aiSettings);
+  const chatModel = useStore((s) => s.chatModel);
+  const setChatModel = useStore((s) => s.setChatModel);
+  const settings = useMemo(
+    () => (chatModel ? { ...defaultSettings, ...chatModel } : defaultSettings),
+    [chatModel, defaultSettings],
+  );
   const connId = useStore((s) => s.activeConnectionId);
   const conn = useStore((s) => s.activeConnection);
   const ctx = useStore((s) => s.schemaContext);
@@ -528,7 +518,7 @@ export function AiPanel() {
           ? `Take a look at ${attached[0].name}.`
           : "Take a look at the attached files.";
       }
-      if (!settings.apiKey && settings.provider !== "ollama" && settings.provider !== "claude-cli") {
+      if (!aiConfigured(settings)) {
         toast.error("Set your AI provider in Settings first");
         setSettingsOpen(true);
         return;
@@ -858,7 +848,7 @@ export function AiPanel() {
             onKeyDown={onKeyDown}
             placeholder="Ask anything, or drop files..."
             rows={1}
-            className="flex-1 min-h-[28px] max-h-[120px] resize-none bg-transparent border-0 outline-none text-body-lg text-text placeholder:text-text-4 caret-accent leading-relaxed"
+            className="flex-1 min-h-[26px] max-h-[120px] py-[3px] resize-none bg-transparent border-0 outline-none text-body-lg leading-[20px] text-text placeholder:text-text-4 caret-accent"
             style={{ fieldSizing: "content" } as React.CSSProperties}
             spellCheck={false}
           />
@@ -875,18 +865,12 @@ export function AiPanel() {
           </button>
         </div>
         <div className="flex items-center justify-between px-3 pb-2 text-text-4 text-tiny tracking-wider">
-          <span>
-            {settings.provider === "openai"
-              ? "OPENAI"
-              : settings.provider === "anthropic"
-                ? "ANTHROPIC"
-                : settings.provider === "gemini"
-                  ? "GEMINI"
-                  : settings.provider === "claude-cli"
-                    ? "CLAUDE CODE"
-                    : "OLLAMA"}
-            {settings.model ? ` · ${formatModelName(settings.model)}` : ""}
-          </span>
+          <ModelPicker
+            value={{ provider: settings.provider, model: settings.model }}
+            onChange={setChatModel}
+            placement="up"
+            className="min-w-0 -ml-1.5"
+          />
           <span>Enter to send</span>
         </div>
       </div>

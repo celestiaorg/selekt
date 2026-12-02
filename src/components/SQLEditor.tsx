@@ -57,6 +57,7 @@ import {
 } from "react-resizable-panels";
 import { AiIcon } from "@/lib/icons";
 import { toast } from "sonner";
+import { aiConfigured } from "@/lib/ai-providers";
 
 const NL_STATUS_POOL = [
   "Checking column types",
@@ -254,7 +255,7 @@ export function SQLEditor() {
         activeTabId &&
         trimmed.length >= 15 &&
         trimmed !== lastNamedQueryRef.current &&
-        (settings.apiKey || settings.provider === "ollama" || settings.provider === "claude-cli")
+        aiConfigured(settings)
       ) {
         const hash = trimmed.slice(0, 200);
         const cached = tabNameCacheRef.current.get(hash);
@@ -297,7 +298,7 @@ export function SQLEditor() {
         errStr,
       ).catch(() => {});
 
-      if (settings.apiKey || settings.provider === "ollama" || settings.provider === "claude-cli") {
+      if (aiConfigured(settings)) {
         fixAbortRef.current?.abort();
         const abort = new AbortController();
         fixAbortRef.current = abort;
@@ -410,7 +411,7 @@ export function SQLEditor() {
 
   const openNlBar = useCallback(() => {
     if (!connId) return;
-    if (!(settings.apiKey || settings.provider === "ollama" || settings.provider === "claude-cli")) {
+    if (!aiConfigured(settings)) {
       toast.error("Configure an AI provider in Settings first");
       return;
     }
@@ -504,7 +505,7 @@ export function SQLEditor() {
     return () => window.removeEventListener("keydown", onKey);
   }, [nlOpen, openNlBar, closeNlBar]);
 
-  const aiEnabled = !!(settings.apiKey || settings.provider === "ollama" || settings.provider === "claude-cli");
+  const aiEnabled = aiConfigured(settings);
 
   const aiEdit = useMemo(() => {
     if (!aiEnabled) return [];

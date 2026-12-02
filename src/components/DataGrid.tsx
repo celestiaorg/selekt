@@ -53,6 +53,7 @@ import { ExportDialog } from "./ExportDialog";
 import { AiIcon } from "@/lib/icons";
 import { formatSql, formatAndHighlightSql } from "@/lib/sql-highlight";
 import { toast } from "sonner";
+import { aiConfigured } from "@/lib/ai-providers";
 
 const PAGE = 1000;
 
@@ -196,7 +197,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
 
   // ── NL filter state ───────────────────────────────────────────────────
   const aiSettings = useStore((s) => s.aiSettings);
-  const hasAi = !!(aiSettings.apiKey || aiSettings.provider === "ollama" || aiSettings.provider === "claude-cli");
+  const hasAi = aiConfigured(aiSettings);
   const [nlLoading, setNlLoading] = useState(false);
   const [nlQuery, setNlQuery] = useState<string | null>(saved?.nlQuery ?? null);
   const [nlExplanation, setNlExplanation] = useState<string | null>(saved?.nlExplanation ?? null);

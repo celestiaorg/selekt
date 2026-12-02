@@ -1,3 +1,4 @@
+mod agents;
 mod app_db;
 mod commands;
 mod db;
@@ -59,9 +60,13 @@ pub fn run() {
                 )?;
             }
 
-            let data_dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&data_dir)?;
-            let db_path = data_dir.join("selekt.db");
+            let db_path = match std::env::var_os("SELEKT_DB_PATH") {
+                Some(p) => std::path::PathBuf::from(p),
+                None => app.path().app_data_dir()?.join("selekt.db"),
+            };
+            if let Some(dir) = db_path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
             let app_db = AppDb::open(&db_path)
                 .expect("Failed to open/migrate app database");
             app.manage(app_db);
@@ -199,7 +204,7 @@ pub fn run() {
             commands::saved_query_list,
             commands::saved_query_update,
             commands::saved_query_delete,
-            commands::check_claude_cli_status,
+            commands::provider_status,
             commands::list_saved_connections,
             commands::save_stored_connection,
             commands::delete_stored_connection,

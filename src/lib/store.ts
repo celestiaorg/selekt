@@ -13,7 +13,11 @@ import type {
   QueryResult,
   AiMessage,
   AiSettings,
+  AiCredentials,
+  ProviderStatus,
 } from "./types";
+import { PROVIDERS, type ModelRef } from "./ai-providers";
+import { providerStatus } from "./commands";
 import { loadWorkspace } from "./workspace";
 import { applyTheme, DEFAULT_THEME } from "./themes";
 
@@ -120,6 +124,14 @@ interface AppState {
   setAiLoading: (loading: boolean) => void;
   aiSettings: AiSettings;
   setAiSettings: (settings: AiSettings) => void;
+  /** Install/sign-in state and models per provider; `undefined` while loading. */
+  providerStatuses: Record<string, ProviderStatus | undefined>;
+  /** Fetch provider statuses: all not yet loaded, or `ids` again. `creds`
+   * overrides the saved OpenAI-compatible key and base URL. */
+  loadProviders: (ids?: string[], creds?: AiCredentials) => void;
+  /** The chat composer's model; `null` follows the default in settings. */
+  chatModel: ModelRef | null;
+  setChatModel: (ref: ModelRef | null) => void;
   schemaContext: string;
   setSchemaContext: (context: string) => void;
 
@@ -162,7 +174,9 @@ interface AppState {
   askAi: (prompt: string) => void;
 }
 
-export const useStore = create<AppState>((set) => ({
+const providerProbeSeq: Record<string, number> = {};
+
+export const useStore = create<AppState>((set, get) => ({
   view: "connections",
   setView: (view) => set({ view }),
 
@@ -398,7 +412,7 @@ export const useStore = create<AppState>((set) => ({
   toggleSidebarsSwapped: () => set((s) => ({ sidebarsSwapped: !s.sidebarsSwapped })),
 
   chatSessionId: null,
-  setChatSessionId: (id) => set({ chatSessionId: id }),
+  setChatSessionId: (id) => set((st) => (st.chatSessionId === id ? {} : { chatSessionId: id, chatModel: null })),
   aiMessages: [],
   setAiMessages: (messages) => set({ aiMessages: messages }),
   addAiMessage: (message) =>
@@ -409,7 +423,7 @@ export const useStore = create<AppState>((set) => ({
         m.id === id ? { ...m, ...patch } : m
       ),
     })),
-  clearAiMessages: () => set({ aiMessages: [] }),
+  clearAiMessages: () => set({ aiMessages: [], chatModel: null }),
   aiLoading: false,
   setAiLoading: (loading) => set({ aiLoading: loading }),
   aiSettings: {
@@ -418,14 +432,34 @@ export const useStore = create<AppState>((set) => ({
     model: "",
     baseUrl: "",
   },
-  setAiSettings: (settings) => set({
+  setAiSettings: (settings) => set((st) => ({
+    ...(st.aiSettings.provider !== settings.provider || st.aiSettings.model !== (settings.model ?? "")
+      ? { chatModel: null }
+      : {}),
     aiSettings: {
       ...settings,
       apiKey: settings.apiKey ?? "",
       model: settings.model ?? "",
       baseUrl: settings.baseUrl ?? "",
     },
-  }),
+  })),
+  providerStatuses: {},
+  loadProviders: (ids, creds) => {
+    const { providerStatuses } = get();
+    const { apiKey, baseUrl } = creds ?? get().aiSettings;
+    const todo = ids ?? PROVIDERS.map((p) => p.id).filter((id) => !(id in providerStatuses));
+    for (const id of todo) {
+      const seq = (providerProbeSeq[id] = (providerProbeSeq[id] ?? 0) + 1);
+      set((st) => ({ providerStatuses: { ...st.providerStatuses, [id]: undefined } }));
+      providerStatus(id, apiKey, baseUrl)
+        .catch((e): ProviderStatus => ({ installed: false, connected: false, detail: String(e), login: "", models: [] }))
+        .then((status) => {
+          if (providerProbeSeq[id] === seq) set((st) => ({ providerStatuses: { ...st.providerStatuses, [id]: status } }));
+        });
+    }
+  },
+  chatModel: null,
+  setChatModel: (ref) => set({ chatModel: ref }),
   schemaContext: "",
   setSchemaContext: (context) => set({ schemaContext: context }),
 

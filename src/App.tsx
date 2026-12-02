@@ -17,6 +17,7 @@ import {
   setSecret,
   saveWorkspaceState,
 } from "./lib/commands";
+import { migrateAiSettings } from "@/lib/ai-providers";
 
 async function migrateFromLocalStorage() {
   try {
@@ -135,7 +136,7 @@ export default function App() {
           const parsed = JSON.parse(aiStored);
           const apiKey = await getSecret("ai:api_key").catch(() => null);
           parsed.apiKey = apiKey ?? "";
-          setAiSettings(parsed);
+          setAiSettings(migrateAiSettings(parsed));
         } catch { /* ignore */ }
       }
 

@@ -1,11 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, ArrowSquareOut, Check } from "@phosphor-icons/react";
+import { X, ArrowSquareOut, ArrowClockwise, CircleNotch } from "@phosphor-icons/react";
+import { PROVIDERS, type ModelRef } from "@/lib/ai-providers";
+import { ModelPicker, ProviderIcon } from "@/components/ModelPicker";
 import { useStore } from "@/lib/store";
-import type { AiSettings } from "@/lib/types";
+import type { AiCredentials, AiSettings, ProviderStatus } from "@/lib/types";
 import { toast } from "sonner";
 import { themes } from "@/lib/themes";
-import { invoke } from "@tauri-apps/api/core";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import { setAppSetting, setSecret } from "@/lib/commands";
 
@@ -19,6 +20,24 @@ export function SettingsModal() {
   const setNlAutoRun = useStore((s) => s.setNlAutoRun);
   const [s, setS] = useState<AiSettings>({ ...aiSettings });
   const [autoRun, setAutoRun] = useState(nlAutoRun);
+  const statuses = useStore((st) => st.providerStatuses);
+  const loadProviders = useStore((st) => st.loadProviders);
+
+  useEffect(() => loadProviders(), [loadProviders]);
+
+  // The OpenAI-compatible status follows the draft key/URL; on close it goes
+  // back to the saved ones.
+  const probed = useRef<AiCredentials>({ apiKey: aiSettings.apiKey, baseUrl: aiSettings.baseUrl });
+  function probe(c: AiCredentials, force = false) {
+    if (!force && c.apiKey === probed.current.apiKey && c.baseUrl === probed.current.baseUrl) return;
+    probed.current = c;
+    loadProviders(["openai"], c);
+  }
+  useEffect(() => () => {
+    const { apiKey, baseUrl } = useStore.getState().aiSettings;
+    probe({ apiKey, baseUrl });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const draftCreds = { apiKey: s.apiKey, baseUrl: s.baseUrl };
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -42,8 +61,6 @@ export function SettingsModal() {
     setSettingsOpen(false);
     toast.success("Settings saved");
   }
-
-  const isApiProvider = s.provider !== "claude-cli" && s.provider !== "ollama";
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -79,125 +96,59 @@ export function SettingsModal() {
           )}
 
           <section className={activeConnection ? "pt-2 border-t border-line-strong/50" : ""}>
-            <div className="label-eyebrow text-text-3 mb-3">AI Provider</div>
-
-            {/* Claude Code — featured option */}
-            <ClaudeCodeOption
-              selected={s.provider === "claude-cli"}
-              onSelect={() => setS({ ...s, provider: "claude-cli" })}
+            <div className="label-eyebrow text-text-3 mb-1.5">Default Model</div>
+            <ModelPicker
+              value={{ provider: s.provider, model: s.model }}
+              onChange={(ref: ModelRef) => setS({ ...s, ...ref })}
+              credentials={draftCreds}
+              className="w-full h-9 flex items-center px-1.5 rounded bg-inset border border-line-soft text-body text-text"
             />
+            <p className="mt-1 text-tiny text-text-4 italic">
+              Used by quick actions and new chats. Switch models per chat from the composer.
+            </p>
+          </section>
 
-            {/* Divider */}
-            <div className="flex items-center gap-3 my-4">
-              <div className="flex-1 border-t border-line-strong/50" />
-              <span className="text-tiny tracking-wider uppercase text-text-3 font-medium">or use an API key</span>
-              <div className="flex-1 border-t border-line-strong/50" />
+          <section className="pt-2 border-t border-line-strong/50">
+            <div className="flex items-center justify-between mb-3">
+              <span className="label-eyebrow text-text-3">Providers</span>
+              <button
+                type="button"
+                onClick={() => {
+                  loadProviders(PROVIDERS.filter((p) => p.id !== "openai").map((p) => p.id));
+                  probe(draftCreds, true);
+                }}
+                className="inline-flex items-center gap-1 text-small text-text-3 hover:text-text transition-colors"
+              >
+                <ArrowClockwise size={12} /> Refresh
+              </button>
             </div>
-
-            {/* API providers */}
-            <div className="grid grid-cols-4 gap-1.5 mb-3">
-              {(
-                [
-                  { value: "anthropic", label: "Anthropic" },
-                  { value: "openai", label: "OpenAI" },
-                  { value: "gemini", label: "Gemini" },
-                  { value: "ollama", label: "Ollama" },
-                ] as const
-              ).map((o) => (
-                <button
-                  key={o.value}
-                  type="button"
-                  onClick={() => setS({ ...s, provider: o.value })}
-                  className={`h-8 rounded text-tiny tracking-wider uppercase font-semibold transition-all border ${
-                    s.provider === o.value
-                      ? "bg-accent-soft text-accent border-accent/30"
-                      : "bg-inset text-text-3 border-line-soft hover:border-line-strong hover:text-text"
-                  }`}
-                >
-                  {o.label}
-                </button>
+            <ul className="space-y-2.5">
+              {PROVIDERS.map((p) => (
+                <ProviderRow key={p.id} id={p.id} label={p.label} install={p.install} status={statuses[p.id]} loading={p.id in statuses && !statuses[p.id]} />
               ))}
-            </div>
+            </ul>
 
-            {/* Provider-specific config */}
-            {s.provider !== "claude-cli" && (
-              <div className="space-y-3">
-                {isApiProvider && (
-                  <Field label="API Key">
-                    <input
-                      type="password"
-                      value={s.apiKey}
-                      onChange={(e) => setS({ ...s, apiKey: e.target.value })}
-                      placeholder={
-                        s.provider === "openai"
-                          ? "sk-…"
-                          : s.provider === "anthropic"
-                            ? "sk-ant-…"
-                            : "AIza…"
-                      }
-                      className={inp}
-                    />
-                  </Field>
-                )}
-
-                <Field label="Model" hint={s.provider === "anthropic" ? undefined : "Leave empty for default"}>
-                  {s.provider === "anthropic" ? (
-                    <ModelSelect
-                      value={s.model}
-                      onChange={(v) => setS({ ...s, model: v })}
-                      models={CLAUDE_MODELS}
-                      defaultValue={DEFAULT_CLAUDE_MODEL}
-                    />
-                  ) : (
-                    <input
-                      value={s.model}
-                      onChange={(e) => setS({ ...s, model: e.target.value })}
-                      placeholder={
-                        s.provider === "openai"
-                          ? "gpt-4o"
-                          : s.provider === "gemini"
-                            ? "gemini-2.5-flash"
-                            : "llama3"
-                      }
-                      className={inp}
-                    />
-                  )}
-                </Field>
-
-                {(s.provider === "ollama" || s.provider === "openai") && (
-                  <Field
-                    label="Base URL"
-                    hint={
-                      s.provider === "ollama"
-                        ? "Default: http://localhost:11434"
-                        : "Override for OpenAI-compatible APIs"
-                    }
-                  >
-                    <input
-                      value={s.baseUrl}
-                      onChange={(e) => setS({ ...s, baseUrl: e.target.value })}
-                      placeholder={
-                        s.provider === "ollama"
-                          ? "http://localhost:11434"
-                          : "https://api.openai.com/v1"
-                      }
-                      className={inp}
-                    />
-                  </Field>
-                )}
-              </div>
-            )}
-
-            {s.provider === "claude-cli" && (
-              <Field label="Model">
-                <ModelSelect
-                  value={s.model}
-                  onChange={(v) => setS({ ...s, model: v })}
-                  models={CLAUDE_MODELS}
-                  defaultValue={DEFAULT_CLAUDE_MODEL}
+            <div className="space-y-3 mt-4">
+              <Field label="OpenAI-compatible Base URL" hint="OpenAI, OpenRouter, Ollama (http://localhost:11434/v1), LM Studio, vLLM, …">
+                <input
+                  value={s.baseUrl}
+                  onChange={(e) => setS({ ...s, baseUrl: e.target.value })}
+                  onBlur={() => probe(draftCreds)}
+                  placeholder="https://api.openai.com/v1"
+                  className={inp}
                 />
               </Field>
-            )}
+              <Field label="API Key">
+                <input
+                  type="password"
+                  value={s.apiKey}
+                  onChange={(e) => setS({ ...s, apiKey: e.target.value })}
+                  onBlur={() => probe(draftCreds)}
+                  placeholder="sk-…"
+                  className={inp}
+                />
+              </Field>
+            </div>
           </section>
 
           <section className="pt-2 border-t border-line-strong/50">
@@ -276,140 +227,62 @@ export function SettingsModal() {
   );
 }
 
-function ClaudeCodeOption({
-  selected,
-  onSelect,
+function ProviderRow({
+  id,
+  label,
+  install,
+  status,
+  loading,
 }: {
-  selected: boolean;
-  onSelect: () => void;
+  id: string;
+  label: string;
+  install?: string;
+  status?: ProviderStatus;
+  loading: boolean;
 }) {
-  const [status, setStatus] = useState<"checking" | "ready" | "not-installed" | "not-authed" | "error">("checking");
-  const [email, setEmail] = useState("");
-
-  useEffect(() => {
-    invoke<{ installed: boolean; authenticated: boolean; email?: string }>("check_claude_cli_status")
-      .then((res) => {
-        if (!res.installed) setStatus("not-installed");
-        else if (!res.authenticated) setStatus("not-authed");
-        else {
-          setStatus("ready");
-          if (res.email) setEmail(res.email);
-        }
-      })
-      .catch(() => setStatus("error"));
-  }, []);
-
-  const available = status === "ready";
-  const Wrapper = available ? "button" : "div";
-
+  const dot = loading
+    ? null
+    : status?.connected
+      ? "bg-green-400"
+      : status?.installed
+        ? "bg-amber-400"
+        : "bg-line-strong";
+  const detail = loading
+    ? "Checking…"
+    : !status
+      ? ""
+      : status.connected
+        ? [status.detail, status.models.length ? `${status.models.length} models` : ""].filter(Boolean).join(" · ")
+        : status.installed
+          ? status.detail
+          : "Not installed";
   return (
-    <Wrapper
-      {...(available ? { type: "button" as const, onClick: onSelect } : {})}
-      className={`w-full text-left rounded-lg px-4 py-3.5 transition-all border ${
-        selected
-          ? "bg-accent-soft/40 border-accent/30"
-          : available
-            ? "bg-inset border-line-soft hover:border-line-strong cursor-pointer"
-            : "bg-bg/50 border-line-soft/50"
-      }`}
-    >
-      <div className={`flex items-center justify-between gap-3 ${!available && status !== "checking" ? "opacity-70" : ""}`}>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5">
-            <span className="text-body-lg font-semibold text-text">Claude Code</span>
-            {available && (
-              <span className="text-tiny tracking-wider uppercase font-semibold text-green-400">Ready</span>
-            )}
-          </div>
-
-          {status === "checking" && (
-            <p className="text-body text-text-2 mt-1">Checking installation...</p>
-          )}
-          {status === "ready" && (
-            <p className="text-body text-text-2 mt-1">
-              {email ? `Signed in as ${email}` : "Uses your Claude subscription"} — no API key needed
-            </p>
-          )}
-          {status === "not-installed" && (
-            <div className="mt-1.5">
-              <p className="text-body text-text-2">Not installed</p>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  shellOpen("https://code.claude.com/docs/en/quickstart");
-                }}
-                className="inline-flex items-center gap-1.5 text-body text-accent hover:text-accent-bright transition-colors mt-1 opacity-100"
-              >
-                Install Claude Code <ArrowSquareOut size={12} />
-              </button>
-            </div>
-          )}
-          {status === "not-authed" && (
-            <p className="text-body text-text-2 mt-1">
-              Run <code className="px-1.5 py-0.5 bg-bg rounded font-mono text-small">claude auth login</code> in your terminal
-            </p>
-          )}
-          {status === "error" && (
-            <p className="text-body text-text-2 mt-1">Could not detect Claude Code</p>
-          )}
+    <li className="flex items-start gap-2.5">
+      <span className="mt-[5px] w-2 h-2 shrink-0 flex items-center justify-center">
+        {dot ? <span className={`w-2 h-2 rounded-full ${dot}`} /> : <CircleNotch size={10} className="animate-spin text-text-3" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 text-body text-text font-medium">
+          <ProviderIcon provider={id} className="text-text-2" />
+          {label}
         </div>
-
-        {selected && (
-          <div className="shrink-0 w-5 h-5 rounded-full bg-accent flex items-center justify-center">
-            <Check size={11} weight="bold" className="text-bg" />
-          </div>
-        )}
+        {detail && <p className="text-small text-text-3 break-words">{detail}</p>}
       </div>
-    </Wrapper>
-  );
-}
-
-
-const CLAUDE_MODELS = [
-  { value: "claude-fable-5",    label: "Claude Fable 5" },
-  { value: "claude-opus-5",     label: "Claude Opus 5" },
-  { value: "claude-sonnet-5",   label: "Claude Sonnet 5" },
-  { value: "claude-haiku-4-5",  label: "Claude Haiku 4.5" },
-  { value: "claude-opus-4-8",   label: "Claude Opus 4.8" },
-  { value: "claude-opus-4-7",   label: "Claude Opus 4.7" },
-  { value: "claude-sonnet-4-6", label: "Claude Sonnet 4.6" },
-];
-
-const DEFAULT_CLAUDE_MODEL = "claude-sonnet-5";
-
-function ModelSelect({
-  value,
-  onChange,
-  models,
-  defaultValue,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  models: { value: string; label: string }[];
-  defaultValue: string;
-}) {
-  const effective = value || defaultValue;
-  return (
-    <select
-      value={effective}
-      onChange={(e) => onChange(e.target.value)}
-      className={sel}
-    >
-      {models.map((m) => (
-        <option key={m.value} value={m.value}>
-          {m.label}
-        </option>
-      ))}
-    </select>
+      {status && !status.installed && install && (
+        <button
+          type="button"
+          onClick={() => shellOpen(install)}
+          className="shrink-0 inline-flex items-center gap-1 text-small text-accent hover:text-accent-bright"
+        >
+          Install <ArrowSquareOut size={11} />
+        </button>
+      )}
+    </li>
   );
 }
 
 const inp =
   "w-full h-9 px-3 rounded bg-inset border border-line-soft font-mono text-body text-text placeholder:text-text-4 focus:border-accent focus:bg-bg transition-colors";
-
-const sel =
-  "w-full h-9 px-3 rounded bg-inset border border-line-soft text-body text-text focus:border-accent focus:bg-bg transition-colors appearance-none cursor-pointer";
 
 function ThemePicker({
   value,

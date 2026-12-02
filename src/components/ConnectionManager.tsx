@@ -208,8 +208,8 @@ export function ConnectionManager() {
         onMouseDown={() => getCurrentWindow().startDragging()}
       />
 
-      <div className="flex-1 flex items-center justify-center overflow-auto px-8 py-6">
-        <div className="flex gap-14 animate-fade-in max-w-[960px] w-full">
+      <div className="flex-1 min-h-0 flex items-center justify-center px-8 pt-2 pb-8">
+        <div className="flex gap-14 animate-fade-in max-w-[960px] w-full h-full max-h-[680px]">
           {/* Left column — brand + action */}
           <div className="w-[260px] shrink-0 flex flex-col">
             <div className="relative h-[48px] mb-4 w-fit">
@@ -234,9 +234,7 @@ export function ConnectionManager() {
               <ShortcutHint keys="⌘F" label="Filter in natural language" />
             </div>
 
-            <div className="flex-1" />
-
-            <p className="text-body text-text-4 leading-relaxed">
+            <p className="mt-auto pt-10 text-body text-text-4 leading-relaxed">
               Pick a connection to begin,
               <br />
               or add a new one.
@@ -263,19 +261,16 @@ export function ConnectionManager() {
           </div>
 
           {/* Right column — connections list */}
-          <div className="flex-1 min-w-0 max-w-[640px]">
+          <div className="flex-1 min-w-0 max-w-[640px] flex flex-col min-h-0">
             {connectError && (
-              <div className="mb-4">
+              <div className="mb-4 shrink-0">
                 <ConnectionErrorBox key={connectError.error} error={connectError.error} getConfig={() => connectError.config} />
               </div>
             )}
             {savedConnections.length > 0 && (
-              <div>
-                <div className="flex items-baseline justify-between mb-2 px-1">
-                  <div className="label-eyebrow text-text-3">Saved Connections</div>
-                  <div className="font-mono text-tiny text-text-4 tabular tracking-wider">
-                    {String(savedConnections.length).padStart(2, "0")}
-                  </div>
+              <div className="flex flex-col min-h-0">
+                <div className="label-eyebrow text-text-3 mb-2 px-1 shrink-0">
+                  Saved Connections <span className="text-text-4 tabular">({savedConnections.length})</span>
                 </div>
                 {(() => {
                   const grouped = new Map<string, ConnectionConfig[]>();
@@ -291,7 +286,7 @@ export function ConnectionManager() {
                   }
                   const groupNames = Array.from(grouped.keys()).sort();
                   return (
-                    <div className="space-y-3">
+                    <div className="space-y-4 overflow-y-auto min-h-0 pr-1 -mr-1">
                       {groupNames.map((gName) => {
                         const conns = grouped.get(gName)!;
                         const collapsed = collapsedGroups.has(gName);
@@ -307,8 +302,9 @@ export function ConnectionManager() {
                                 className={`text-text-3 transition-transform ${collapsed ? "-rotate-90" : ""}`}
                               />
                               <FolderSimple size={11} weight="duotone" className="text-text-3" />
-                              <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">{gName}</span>
-                              <span className="text-tiny text-text-4 tabular ml-auto">{conns.length}</span>
+                              <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">
+                                {gName} <span className="text-text-4 font-normal tabular">({conns.length})</span>
+                              </span>
                             </button>
                             {!collapsed && (
                               <div className="rounded border border-line bg-panel overflow-hidden">
@@ -337,8 +333,9 @@ export function ConnectionManager() {
                         <div>
                           {groupNames.length > 0 && (
                             <div className="flex items-center gap-2 px-1 mb-1">
-                              <span className="text-tiny tracking-wider uppercase text-text-4 font-semibold">Ungrouped</span>
-                              <span className="text-tiny text-text-4 tabular ml-auto">{ungrouped.length}</span>
+                              <span className="text-tiny tracking-wider uppercase text-text-4 font-semibold">
+                                Ungrouped <span className="font-normal tabular">({ungrouped.length})</span>
+                              </span>
                             </div>
                           )}
                           <div className="rounded border border-line bg-panel overflow-hidden">
@@ -422,22 +419,29 @@ function ConnectionRow({
       <button
         onClick={onConnect}
         disabled={disabled}
-        className="flex-1 flex items-center gap-4 px-4 h-14 text-left disabled:opacity-50 disabled:cursor-wait"
+        className="flex-1 min-w-0 flex items-center gap-4 px-4 py-3 text-left disabled:opacity-50 disabled:cursor-wait"
       >
         <div
           className="w-2 h-2 rounded-full shrink-0 shadow-[0_0_12px_currentColor]"
           style={{ backgroundColor: color, color }}
         />
         <div className="flex-1 min-w-0">
-          <div className="font-display font-semibold text-body-lg text-text truncate">
-            {conn.name}
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-display font-semibold text-body-lg text-text truncate">
+              {conn.name}
+            </span>
+            {conn.db_type === "sqlite" && (
+              <span className="shrink-0 px-1.5 rounded-sm border border-line text-[10px] leading-4 tracking-wider uppercase text-text-4">
+                SQLite
+              </span>
+            )}
           </div>
-          <div className="font-mono text-small text-text-3 truncate tabular">
+          <div
+            className="mt-1 font-mono text-tiny text-text-4 truncate tabular"
+            title={conn.db_type === "sqlite" ? conn.file_path ?? conn.database : undefined}
+          >
             {conn.db_type === "sqlite" ? (
-              <>
-                <span className="text-text-4">[SQLite]</span>{" "}
-                {conn.file_path ?? conn.database}
-              </>
+              (conn.file_path ?? conn.database).replace(/^\/(Users|home)\/[^/]+/, "~")
             ) : (
               <>
                 {conn.user}@{conn.host}:{conn.port}/{conn.database}
@@ -465,7 +469,7 @@ function ConnectionRow({
       </button>
 
       {!isConnecting && (
-        <div className="flex items-center gap-0 px-2 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="shrink-0 flex items-center gap-0 px-2 opacity-0 group-hover:opacity-100 transition-opacity">
           <div className="relative">
             <button
               onClick={(e) => {

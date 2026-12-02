@@ -19,6 +19,7 @@ import type { ConnectionConfig, SshConfig } from "@/lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { themes, getTheme, DEFAULT_THEME } from "@/lib/themes";
+import { aiConfigured } from "@/lib/ai-providers";
 
 interface Props {
   connectError?: { config: ConnectionConfig; error: string } | null;
@@ -713,7 +714,7 @@ export function ConnectionErrorBox({ error, getConfig }: { error: string; getCon
   const [asking, setAsking] = useState(false);
 
   async function askWhy() {
-    if (!settings.apiKey && settings.provider !== "ollama" && settings.provider !== "claude-cli") {
+    if (!aiConfigured(settings)) {
       setAdvice("Set up an AI provider in Settings first.");
       return;
     }

@@ -18,6 +18,7 @@ import { useStore } from "@/lib/store";
 import { aiExplainPlan, executeQuery } from "@/lib/commands";
 import { highlightSql } from "@/lib/sql-highlight";
 import type { ExplainResult, AiExplainPlanResponse } from "@/lib/types";
+import { aiConfigured } from "@/lib/ai-providers";
 
 interface QueryPlanViewerProps {
   result: ExplainResult;
@@ -168,7 +169,7 @@ function AiInsight({ result, sql, planJson, onApplySql }: { result: AiExplainPla
   const [applyingIdx, setApplyingIdx] = useState<number | null>(null);
   const [appliedIdx, setAppliedIdx] = useState<Set<number>>(new Set());
 
-  const aiEnabled = !!(settings.apiKey || settings.provider === "ollama" || settings.provider === "claude-cli");
+  const aiEnabled = aiConfigured(settings);
 
   async function analyze() {
     if (!aiEnabled) {

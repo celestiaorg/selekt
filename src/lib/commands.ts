@@ -2,6 +2,7 @@ import { invoke, Channel } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type {
   ConnectionConfig,
+  ProviderStatus,
   QueryResult,
   TableInfo,
   ColumnDetail,
@@ -641,4 +642,8 @@ export async function aiTroubleshootConnection(
 
 export async function saveTextFile(content: string, defaultName: string, extension: string): Promise<boolean> {
   return invoke("save_text_file", { content, defaultName, extension });
+}
+
+export async function providerStatus(provider: string, apiKey: string, baseUrl: string): Promise<ProviderStatus> {
+  return invoke("provider_status", { provider, apiKey: apiKey || null, baseUrl: baseUrl || null });
 }

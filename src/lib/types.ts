@@ -237,6 +237,15 @@ export interface ApplyChangesResult {
   inserted: number;
 }
 
+export interface ProviderStatus {
+  installed: boolean;
+  connected: boolean;
+  path?: string;
+  detail?: string;
+  login: string;
+  models: { value: string; label: string }[];
+}
+
 export interface AiSettings {
   provider: string;
   apiKey: string;
@@ -244,6 +253,8 @@ export interface AiSettings {
   baseUrl: string;
   autocomplete?: boolean;
 }
+
+export type AiCredentials = Pick<AiSettings, "apiKey" | "baseUrl">;
 
 export interface QueryHistoryRow {
   id: string;

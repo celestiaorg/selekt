@@ -1306,42 +1306,6 @@ fn build_ai_prompts(request: &AiRequest) -> (String, String) {
     (system_parts, user_message)
 }
 
-/// Convert loaded LLM thread messages into Anthropic-native message format.
-fn history_to_anthropic(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Value> {
-    messages.iter().map(|msg| {
-        let blocks: Vec<serde_json::Value> = msg.contents.iter().filter_map(|c| {
-            let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
-            match c.content_type.as_str() {
-                "text" => {
-                    let text = parsed["text"].as_str().unwrap_or_default();
-                    if text.is_empty() { return None; }
-                    Some(serde_json::json!({"type": "text", "text": text}))
-                }
-                "thinking" => {
-                    let thinking = parsed["thinking"].as_str().unwrap_or_default();
-                    let sig = parsed["signature"].as_str().unwrap_or_default();
-                    if thinking.is_empty() { return None; }
-                    Some(serde_json::json!({"type": "thinking", "thinking": thinking, "signature": sig}))
-                }
-                "tool_use" => {
-                    let id = parsed["id"].as_str().unwrap_or_default();
-                    let name = parsed["name"].as_str().unwrap_or_default();
-                    let input = &parsed["input"];
-                    Some(serde_json::json!({"type": "tool_use", "id": id, "name": name, "input": input}))
-                }
-                "tool_result" => {
-                    let tool_use_id = parsed["toolUseId"].as_str().unwrap_or_default();
-                    let content = parsed["content"].as_str().unwrap_or_default();
-                    let is_error = parsed["isError"].as_bool().unwrap_or(false);
-                    Some(serde_json::json!({"type": "tool_result", "tool_use_id": tool_use_id, "content": content, "is_error": is_error}))
-                }
-                _ => None,
-            }
-        }).collect();
-        serde_json::json!({"role": msg.role, "content": blocks})
-    }).collect()
-}
-
 /// Convert loaded LLM thread messages into OpenAI-compatible message format.
 fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Value> {
     let mut result = Vec::new();
@@ -1403,43 +1367,6 @@ fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Val
                 result.push(entry);
             }
             _ => {}
-        }
-    }
-    result
-}
-
-/// Convert loaded LLM thread messages into Gemini-compatible message format.
-fn history_to_gemini(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Value> {
-    let mut result = Vec::new();
-    for msg in messages {
-        let role = if msg.role == "assistant" { "model" } else { &msg.role };
-        let mut parts = Vec::new();
-        for c in &msg.contents {
-            let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
-            match c.content_type.as_str() {
-                "text" => {
-                    if let Some(t) = parsed["text"].as_str() {
-                        if !t.is_empty() { parts.push(serde_json::json!({"text": t})); }
-                    }
-                }
-                "tool_use" => {
-                    let name = parsed["name"].as_str().unwrap_or_default();
-                    let args = &parsed["input"];
-                    parts.push(serde_json::json!({"functionCall": {"name": name, "args": args}}));
-                }
-                "tool_result" => {
-                    let name = parsed["name"].as_str().unwrap_or(
-                        parsed["toolUseId"].as_str().unwrap_or_default()
-                    );
-                    let content = parsed["content"].as_str().unwrap_or_default();
-                    let resp: serde_json::Value = serde_json::from_str(content).unwrap_or_else(|_| serde_json::json!({"result": content}));
-                    parts.push(serde_json::json!({"functionResponse": {"name": name, "response": resp}}));
-                }
-                _ => {}
-            }
-        }
-        if !parts.is_empty() {
-            result.push(serde_json::json!({"role": role, "parts": parts}));
         }
     }
     result
@@ -1591,30 +1518,6 @@ pub const AI_TOOLS_ANTHROPIC: &str = r#"[
   {"name":"copy_results","description":"Copy current query results to the clipboard as tab-separated text. Use when the user asks to copy results.","input_schema":{"type":"object","properties":{},"required":[]}},
   {"name":"query_chart","description":"Run a SQL query and render the results as a chart inline in the chat. The query is executed server-side and data never passes through you — this is token-efficient for large result sets. Write SQL that returns columns suitable for the chart type (e.g. a label column and one or more numeric columns).","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"SQL query that returns the chart data (label column + numeric columns)"},"chart_type":{"type":"string","enum":["bar","line","area","pie","scatter"],"description":"The type of chart to render"},"title":{"type":"string","description":"Chart title"},"x_key":{"type":"string","description":"Column name from query results for the X axis / labels"},"y_key":{"type":"string","description":"Column name from query results for the primary Y axis values"},"series":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"label":{"type":"string"}}},"description":"Optional: multiple Y columns for multi-series charts"}},"required":["sql","chart_type","title","x_key","y_key"]}}
 ]"#;
-
-fn openai_tools_to_gemini(openai_json: &str) -> serde_json::Value {
-    let tools: Vec<serde_json::Value> = serde_json::from_str(openai_json).unwrap();
-    let declarations: Vec<serde_json::Value> = tools
-        .into_iter()
-        .filter_map(|t| t.get("function").cloned())
-        .collect();
-    serde_json::json!([{"functionDeclarations": declarations}])
-}
-
-fn history_to_gemini_contents(history: &[serde_json::Value]) -> Vec<serde_json::Value> {
-    history
-        .iter()
-        .filter_map(|msg| {
-            let role = msg["role"].as_str()?;
-            let content = msg["content"].as_str()?;
-            let gemini_role = if role == "assistant" { "model" } else { role };
-            Some(serde_json::json!({
-                "role": gemini_role,
-                "parts": [{"text": content}]
-            }))
-        })
-        .collect()
-}
 
 /// Public wrapper for MCP server to call into the tool executor.
 pub async fn execute_tool_public(
@@ -2260,598 +2163,11 @@ pub async fn ai_assist_stream(
         );
     }
 
-    // Convert history to provider-native format
-    let history: Vec<serde_json::Value> = match request.provider.as_str() {
-        "anthropic" => history_to_anthropic(&db_messages),
-        "gemini" => history_to_gemini(&db_messages),
-        _ => history_to_openai(&db_messages),
-    };
+    let history = history_to_openai(&db_messages);
 
     log::info!("[AI] Starting stream: provider={}, has_db={}, history_len={}", request.provider, has_db, history.len());
 
     let result: Result<(), String> = match request.provider.as_str() {
-        "anthropic" => {
-            let model = request
-                .model
-                .unwrap_or_else(|| "claude-sonnet-5".to_string());
-            let mut messages = history.clone();
-            messages.push(serde_json::json!({"role": "user", "content": user_message}));
-
-            if has_db {
-                let tools: serde_json::Value = serde_json::from_str(AI_TOOLS_ANTHROPIC).unwrap();
-                let max_tool_rounds = 50;
-                for round in 0..max_tool_rounds {
-                    log::info!("[AI] Anthropic tool round {}/{} (model={})", round + 1, max_tool_rounds, model);
-                    let body = serde_json::json!({
-                        "model": model,
-                        "max_tokens": 4096,
-                        "stream": true,
-                        "system": system_prompt,
-                        "tools": tools,
-                        "messages": messages
-                    });
-                    let mut resp = http
-                        .post("https://api.anthropic.com/v1/messages")
-                        .header("x-api-key", &request.api_key)
-                        .header("anthropic-version", "2023-06-01")
-                        .header("content-type", "application/json")
-                        .json(&body)
-                        .send()
-                        .await
-                        .map_err(|e| {
-                            log::error!("[AI] Anthropic request failed: {}", e);
-                            format!("Request failed: {}", e)
-                        })?;
-                    if !resp.status().is_success() {
-                        let status = resp.status();
-                        let text = resp.text().await.unwrap_or_default();
-                        log::error!("[AI] Anthropic API error ({}): {}", status, text);
-                        return Err(format!("Anthropic API error: {}", text));
-                    }
-
-                    let mut stop_reason = String::new();
-                    let mut assistant_content: Vec<serde_json::Value> = Vec::new();
-                    let mut has_tool_use = false;
-                    let mut tool_results: Vec<serde_json::Value> = Vec::new();
-
-                    // Track current content blocks being streamed
-                    let mut current_block_type = String::new();
-                    let mut current_text = String::new();
-                    let mut current_tool_name = String::new();
-                    let mut current_tool_id = String::new();
-                    let mut current_tool_input = String::new();
-                    let mut current_thinking = String::new();
-                    let mut current_signature = String::new();
-
-                    let mut buf = String::new();
-                    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-                        buf.push_str(&String::from_utf8_lossy(&chunk));
-                        while let Some(pos) = buf.find('\n') {
-                            let line = buf[..pos].to_string();
-                            buf = buf[pos + 1..].to_string();
-                            let line = line.trim();
-                            if line.is_empty() || !line.starts_with("data: ") { continue; }
-                            let data = &line[6..];
-                            if data == "[DONE]" { continue; }
-                            let Ok(json) = serde_json::from_str::<serde_json::Value>(data) else { continue };
-                            let event_type = json["type"].as_str().unwrap_or("");
-
-                            match event_type {
-                                "content_block_start" => {
-                                    let block = &json["content_block"];
-                                    current_block_type = block["type"].as_str().unwrap_or("").to_string();
-                                    match current_block_type.as_str() {
-                                        "text" => { current_text.clear(); }
-                                        "tool_use" => {
-                                            current_tool_name = block["name"].as_str().unwrap_or("").to_string();
-                                            current_tool_id = block["id"].as_str().unwrap_or("").to_string();
-                                            current_tool_input.clear();
-                                        }
-                                        "thinking" => {
-                                            current_thinking.clear();
-                                            current_signature.clear();
-                                            let _ = on_event.send(AiStreamEvent::Thinking);
-                                        }
-                                        _ => {}
-                                    }
-                                }
-                                "content_block_delta" => {
-                                    let delta = &json["delta"];
-                                    let delta_type = delta["type"].as_str().unwrap_or("");
-                                    match delta_type {
-                                        "text_delta" => {
-                                            if let Some(t) = delta["text"].as_str() {
-                                                current_text.push_str(t);
-                                                full_content.push_str(t);
-                                                let _ = on_event.send(AiStreamEvent::Delta { content: t.to_string() });
-                                            }
-                                        }
-                                        "input_json_delta" => {
-                                            if let Some(p) = delta["partial_json"].as_str() {
-                                                current_tool_input.push_str(p);
-                                            }
-                                        }
-                                        "thinking_delta" => {
-                                            if let Some(t) = delta["thinking"].as_str() {
-                                                current_thinking.push_str(t);
-                                            }
-                                        }
-                                        "signature_delta" => {
-                                            if let Some(s) = delta["signature"].as_str() {
-                                                current_signature.push_str(s);
-                                            }
-                                        }
-                                        _ => {}
-                                    }
-                                }
-                                "content_block_stop" => {
-                                    if current_block_type == "thinking" {
-                                        if !current_thinking.is_empty() {
-                                            assistant_content.push(serde_json::json!({
-                                                "type": "thinking",
-                                                "thinking": current_thinking,
-                                                "signature": current_signature
-                                            }));
-                                        }
-                                    } else if current_block_type == "text" {
-                                        assistant_content.push(serde_json::json!({
-                                            "type": "text",
-                                            "text": current_text
-                                        }));
-                                    } else if current_block_type == "tool_use" {
-                                        has_tool_use = true;
-                                        let tool_input: serde_json::Value = serde_json::from_str(&current_tool_input)
-                                            .unwrap_or_else(|e| {
-                                                log::warn!("[AI] Failed to parse tool input for '{}': {} (raw: '{}')", current_tool_name, e, current_tool_input);
-                                                serde_json::json!({})
-                                            });
-                                        let input_str = current_tool_input.clone();
-
-                                        log::info!("[AI] Tool call: {} (id={})", current_tool_name, current_tool_id);
-                                        log::debug!("[AI] Tool input: {}", input_str);
-
-                                        assistant_content.push(serde_json::json!({
-                                            "type": "tool_use",
-                                            "id": current_tool_id,
-                                            "name": current_tool_name,
-                                            "input": tool_input
-                                        }));
-
-                                        let _ = on_event.send(AiStreamEvent::ToolCall {
-                                            name: current_tool_name.clone(),
-                                            input: input_str,
-                                        });
-
-                                        let tool_start = std::time::Instant::now();
-                                        let tool_result = execute_tool(&app, &db, &conn_id, &current_tool_name, &tool_input, &on_event).await;
-                                        let tool_elapsed = tool_start.elapsed().as_millis();
-                                        let result_text = tool_result.unwrap_or_else(|e| {
-                                            log::error!("[AI] Tool '{}' failed after {}ms: {}", current_tool_name, tool_elapsed, e);
-                                            format!("Error: {}", e)
-                                        });
-                                        log::info!("[AI] Tool '{}' completed in {}ms (result: {} bytes)", current_tool_name, tool_elapsed, result_text.len());
-                                        let summary = truncate_utf8(&result_text, 200);
-
-                                        let _ = on_event.send(AiStreamEvent::ToolResult {
-                                            name: current_tool_name.clone(),
-                                            summary,
-                                        });
-
-                                        tool_results.push(serde_json::json!({
-                                            "type": "tool_result",
-                                            "tool_use_id": current_tool_id,
-                                            "content": result_text
-                                        }));
-                                    }
-                                }
-                                "message_delta" => {
-                                    if let Some(sr) = json["delta"]["stop_reason"].as_str() {
-                                        stop_reason = sr.to_string();
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-
-                    messages.push(serde_json::json!({"role": "assistant", "content": assistant_content}));
-
-                    // Persist assistant message content blocks (every round, including the final one)
-                    let persisted_assistant = if !session_id.is_empty() {
-                        let assist_idx = msg_idx + 1 + (round as i64 * 2);
-                        let mut blocks: Vec<(String, serde_json::Value)> = Vec::new();
-                        for ac in &assistant_content {
-                            let ctype = ac["type"].as_str().unwrap_or("text");
-                            match ctype {
-                                "text" => blocks.push(("text".to_string(), serde_json::json!({"text": ac["text"]}))),
-                                "thinking" => blocks.push(("thinking".to_string(), serde_json::json!({"thinking": ac["thinking"], "signature": ac["signature"]}))),
-                                "tool_use" => blocks.push(("tool_use".to_string(), serde_json::json!({"id": ac["id"], "name": ac["name"], "input": ac["input"]}))),
-                                _ => {}
-                            }
-                        }
-                        if !blocks.is_empty() {
-                            persist_llm_message(&app_db, &session_id, assist_idx, "assistant", &model_id, &blocks);
-                            true
-                        } else { false }
-                    } else { false };
-
-                    // Persist tool results whenever tools were used
-                    if !tool_results.is_empty() && !session_id.is_empty() {
-                        let tr_idx = msg_idx + 2 + (round as i64 * 2);
-                        let blocks: Vec<(String, serde_json::Value)> = tool_results.iter().map(|tr| {
-                            ("tool_result".to_string(), serde_json::json!({
-                                "toolUseId": tr["tool_use_id"],
-                                "content": tr["content"],
-                                "isError": false
-                            }))
-                        }).collect();
-                        persist_llm_message(&app_db, &session_id, tr_idx, "user", "", &blocks);
-                    }
-
-                    if has_tool_use && stop_reason == "tool_use" {
-                        if round + 1 >= max_tool_rounds {
-                            log::warn!("[AI] Anthropic hit tool round limit ({})", max_tool_rounds);
-                            let _ = on_event.send(AiStreamEvent::ToolLimitReached { rounds: max_tool_rounds });
-                            break;
-                        }
-                        log::info!("[AI] Anthropic stop_reason=tool_use, continuing to next round ({} tool results)", tool_results.len());
-                        messages.push(serde_json::json!({"role": "user", "content": tool_results}));
-                        let _ = on_event.send(AiStreamEvent::Thinking);
-                    } else {
-                        log::info!("[AI] Anthropic stream complete (stop_reason={})", stop_reason);
-                        break;
-                    }
-                }
-                Ok(())
-            } else {
-                let body = serde_json::json!({
-                    "model": model,
-                    "max_tokens": 4096,
-                    "stream": true,
-                    "system": system_prompt,
-                    "messages": messages
-                });
-                let mut resp = http
-                    .post("https://api.anthropic.com/v1/messages")
-                    .header("x-api-key", &request.api_key)
-                    .header("anthropic-version", "2023-06-01")
-                    .header("content-type", "application/json")
-                    .json(&body)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Request failed: {}", e))?;
-                if !resp.status().is_success() {
-                    let text = resp.text().await.unwrap_or_default();
-                    return Err(format!("Anthropic API error: {}", text));
-                }
-                stream_sse(&mut resp, &on_event, &mut full_content, |json| {
-                    if json["type"] == "content_block_delta" { json["delta"]["text"].as_str() } else { None }
-                }).await
-            }
-        }
-        "gemini" => {
-            let model = request
-                .model
-                .unwrap_or_else(|| "gemini-2.5-flash".to_string());
-            let api_key = &request.api_key;
-            let mut contents = history_to_gemini_contents(&history);
-            contents.push(serde_json::json!({
-                "role": "user",
-                "parts": [{"text": user_message}]
-            }));
-
-            if has_db {
-                let tools = openai_tools_to_gemini(AI_TOOLS_OPENAI);
-                let max_tool_rounds = 50;
-
-                for round in 0..max_tool_rounds {
-                    log::info!("[AI] Gemini tool round {}/{} (model={})", round + 1, max_tool_rounds, model);
-                    let body = serde_json::json!({
-                        "contents": contents,
-                        "systemInstruction": {"parts": [{"text": system_prompt}]},
-                        "tools": tools,
-                        "generationConfig": {
-                            "temperature": 0.3,
-                            "maxOutputTokens": 8192
-                        }
-                    });
-                    let url = format!(
-                        "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse&key={}",
-                        model, api_key
-                    );
-                    let mut resp = http
-                        .post(&url)
-                        .json(&body)
-                        .send()
-                        .await
-                        .map_err(|e| {
-                            log::error!("[AI] Gemini request failed: {}", e);
-                            format!("Request failed: {}", e)
-                        })?;
-                    if !resp.status().is_success() {
-                        let status = resp.status();
-                        let text = resp.text().await.unwrap_or_default();
-                        log::error!("[AI] Gemini API error ({}): {}", status, text);
-                        return Err(format!("Gemini API error: {}", text));
-                    }
-
-                    let mut round_text = String::new();
-                    let mut function_calls: Vec<(String, serde_json::Value)> = Vec::new();
-
-                    let mut buf = String::new();
-                    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-                        buf.push_str(&String::from_utf8_lossy(&chunk));
-                        while let Some(pos) = buf.find('\n') {
-                            let line = buf[..pos].to_string();
-                            buf = buf[pos + 1..].to_string();
-                            let line = line.trim();
-                            if line.is_empty() || !line.starts_with("data: ") { continue; }
-                            let data = &line[6..];
-                            if data == "[DONE]" { continue; }
-                            let Ok(json) = serde_json::from_str::<serde_json::Value>(data) else { continue };
-
-                            if let Some(error) = json.get("error") {
-                                log::error!("[AI] Gemini stream error: {}", error);
-                                return Err(format!("Gemini API error: {}", error["message"].as_str().unwrap_or("Unknown error")));
-                            }
-
-                            if let Some(parts) = json["candidates"][0]["content"]["parts"].as_array() {
-                                for part in parts {
-                                    if let Some(text) = part["text"].as_str() {
-                                        if !text.is_empty() {
-                                            round_text.push_str(text);
-                                            full_content.push_str(text);
-                                            let _ = on_event.send(AiStreamEvent::Delta { content: text.to_string() });
-                                        }
-                                    }
-                                    if let Some(fc) = part.get("functionCall") {
-                                        let name = fc["name"].as_str().unwrap_or("").to_string();
-                                        let args = fc["args"].clone();
-                                        function_calls.push((name, args));
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    let mut model_parts: Vec<serde_json::Value> = Vec::new();
-                    if !round_text.is_empty() {
-                        model_parts.push(serde_json::json!({"text": round_text}));
-                    }
-                    for (name, args) in &function_calls {
-                        model_parts.push(serde_json::json!({"functionCall": {"name": name, "args": args}}));
-                    }
-                    contents.push(serde_json::json!({"role": "model", "parts": model_parts}));
-
-                    if function_calls.is_empty() {
-                        log::info!("[AI] Gemini stream complete (no tool calls, round {})", round + 1);
-                        break;
-                    }
-
-                    let mut response_parts: Vec<serde_json::Value> = Vec::new();
-                    for (name, args) in &function_calls {
-                        let input_str = serde_json::to_string(args).unwrap_or_default();
-                        log::info!("[AI] Tool call: {} (round {})", name, round + 1);
-                        log::debug!("[AI] Tool input: {}", input_str);
-
-                        let _ = on_event.send(AiStreamEvent::ToolCall {
-                            name: name.clone(),
-                            input: input_str,
-                        });
-
-                        let tool_start = std::time::Instant::now();
-                        let tool_result = execute_tool(&app, &db, &conn_id, name, args, &on_event).await;
-                        let tool_elapsed = tool_start.elapsed().as_millis();
-                        let result_text = tool_result.unwrap_or_else(|e| {
-                            log::error!("[AI] Tool '{}' failed after {}ms: {}", name, tool_elapsed, e);
-                            format!("Error: {}", e)
-                        });
-                        log::info!("[AI] Tool '{}' completed in {}ms (result: {} bytes)", name, tool_elapsed, result_text.len());
-                        let summary = truncate_utf8(&result_text, 200);
-
-                        let _ = on_event.send(AiStreamEvent::ToolResult {
-                            name: name.clone(),
-                            summary,
-                        });
-
-                        response_parts.push(serde_json::json!({
-                            "functionResponse": {
-                                "name": name,
-                                "response": {"content": result_text}
-                            }
-                        }));
-                    }
-
-                    contents.push(serde_json::json!({"role": "user", "parts": response_parts}));
-
-                    if round + 1 >= max_tool_rounds {
-                        log::warn!("[AI] Gemini hit tool round limit ({})", max_tool_rounds);
-                        let _ = on_event.send(AiStreamEvent::ToolLimitReached { rounds: max_tool_rounds });
-                        break;
-                    }
-                    log::info!("[AI] Gemini continuing to next tool round ({} tool results)", function_calls.len());
-                    let _ = on_event.send(AiStreamEvent::Thinking);
-                }
-                Ok(())
-            } else {
-                let body = serde_json::json!({
-                    "contents": contents,
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "generationConfig": {
-                        "temperature": 0.3,
-                        "maxOutputTokens": 8192
-                    }
-                });
-                let url = format!(
-                    "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse&key={}",
-                    model, api_key
-                );
-                let mut resp = http
-                    .post(&url)
-                    .json(&body)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Request failed: {}", e))?;
-                if !resp.status().is_success() {
-                    let text = resp.text().await.unwrap_or_default();
-                    return Err(format!("Gemini API error: {}", text));
-                }
-                stream_sse(&mut resp, &on_event, &mut full_content, |json| {
-                    json["candidates"][0]["content"]["parts"][0]["text"].as_str()
-                }).await
-            }
-        }
-        "ollama" => {
-            let base = request
-                .base_url
-                .unwrap_or_else(|| "http://localhost:11434".to_string());
-            let model = request
-                .model
-                .unwrap_or_else(|| "llama3".to_string());
-            let mut messages = vec![serde_json::json!({"role": "system", "content": system_prompt})];
-            messages.extend(history);
-            messages.push(serde_json::json!({"role": "user", "content": user_message}));
-
-            if has_db {
-                let tools: serde_json::Value = serde_json::from_str(AI_TOOLS_OPENAI).unwrap();
-                let max_tool_rounds = 50;
-
-                for round in 0..max_tool_rounds {
-                    log::info!("[AI] Ollama tool round {}/{} (model={})", round + 1, max_tool_rounds, model);
-                    let body = serde_json::json!({
-                        "model": model,
-                        "stream": true,
-                        "messages": messages,
-                        "tools": tools,
-                        "options": { "temperature": 0.3 }
-                    });
-                    let mut resp = http
-                        .post(format!("{}/api/chat", base))
-                        .json(&body)
-                        .send()
-                        .await
-                        .map_err(|e| {
-                            log::error!("[AI] Ollama request failed: {}", e);
-                            format!("Request failed: {}", e)
-                        })?;
-                    if !resp.status().is_success() {
-                        let status = resp.status();
-                        let text = resp.text().await.unwrap_or_default();
-                        log::error!("[AI] Ollama API error ({}): {}", status, text);
-                        return Err(format!("Ollama API error: {}", text));
-                    }
-
-                    let mut round_content = String::new();
-                    let mut tool_calls: Vec<serde_json::Value> = Vec::new();
-
-                    let mut buf = String::new();
-                    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-                        buf.push_str(&String::from_utf8_lossy(&chunk));
-                        while let Some(pos) = buf.find('\n') {
-                            let line = buf[..pos].to_string();
-                            buf = buf[pos + 1..].to_string();
-                            if line.trim().is_empty() { continue; }
-                            let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
-
-                            if let Some(text) = json["message"]["content"].as_str() {
-                                if !text.is_empty() {
-                                    round_content.push_str(text);
-                                    full_content.push_str(text);
-                                    let _ = on_event.send(AiStreamEvent::Delta { content: text.to_string() });
-                                }
-                            }
-                            if let Some(tcs) = json["message"]["tool_calls"].as_array() {
-                                tool_calls.extend(tcs.iter().cloned());
-                            }
-                        }
-                    }
-
-                    let mut msg_obj = serde_json::json!({"role": "assistant", "content": round_content});
-                    if !tool_calls.is_empty() {
-                        msg_obj["tool_calls"] = serde_json::Value::Array(tool_calls.clone());
-                    }
-                    messages.push(msg_obj);
-
-                    if !tool_calls.is_empty() {
-                        log::info!("[AI] Ollama returned {} tool call(s), executing", tool_calls.len());
-                        for tc in &tool_calls {
-                            let tool_name = tc["function"]["name"].as_str().unwrap_or("").to_string();
-                            let tool_args = &tc["function"]["arguments"];
-                            let args_str = serde_json::to_string(tool_args).unwrap_or_default();
-
-                            log::info!("[AI] Tool call: {}", tool_name);
-                            log::debug!("[AI] Tool input: {}", args_str);
-
-                            let _ = on_event.send(AiStreamEvent::ToolCall {
-                                name: tool_name.clone(),
-                                input: args_str.clone(),
-                            });
-
-                            let tool_start = std::time::Instant::now();
-                            let tool_result = execute_tool(&app, &db, &conn_id, &tool_name, tool_args, &on_event).await;
-                            let tool_elapsed = tool_start.elapsed().as_millis();
-                            let result_text = tool_result.unwrap_or_else(|e| {
-                                log::error!("[AI] Tool '{}' failed after {}ms: {}", tool_name, tool_elapsed, e);
-                                format!("Error: {}", e)
-                            });
-                            log::info!("[AI] Tool '{}' completed in {}ms (result: {} bytes)", tool_name, tool_elapsed, result_text.len());
-                            let summary = truncate_utf8(&result_text, 200);
-
-                            let _ = on_event.send(AiStreamEvent::ToolResult {
-                                name: tool_name.clone(),
-                                summary,
-                            });
-
-                            messages.push(serde_json::json!({
-                                "role": "tool",
-                                "content": result_text
-                            }));
-                        }
-                        if round + 1 >= max_tool_rounds {
-                            log::warn!("[AI] Ollama hit tool round limit ({})", max_tool_rounds);
-                            let _ = on_event.send(AiStreamEvent::ToolLimitReached { rounds: max_tool_rounds });
-                            break;
-                        }
-                        let _ = on_event.send(AiStreamEvent::Thinking);
-                    } else {
-                        log::info!("[AI] Ollama stream complete (no more tool calls)");
-                        break;
-                    }
-                }
-                Ok(())
-            } else {
-                let body = serde_json::json!({
-                    "model": model,
-                    "stream": true,
-                    "messages": messages
-                });
-                let mut resp = http
-                    .post(format!("{}/api/chat", base))
-                    .json(&body)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Request failed: {}", e))?;
-
-                let mut buf = String::new();
-                while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-                    buf.push_str(&String::from_utf8_lossy(&chunk));
-                    while let Some(pos) = buf.find('\n') {
-                        let line = buf[..pos].to_string();
-                        buf = buf[pos + 1..].to_string();
-                        if line.trim().is_empty() { continue; }
-                        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&line) {
-                            if let Some(text) = json["message"]["content"].as_str() {
-                                if !text.is_empty() {
-                                    full_content.push_str(text);
-                                    let _ = on_event.send(AiStreamEvent::Delta { content: text.to_string() });
-                                }
-                            }
-                        }
-                    }
-                }
-                Ok(())
-            }
-        }
         "claude-cli" => {
             run_claude_cli(
                 &app,
@@ -2868,6 +2184,18 @@ pub async fn ai_assist_stream(
                 &model_id,
             )
             .await
+        }
+        p if crate::agents::is_generic_agent(p) => {
+            let history_xml = history_to_claude_cli_xml(&db_messages);
+            let prompt = if history_xml.is_empty() {
+                user_message.clone()
+            } else {
+                format!("{}\n\n{}", history_xml, user_message)
+            };
+            let conn = has_db.then_some(conn_id.as_str());
+            run_agent(&app, p, request.model.as_deref(), conn, Some(&on_event), &system_prompt, &prompt)
+                .await
+                .map(|text| full_content.push_str(&text))
         }
         _ => {
             let base = request
@@ -3277,13 +2605,6 @@ const GENERATE_TOOLS_OPENAI: &str = r#"[
   {"type":"function","function":{"name":"resolve_query","description":"Return the final generated SQL query. MUST be called exactly once to deliver the result.","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"The complete SQL query"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}}}
 ]"#;
 
-const GENERATE_TOOLS_ANTHROPIC: &str = r#"[
-  {"name":"run_readonly_query","description":"Run a read-only SELECT query to sample data, check values, or verify assumptions. Returns up to 20 rows.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The SELECT query to execute"}},"required":["sql"]}},
-  {"name":"describe_table","description":"Get column names, types, nullability, PKs, indexes, and foreign keys for a table.","input_schema":{"type":"object","properties":{"schema":{"type":"string","default":"public"},"table":{"type":"string"}},"required":["table"]}},
-  {"name":"list_tables","description":"List all tables and views in a schema with estimated row counts.","input_schema":{"type":"object","properties":{"schema":{"type":"string","default":"public"}},"required":[]}},
-  {"name":"resolve_query","description":"Return the final generated SQL query. MUST be called exactly once to deliver the result.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The complete SQL query"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}}
-]"#;
-
 fn parse_generate_fallback(text: &str) -> Result<AiGenerateSqlResponse, String> {
     let cleaned = text.trim()
         .trim_start_matches("```json")
@@ -3381,255 +2702,6 @@ pub async fn ai_generate_sql(
     let max_rounds = 6;
 
     match request.provider.as_str() {
-        "anthropic" => {
-            let model = request.model.as_deref().unwrap_or("claude-haiku-4-5");
-            let tools: serde_json::Value = serde_json::from_str(GENERATE_TOOLS_ANTHROPIC).unwrap();
-            let mut messages = vec![serde_json::json!({"role": "user", "content": user_message})];
-
-            for _round in 0..max_rounds {
-                let body = serde_json::json!({
-                    "model": model,
-                    "max_tokens": 2048,
-                    "system": system_prompt,
-                    "tools": tools,
-                    "messages": messages
-                });
-                let resp = http
-                    .post("https://api.anthropic.com/v1/messages")
-                    .header("x-api-key", &request.api_key)
-                    .header("anthropic-version", "2023-06-01")
-                    .header("content-type", "application/json")
-                    .json(&body)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Request failed: {}", e))?;
-                if !resp.status().is_success() {
-                    let text = resp.text().await.unwrap_or_default();
-                    return Err(format!("Anthropic API error: {}", text));
-                }
-                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
-
-                let content = json["content"].as_array().cloned().unwrap_or_default();
-                let stop_reason = json["stop_reason"].as_str().unwrap_or("");
-
-                let mut tool_results: Vec<serde_json::Value> = Vec::new();
-                let mut resolved: Option<AiGenerateSqlResponse> = None;
-
-                for block in &content {
-                    if block["type"] == "tool_use" {
-                        let name = block["name"].as_str().unwrap_or("");
-                        let input = &block["input"];
-                        let id = block["id"].as_str().unwrap_or("");
-
-                        if name == "resolve_query" {
-                            resolved = Some(AiGenerateSqlResponse {
-                                sql: input["sql"].as_str().unwrap_or("").to_string(),
-                                explanation: input["explanation"].as_str().unwrap_or("").to_string(),
-                            });
-                            tool_results.push(serde_json::json!({
-                                "type": "tool_result",
-                                "tool_use_id": id,
-                                "content": "Query resolved."
-                            }));
-                        } else {
-                            let result = execute_filter_tool(&db, conn_id, name, input).await
-                                .unwrap_or_else(|e| format!("Error: {}", e));
-                            tool_results.push(serde_json::json!({
-                                "type": "tool_result",
-                                "tool_use_id": id,
-                                "content": truncate_utf8(&result, 4000)
-                            }));
-                        }
-                    }
-                }
-
-                if let Some(result) = resolved {
-                    return Ok(result);
-                }
-
-                messages.push(serde_json::json!({"role": "assistant", "content": content}));
-
-                if stop_reason == "tool_use" && !tool_results.is_empty() {
-                    messages.push(serde_json::json!({"role": "user", "content": tool_results}));
-                } else {
-                    let text_content: String = content.iter()
-                        .filter_map(|b| b["text"].as_str())
-                        .collect::<Vec<_>>().join("");
-                    return parse_generate_fallback(&text_content);
-                }
-            }
-
-            let body = serde_json::json!({
-                "model": model,
-                "max_tokens": 2048,
-                "system": system_prompt,
-                "tools": tools,
-                "tool_choice": {"type": "tool", "name": "resolve_query"},
-                "messages": messages
-            });
-            if let Ok(resp) = http
-                .post("https://api.anthropic.com/v1/messages")
-                .header("x-api-key", &request.api_key)
-                .header("anthropic-version", "2023-06-01")
-                .header("content-type", "application/json")
-                .json(&body)
-                .send()
-                .await
-            {
-                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                    for block in json["content"].as_array().unwrap_or(&vec![]) {
-                        if block["type"] == "tool_use" && block["name"] == "resolve_query" {
-                            return Ok(AiGenerateSqlResponse {
-                                sql: block["input"]["sql"].as_str().unwrap_or("").to_string(),
-                                explanation: block["input"]["explanation"].as_str().unwrap_or("").to_string(),
-                            });
-                        }
-                    }
-                }
-            }
-            Err("Query generation exceeded maximum rounds".to_string())
-        }
-
-        "gemini" => {
-            let model = request.model.as_deref().unwrap_or("gemini-2.5-flash");
-            let tools = openai_tools_to_gemini(GENERATE_TOOLS_OPENAI);
-            let mut contents = vec![serde_json::json!({"role": "user", "parts": [{"text": user_message}]})];
-
-            for _round in 0..max_rounds {
-                let body = serde_json::json!({
-                    "contents": contents,
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "tools": tools,
-                    "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048}
-                });
-                let url = format!(
-                    "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-                    model, request.api_key
-                );
-                let resp = http
-                    .post(&url)
-                    .json(&body)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Request failed: {}", e))?;
-                if !resp.status().is_success() {
-                    let text = resp.text().await.unwrap_or_default();
-                    return Err(format!("Gemini API error: {}", text));
-                }
-                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
-
-                let parts = json["candidates"][0]["content"]["parts"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default();
-
-                let mut function_calls: Vec<(String, serde_json::Value)> = Vec::new();
-                let mut text_content = String::new();
-                let mut resolved: Option<AiGenerateSqlResponse> = None;
-
-                for part in &parts {
-                    if let Some(t) = part["text"].as_str() {
-                        text_content.push_str(t);
-                    }
-                    if let Some(fc) = part.get("functionCall") {
-                        let name = fc["name"].as_str().unwrap_or("");
-                        let args = &fc["args"];
-                        if name == "resolve_query" {
-                            resolved = Some(AiGenerateSqlResponse {
-                                sql: args["sql"].as_str().unwrap_or("").to_string(),
-                                explanation: args["explanation"].as_str().unwrap_or("").to_string(),
-                            });
-                        } else {
-                            function_calls.push((name.to_string(), args.clone()));
-                        }
-                    }
-                }
-
-                if let Some(result) = resolved {
-                    return Ok(result);
-                }
-
-                contents.push(serde_json::json!({"role": "model", "parts": parts}));
-
-                if !function_calls.is_empty() {
-                    let mut response_parts: Vec<serde_json::Value> = Vec::new();
-                    for (name, args) in &function_calls {
-                        let result = execute_filter_tool(&db, conn_id, &name, &args)
-                            .await
-                            .unwrap_or_else(|e| format!("Error: {}", e));
-                        response_parts.push(serde_json::json!({
-                            "functionResponse": {
-                                "name": name,
-                                "response": {"content": truncate_utf8(&result, 4000)}
-                            }
-                        }));
-                    }
-                    contents.push(serde_json::json!({"role": "user", "parts": response_parts}));
-                } else {
-                    return parse_generate_fallback(&text_content);
-                }
-            }
-
-            let body = serde_json::json!({
-                "contents": contents,
-                "systemInstruction": {"parts": [{"text": system_prompt}]},
-                "tools": tools,
-                "toolConfig": {
-                    "functionCallingConfig": {
-                        "mode": "ANY",
-                        "allowedFunctionNames": ["resolve_query"]
-                    }
-                },
-                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048}
-            });
-            let url = format!(
-                "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-                model, request.api_key
-            );
-            if let Ok(resp) = http.post(&url).json(&body).send().await {
-                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                    if let Some(parts) = json["candidates"][0]["content"]["parts"].as_array() {
-                        for part in parts {
-                            if let Some(fc) = part.get("functionCall") {
-                                if fc["name"].as_str() == Some("resolve_query") {
-                                    return Ok(AiGenerateSqlResponse {
-                                        sql: fc["args"]["sql"].as_str().unwrap_or("").to_string(),
-                                        explanation: fc["args"]["explanation"].as_str().unwrap_or("").to_string(),
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Err("Query generation exceeded maximum rounds".to_string())
-        }
-
-        "ollama" => {
-            let base = request.base_url.as_deref().unwrap_or("http://localhost:11434");
-            let model = request.model.as_deref().unwrap_or("llama3");
-            let body = serde_json::json!({
-                "model": model,
-                "stream": false,
-                "messages": [
-                    {"role": "system", "content": format!(
-                        "{}\n\nIMPORTANT: You cannot use tools. Return ONLY a JSON object with \
-                         \"sql\" and \"explanation\" fields. No markdown, no code fences.",
-                        system_prompt
-                    )},
-                    {"role": "user", "content": user_message}
-                ]
-            });
-            let resp = http
-                .post(format!("{}/api/chat", base))
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| format!("Request failed: {}", e))?;
-            let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
-            let text = json["message"]["content"].as_str().unwrap_or("");
-            parse_generate_fallback(text)
-        }
 
         "claude-cli" => {
             run_claude_cli_generate_sql(
@@ -3641,6 +2713,16 @@ pub async fn ai_generate_sql(
                 request.model.as_deref(),
             )
             .await
+        }
+
+        p if crate::agents::is_generic_agent(p) => {
+            let prompt = format!(
+                "{}\n\nUse the available tools to investigate the database schema, then respond with ONLY a JSON object \
+                 containing \"sql\" and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
+                user_message
+            );
+            let text = run_agent(&app, p, request.model.as_deref(), Some(conn_id.as_str()), None, &system_prompt, &prompt).await?;
+            parse_generate_fallback(&text)
         }
 
         _ => {
@@ -3794,6 +2876,7 @@ async fn run_claude_cli_generate_sql(
         .arg("--output-format")
         .arg("json")
         .arg("--no-session-persistence")
+        .arg("--disable-slash-commands")
         .arg("--max-turns").arg("30")
         .arg("--json-schema")
         .arg(r#"{"type":"object","properties":{"sql":{"type":"string"},"explanation":{"type":"string"}},"required":["sql","explanation"]}"#);
@@ -3938,81 +3021,11 @@ async fn call_ai_simple(
     user_message: &str,
 ) -> Result<String, String> {
     match provider {
-        "anthropic" => {
-            let model = model.unwrap_or("claude-haiku-4-5");
-            let body = serde_json::json!({
-                "model": model,
-                "max_tokens": 1024,
-                "system": system_prompt,
-                "messages": [{"role": "user", "content": user_message}]
-            });
-            let resp = http
-                .post("https://api.anthropic.com/v1/messages")
-                .header("x-api-key", api_key)
-                .header("anthropic-version", "2023-06-01")
-                .header("content-type", "application/json")
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| format!("Request failed: {}", e))?;
-            let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
-            if let Some(error) = json.get("error") {
-                return Err(format!("Anthropic API error: {}", error));
-            }
-            Ok(json["content"][0]["text"].as_str().unwrap_or("").to_string())
-        }
-        "gemini" => {
-            let model = model.unwrap_or("gemini-2.5-flash");
-            let body = serde_json::json!({
-                "contents": [{"role": "user", "parts": [{"text": user_message}]}],
-                "systemInstruction": {"parts": [{"text": system_prompt}]},
-                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1024}
-            });
-            let url = format!(
-                "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-                model, api_key
-            );
-            let resp = http
-                .post(&url)
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| format!("Request failed: {}", e))?;
-            if !resp.status().is_success() {
-                let text = resp.text().await.unwrap_or_default();
-                return Err(format!("Gemini API error: {}", text));
-            }
-            let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
-            if let Some(error) = json.get("error") {
-                return Err(format!("Gemini API error: {}", error));
-            }
-            Ok(json["candidates"][0]["content"]["parts"][0]["text"]
-                .as_str()
-                .unwrap_or("")
-                .to_string())
-        }
-        "ollama" => {
-            let base = base_url.unwrap_or("http://localhost:11434");
-            let model = model.unwrap_or("llama3");
-            let body = serde_json::json!({
-                "model": model,
-                "stream": false,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message}
-                ]
-            });
-            let resp = http
-                .post(format!("{}/api/chat", base))
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| format!("Request failed: {}", e))?;
-            let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
-            Ok(json["message"]["content"].as_str().unwrap_or("").to_string())
-        }
         "claude-cli" => {
             call_claude_cli_simple(system_prompt, user_message, model).await
+        }
+        p if crate::agents::is_generic_agent(p) => {
+            crate::agents::run(p, model, system_prompt, user_message, None, None).await
         }
         _ => {
             let base = base_url.unwrap_or("https://api.openai.com/v1");
@@ -4041,25 +3054,43 @@ async fn call_ai_simple(
     }
 }
 
+/// Run a non-Claude CLI agent turn, exposing the connection's MCP tools when
+/// `connection_id` is set. Tool calls and results stream from the MCP server.
+async fn run_agent(
+    app: &AppHandle,
+    provider: &str,
+    model: Option<&str>,
+    connection_id: Option<&str>,
+    on_event: Option<&Channel<AiStreamEvent>>,
+    system_prompt: &str,
+    prompt: &str,
+) -> Result<String, String> {
+    let Some(conn) = connection_id else {
+        return crate::agents::run(provider, model, system_prompt, prompt, None, on_event).await;
+    };
+    let mcp_state: tauri::State<'_, McpServerState> = app.state();
+    let conversations = mcp_state.conversations.clone();
+    register_conversation(
+        &conversations,
+        conn,
+        McpConversationContext {
+            on_event: on_event.cloned().unwrap_or_else(|| Channel::new(|_| Ok(()))),
+            app_handle: app.clone(),
+            tool_results: std::sync::Mutex::new(Vec::new()),
+        },
+    )
+    .await;
+    let url = format!("http://{}/mcp/{}", mcp_state.addr, conn);
+    let result = crate::agents::run(provider, model, system_prompt, prompt, Some(&url), on_event).await;
+    unregister_conversation(&conversations, conn).await;
+    result
+}
+
 // ─── Claude CLI Provider ───
 
-/// Resolve the Claude CLI binary path.
 fn find_claude_binary() -> Result<String, String> {
-    // Check common locations
-    for candidate in &["claude", "/usr/local/bin/claude", "/opt/homebrew/bin/claude"] {
-        if let Ok(output) = std::process::Command::new("which")
-            .arg(candidate)
-            .output()
-        {
-            if output.status.success() {
-                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if !path.is_empty() {
-                    return Ok(path);
-                }
-            }
-        }
-    }
-    Err("Claude Code CLI not found. Install it from https://code.claude.com".to_string())
+    crate::agents::find_binary("claude")
+        .ok_or_else(|| "Claude Code CLI not found. Install it from https://code.claude.com".to_string())
 }
 
 /// Write a temporary MCP config file for this session.
@@ -4276,6 +3307,7 @@ async fn run_claude_cli(
         .arg("--verbose")
         .arg("--include-partial-messages")
         .arg("--no-session-persistence")
+        .arg("--disable-slash-commands")
         .arg("--max-turns")
         .arg("50");
 
@@ -4315,7 +3347,7 @@ async fn run_claude_cli(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
 
-    log::info!("[AI] Spawning Claude CLI: {} -p <msg> --system-prompt <prompt> --output-format stream-json --no-session-persistence --max-turns 50 --tools ''{}{}",
+    log::info!("[AI] Spawning Claude CLI: {} -p <msg> --system-prompt <prompt> --output-format stream-json --no-session-persistence --disable-slash-commands --max-turns 50 --tools ''{}{}",
         claude_path,
         model.map(|m| format!(" --model {}", m)).unwrap_or_default(),
         if has_db { " ENABLE_TOOL_SEARCH=false --mcp-config <path> --strict-mcp-config --allowedTools mcp__selekt" } else { "" },
@@ -4435,12 +3467,7 @@ async fn run_claude_cli(
                                 let clean_name = tool_name
                                     .strip_prefix("mcp__selekt__")
                                     .unwrap_or(tool_name);
-                                let input_str = block["input"].to_string();
                                 let tool_id = block["id"].as_str().unwrap_or("");
-                                let _ = on_event.send(AiStreamEvent::ToolCall {
-                                    name: clean_name.to_string(),
-                                    input: input_str.clone(),
-                                });
                                 persist_blocks.push(("tool_use".to_string(), serde_json::json!({"id": tool_id, "name": clean_name, "input": block["input"]})));
                             }
                             "tool_result" => {
@@ -4632,7 +3659,8 @@ async fn call_claude_cli_simple(
         .arg("")
         .arg("--output-format")
         .arg("json")
-        .arg("--no-session-persistence");
+        .arg("--no-session-persistence")
+        .arg("--disable-slash-commands");
 
     if let Some(m) = model {
         if !m.is_empty() {
@@ -5214,13 +4242,6 @@ const FILTER_TOOLS_OPENAI: &str = r#"[
   {"type":"function","function":{"name":"resolve_filter","description":"Return the final filter query. MUST be called exactly once to deliver the result.","parameters":{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}}}
 ]"#;
 
-const FILTER_TOOLS_ANTHROPIC: &str = r#"[
-  {"name":"run_readonly_query","description":"Run a read-only SELECT query to sample data, check values, or verify assumptions. Returns up to 20 rows.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"The SELECT query to execute"}},"required":["sql"]}},
-  {"name":"describe_table","description":"Get column names, types, nullability, PKs, indexes, and foreign keys for a table.","input_schema":{"type":"object","properties":{"schema":{"type":"string","default":"public"},"table":{"type":"string"}},"required":["table"]}},
-  {"name":"list_tables","description":"List all tables and views in a schema with estimated row counts.","input_schema":{"type":"object","properties":{"schema":{"type":"string","default":"public"}},"required":[]}},
-  {"name":"resolve_filter","description":"Return the final filter query. MUST be called exactly once to deliver the result.","input_schema":{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}}
-]"#;
-
 async fn execute_filter_tool(
     db: &SharedDbManager,
     connection_id: &str,
@@ -5433,258 +4454,6 @@ pub async fn ai_resolve_filter(
     let max_rounds = 6;
 
     match request.provider.as_str() {
-        "anthropic" => {
-            let model = request.model.as_deref().unwrap_or("claude-haiku-4-5");
-            let tools: serde_json::Value = serde_json::from_str(FILTER_TOOLS_ANTHROPIC).unwrap();
-            let mut messages = vec![serde_json::json!({"role": "user", "content": user_message})];
-
-            for _round in 0..max_rounds {
-                let body = serde_json::json!({
-                    "model": model,
-                    "max_tokens": 2048,
-                    "system": system_prompt,
-                    "tools": tools,
-                    "messages": messages
-                });
-                let resp = http
-                    .post("https://api.anthropic.com/v1/messages")
-                    .header("x-api-key", &request.api_key)
-                    .header("anthropic-version", "2023-06-01")
-                    .header("content-type", "application/json")
-                    .json(&body)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Request failed: {}", e))?;
-                if !resp.status().is_success() {
-                    let text = resp.text().await.unwrap_or_default();
-                    return Err(format!("Anthropic API error: {}", text));
-                }
-                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
-
-                let content = json["content"].as_array().cloned().unwrap_or_default();
-                let stop_reason = json["stop_reason"].as_str().unwrap_or("");
-
-                // Check for resolve_filter in tool_use blocks
-                let mut tool_results: Vec<serde_json::Value> = Vec::new();
-                let mut resolved: Option<AiFilterResponse> = None;
-
-                for block in &content {
-                    if block["type"] == "tool_use" {
-                        let name = block["name"].as_str().unwrap_or("");
-                        let input = &block["input"];
-                        let id = block["id"].as_str().unwrap_or("");
-
-                        if name == "resolve_filter" {
-                            resolved = Some(AiFilterResponse {
-                                sql: input["sql"].as_str().unwrap_or("").to_string(),
-                                explanation: input["explanation"].as_str().unwrap_or("").to_string(),
-                            });
-                            tool_results.push(serde_json::json!({
-                                "type": "tool_result",
-                                "tool_use_id": id,
-                                "content": "Filter resolved."
-                            }));
-                        } else {
-                            let result = execute_filter_tool(&db, conn_id, name, input).await
-                                .unwrap_or_else(|e| format!("Error: {}", e));
-                            tool_results.push(serde_json::json!({
-                                "type": "tool_result",
-                                "tool_use_id": id,
-                                "content": truncate_utf8(&result, 4000)
-                            }));
-                        }
-                    }
-                }
-
-                if let Some(result) = resolved {
-                    return Ok(result);
-                }
-
-                messages.push(serde_json::json!({"role": "assistant", "content": content}));
-
-                if stop_reason == "tool_use" && !tool_results.is_empty() {
-                    messages.push(serde_json::json!({"role": "user", "content": tool_results}));
-                } else {
-                    // Model stopped without calling resolve_filter — try to extract from text
-                    let text_content: String = content.iter()
-                        .filter_map(|b| b["text"].as_str())
-                        .collect::<Vec<_>>().join("");
-                    return parse_filter_fallback(&text_content);
-                }
-            }
-
-            // Final forced attempt: ask model to call resolve_filter with what it has
-            let body = serde_json::json!({
-                "model": model,
-                "max_tokens": 2048,
-                "system": system_prompt,
-                "tools": tools,
-                "tool_choice": {"type": "tool", "name": "resolve_filter"},
-                "messages": messages
-            });
-            if let Ok(resp) = http
-                .post("https://api.anthropic.com/v1/messages")
-                .header("x-api-key", &request.api_key)
-                .header("anthropic-version", "2023-06-01")
-                .header("content-type", "application/json")
-                .json(&body)
-                .send()
-                .await
-            {
-                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                    for block in json["content"].as_array().unwrap_or(&vec![]) {
-                        if block["type"] == "tool_use" && block["name"] == "resolve_filter" {
-                            return Ok(AiFilterResponse {
-                                sql: block["input"]["sql"].as_str().unwrap_or("").to_string(),
-                                explanation: block["input"]["explanation"].as_str().unwrap_or("").to_string(),
-                            });
-                        }
-                    }
-                }
-            }
-            Err("Filter resolution exceeded maximum rounds".to_string())
-        }
-
-        "gemini" => {
-            let model = request.model.as_deref().unwrap_or("gemini-2.5-flash");
-            let tools = openai_tools_to_gemini(FILTER_TOOLS_OPENAI);
-            let mut contents = vec![serde_json::json!({"role": "user", "parts": [{"text": user_message}]})];
-
-            for _round in 0..max_rounds {
-                let body = serde_json::json!({
-                    "contents": contents,
-                    "systemInstruction": {"parts": [{"text": system_prompt}]},
-                    "tools": tools,
-                    "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048}
-                });
-                let url = format!(
-                    "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-                    model, request.api_key
-                );
-                let resp = http
-                    .post(&url)
-                    .json(&body)
-                    .send()
-                    .await
-                    .map_err(|e| format!("Request failed: {}", e))?;
-                if !resp.status().is_success() {
-                    let text = resp.text().await.unwrap_or_default();
-                    return Err(format!("Gemini API error: {}", text));
-                }
-                let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
-
-                let parts = json["candidates"][0]["content"]["parts"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default();
-
-                let mut function_calls: Vec<(String, serde_json::Value)> = Vec::new();
-                let mut text_content = String::new();
-                let mut resolved: Option<AiFilterResponse> = None;
-
-                for part in &parts {
-                    if let Some(t) = part["text"].as_str() {
-                        text_content.push_str(t);
-                    }
-                    if let Some(fc) = part.get("functionCall") {
-                        let name = fc["name"].as_str().unwrap_or("");
-                        let args = &fc["args"];
-                        if name == "resolve_filter" {
-                            resolved = Some(AiFilterResponse {
-                                sql: args["sql"].as_str().unwrap_or("").to_string(),
-                                explanation: args["explanation"].as_str().unwrap_or("").to_string(),
-                            });
-                        } else {
-                            function_calls.push((name.to_string(), args.clone()));
-                        }
-                    }
-                }
-
-                if let Some(result) = resolved {
-                    return Ok(result);
-                }
-
-                contents.push(serde_json::json!({"role": "model", "parts": parts}));
-
-                if !function_calls.is_empty() {
-                    let mut response_parts: Vec<serde_json::Value> = Vec::new();
-                    for (name, args) in &function_calls {
-                        let result = execute_filter_tool(&db, conn_id, &name, &args)
-                            .await
-                            .unwrap_or_else(|e| format!("Error: {}", e));
-                        response_parts.push(serde_json::json!({
-                            "functionResponse": {
-                                "name": name,
-                                "response": {"content": truncate_utf8(&result, 4000)}
-                            }
-                        }));
-                    }
-                    contents.push(serde_json::json!({"role": "user", "parts": response_parts}));
-                } else {
-                    return parse_filter_fallback(&text_content);
-                }
-            }
-
-            let body = serde_json::json!({
-                "contents": contents,
-                "systemInstruction": {"parts": [{"text": system_prompt}]},
-                "tools": tools,
-                "toolConfig": {
-                    "functionCallingConfig": {
-                        "mode": "ANY",
-                        "allowedFunctionNames": ["resolve_filter"]
-                    }
-                },
-                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048}
-            });
-            let url = format!(
-                "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-                model, request.api_key
-            );
-            if let Ok(resp) = http.post(&url).json(&body).send().await {
-                if let Ok(json) = resp.json::<serde_json::Value>().await {
-                    if let Some(parts) = json["candidates"][0]["content"]["parts"].as_array() {
-                        for part in parts {
-                            if let Some(fc) = part.get("functionCall") {
-                                if fc["name"].as_str() == Some("resolve_filter") {
-                                    return Ok(AiFilterResponse {
-                                        sql: fc["args"]["sql"].as_str().unwrap_or("").to_string(),
-                                        explanation: fc["args"]["explanation"].as_str().unwrap_or("").to_string(),
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Err("Filter resolution exceeded maximum rounds".to_string())
-        }
-
-        "ollama" => {
-            let base = request.base_url.as_deref().unwrap_or("http://localhost:11434");
-            let model = request.model.as_deref().unwrap_or("llama3");
-            let body = serde_json::json!({
-                "model": model,
-                "stream": false,
-                "messages": [
-                    {"role": "system", "content": format!(
-                        "{}\n\nIMPORTANT: You cannot use tools. Return ONLY a JSON object with \
-                         \"sql\" and \"explanation\" fields. No markdown, no code fences.",
-                        system_prompt
-                    )},
-                    {"role": "user", "content": user_message}
-                ]
-            });
-            let resp = http
-                .post(format!("{}/api/chat", base))
-                .json(&body)
-                .send()
-                .await
-                .map_err(|e| format!("Request failed: {}", e))?;
-            let json: serde_json::Value = resp.json().await.map_err(|e| format!("Parse error: {}", e))?;
-            let text = json["message"]["content"].as_str().unwrap_or("");
-            parse_filter_fallback(text)
-        }
 
         "claude-cli" => {
             let claude_path = find_claude_binary()?;
@@ -5704,6 +4473,7 @@ pub async fn ai_resolve_filter(
                 .arg("--output-format")
                 .arg("json")
                 .arg("--no-session-persistence")
+                .arg("--disable-slash-commands")
                 .arg("--json-schema")
                 .arg(r#"{"type":"object","properties":{"sql":{"type":"string"},"explanation":{"type":"string"}},"required":["sql","explanation"]}"#);
 
@@ -5742,6 +4512,16 @@ pub async fn ai_resolve_filter(
             }
 
             Err("No result from Claude CLI".to_string())
+        }
+
+        p if crate::agents::is_generic_agent(p) => {
+            let prompt = format!(
+                "{}\n\nRespond with ONLY a JSON object containing \"sql\" (the full SELECT query) \
+                 and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
+                user_message
+            );
+            let text = crate::agents::run(p, request.model.as_deref(), &system_prompt, &prompt, None, None).await?;
+            parse_filter_fallback(&text)
         }
 
         _ => {
@@ -6849,59 +5629,19 @@ pub async fn saved_query_delete(
     app_db.delete_saved_query(&id).map_err(|e| e.to_string())
 }
 
-// ─── Claude Code CLI Status ───
-
-#[derive(Debug, serde::Serialize)]
-pub struct ClaudeCliStatus {
-    installed: bool,
-    authenticated: bool,
-    email: Option<String>,
-    error: Option<String>,
-}
+// ─── AI provider status ───
 
 #[tauri::command]
-pub async fn check_claude_cli_status() -> Result<ClaudeCliStatus, String> {
-    let claude_path = match find_claude_binary() {
-        Ok(p) => p,
-        Err(_) => {
-            return Ok(ClaudeCliStatus {
-                installed: false,
-                authenticated: false,
-                email: None,
-                error: None,
-            });
-        }
-    };
-
-    let output = tokio::process::Command::new(&claude_path)
-        .args(["auth", "status"])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .output()
-        .await
-        .map_err(|e| format!("Failed to run claude auth status: {}", e))?;
-
-    if !output.status.success() {
-        return Ok(ClaudeCliStatus {
-            installed: true,
-            authenticated: false,
-            email: None,
-            error: None,
-        });
-    }
-
-    // claude auth status outputs JSON with account info
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let email = serde_json::from_str::<serde_json::Value>(&stdout)
-        .ok()
-        .and_then(|v| v["email"].as_str().map(|s| s.to_string()));
-
-    Ok(ClaudeCliStatus {
-        installed: true,
-        authenticated: true,
-        email,
-        error: None,
-    })
+pub async fn provider_status(
+    provider: String,
+    api_key: Option<String>,
+    base_url: Option<String>,
+) -> Result<crate::agents::ProviderStatus, String> {
+    Ok(crate::agents::provider_status(
+        &provider,
+        api_key.as_deref().unwrap_or(""),
+        base_url.as_deref().unwrap_or(""),
+    ).await)
 }
 
 // ── Persistent Storage Commands ──────────────────────────────────────────
