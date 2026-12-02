@@ -48,6 +48,10 @@ export function ModelPicker({
   const [tier, setTier] = useState(value.provider);
   const [active, setActive] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!(value.provider in useStore.getState().providerStatuses)) loadProviders([value.provider]);
+  }, [value.provider, loadProviders]);
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<React.CSSProperties>({});
   const listRef = useRef<HTMLDivElement>(null);
@@ -67,7 +71,7 @@ export function ModelPicker({
     const st = statuses[p.id];
     // An endpoint without a /models listing still runs; keep it pickable.
     const usable = !!st?.connected || (p.id === "openai" && !!(creds.apiKey || creds.baseUrl));
-    const rows: Row[] = [{ value: "", label: "Default" }, ...(st?.models ?? [])].map((m) => ({ provider: p.id, ...m }));
+    const rows: Row[] = (st?.models ?? []).map((m) => ({ provider: p.id, ...m }));
     return { ...p, loading: p.id in statuses && !st, usable, rows };
   }).filter((g) => g.loading || g.usable);
 

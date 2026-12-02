@@ -4,6 +4,7 @@ import { ConnectionManager } from "./components/ConnectionManager";
 import { DatabaseView } from "./components/DatabaseView";
 import { CommandPalette } from "./components/CommandPalette";
 import { ShortcutsModal } from "./components/ShortcutsModal";
+import { Tooltips } from "./components/Tooltips";
 import { Toaster } from "sonner";
 import { applyTheme, DEFAULT_THEME } from "./lib/themes";
 import { saveWorkspace } from "./lib/workspace";
@@ -12,85 +13,9 @@ import {
   listSavedConnections,
   getAppSetting,
   getSecret,
-  setAppSetting,
-  saveStoredConnection,
-  setSecret,
-  saveWorkspaceState,
 } from "./lib/commands";
 import { migrateAiSettings } from "@/lib/ai-providers";
-
-async function migrateFromLocalStorage() {
-  try {
-    // Migrate connections
-    const connJson = localStorage.getItem("selekt_connections");
-    if (connJson) {
-      const conns = JSON.parse(connJson) as Record<string, unknown>[];
-      for (const c of conns) {
-        await saveStoredConnection(
-          {
-            id: c.id as string,
-            name: c.name as string,
-            host: (c.host as string) || "",
-            port: (c.port as number) || 5432,
-            database: (c.database as string) || "",
-            username: (c.user as string) || "",
-            ssl_mode: (c.ssl_mode as string) || "prefer",
-            color: (c.color as string) || null,
-            db_type: (c.db_type as string) || "postgres",
-            file_path: (c.file_path as string) || null,
-          },
-          (c.password as string) || null,
-        );
-      }
-    }
-
-    // Migrate AI settings
-    const aiJson = localStorage.getItem("selekt_ai_settings");
-    if (aiJson) {
-      const ai = JSON.parse(aiJson);
-      if (ai.apiKey) {
-        await setSecret("ai:api_key", ai.apiKey);
-      }
-      const { apiKey: _, ...rest } = ai;
-      await setAppSetting("ai_settings", JSON.stringify(rest));
-    }
-
-    // Migrate preferences
-    const autoRun = localStorage.getItem("selekt_nl_auto_run");
-    if (autoRun !== null) {
-      await setAppSetting("nl_auto_run", autoRun);
-    }
-
-    const panelSizes = localStorage.getItem("selekt_panel_sizes");
-    if (panelSizes) {
-      await setAppSetting("panel_sizes", panelSizes);
-    }
-
-    // Migrate workspace states
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith("selekt_workspace_")) {
-        const connectionId = key.replace("selekt_workspace_", "");
-        const val = localStorage.getItem(key);
-        if (val) {
-          await saveWorkspaceState(connectionId, val);
-        }
-      }
-    }
-
-    await setAppSetting("migrated_from_localstorage", "true");
-
-    // Clear localStorage
-    const keysToRemove: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith("selekt_")) keysToRemove.push(key);
-    }
-    keysToRemove.forEach((k) => localStorage.removeItem(k));
-  } catch (e) {
-    console.error("Migration from localStorage failed:", e);
-  }
-}
+import { uuidv7 } from "@/lib/uuid";
 
 export default function App() {
   const view = useStore((s) => s.view);
@@ -105,12 +30,6 @@ export default function App() {
 
   useEffect(() => {
     async function loadPersistedState() {
-      // Migrate from localStorage if needed (one-time)
-      const migrated = await getAppSetting("migrated_from_localstorage");
-      if (!migrated) {
-        await migrateFromLocalStorage();
-      }
-
       // Load connections from SQLite
       const conns = await listSavedConnections();
       setSavedConnections(
@@ -228,7 +147,7 @@ export default function App() {
         if (view === "database") {
           const { addTab } = useStore.getState();
           addTab({
-            id: `query-${crypto.randomUUID()}`,
+            id: `query-${uuidv7()}`,
             type: "query",
             title: "SQL Query",
           });
@@ -288,6 +207,7 @@ export default function App() {
       {view === "connections" ? <ConnectionManager /> : <DatabaseView />}
       {view === "database" && <CommandPalette />}
       <ShortcutsModal />
+      <Tooltips />
     </div>
   );
 }

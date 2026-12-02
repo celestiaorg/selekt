@@ -14,10 +14,20 @@ export interface ProviderOption {
   icon: string;
 }
 
-/** A model on a provider; an empty `model` means the provider's own default. */
+/** A model on a provider; `model` is empty only until the user picks one. */
 export interface ModelRef {
   provider: string;
   model: string;
+}
+
+/** `<provider>/<model>`. Model ids may themselves contain `/`. */
+export function modelRefKey(ref: ModelRef): string {
+  return `${ref.provider}/${ref.model}`;
+}
+
+export function parseModelRef(key: string): ModelRef {
+  const i = key.indexOf("/");
+  return { provider: key.slice(0, i), model: key.slice(i + 1) };
 }
 
 /** Coding-agent CLIs (the user's own sign-in), then the OpenAI-compatible API. */
@@ -40,13 +50,13 @@ export function providerLabel(id: string): string {
 }
 
 export function modelLabel(statuses: Record<string, ProviderStatus | undefined>, ref: ModelRef): string {
-  if (!ref.model) return "Default";
+  if (!ref.model) return "Choose a model";
   return statuses[ref.provider]?.models.find((m) => m.value === ref.model)?.label ?? ref.model;
 }
 
 /** Whether AI features can run with these settings. */
 export function aiConfigured(s: AiSettings): boolean {
-  return isAgentProvider(s.provider) || (s.provider === "openai" && !!(s.apiKey || s.baseUrl));
+  return !!s.model && (isAgentProvider(s.provider) || (s.provider === "openai" && !!(s.apiKey || s.baseUrl)));
 }
 
 /** Map providers removed from Selekt onto their current equivalent. */

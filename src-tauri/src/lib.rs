@@ -3,6 +3,7 @@ mod app_db;
 mod commands;
 mod db;
 pub mod mcp_server;
+mod recorder;
 mod sqlite;
 mod types;
 
@@ -189,13 +190,16 @@ pub fn run() {
             commands::ai_assist_stream,
             commands::ai_quick_fix,
             commands::ai_tab_name,
+            commands::ai_chat_title,
             commands::ai_inline_edit,
             commands::ai_generate_sql,
             commands::get_schema_context,
             commands::get_completion_schema,
             commands::chat_create_session,
+            commands::chat_fork_session,
             commands::chat_get_active_session,
             commands::chat_list_sessions,
+            commands::chat_set_session_model,
             commands::chat_archive_session,
             commands::chat_delete_session,
             commands::chat_update_session_title,
@@ -219,6 +223,8 @@ pub fn run() {
             commands::save_stored_connection,
             commands::delete_stored_connection,
             commands::get_connection_password,
+            commands::connection_groups,
+            commands::set_connection_group,
             commands::get_app_setting,
             commands::set_app_setting,
             commands::get_workspace_state,

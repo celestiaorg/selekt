@@ -264,6 +264,10 @@ export interface AiTabNameRequest {
   base_url?: string;
 }
 
+export async function aiChatTitle(request: Omit<AiTabNameRequest, "sql"> & { message: string }): Promise<string> {
+  return invoke("ai_chat_title", { request });
+}
+
 export async function aiTabName(request: AiTabNameRequest): Promise<string> {
   return invoke("ai_tab_name", { request });
 }
@@ -393,8 +397,12 @@ export async function savedQueryDelete(id: string): Promise<void> {
 
 // ── Chat persistence ───────────────────────────────────────────────────
 
-export async function chatCreateSession(connectionId: string): Promise<ChatSession> {
-  return invoke("chat_create_session", { connectionId });
+export async function chatCreateSession(connectionId: string, modelId: string | null): Promise<ChatSession> {
+  return invoke("chat_create_session", { connectionId, modelId });
+}
+
+export async function chatForkSession(sessionId: string, messageUid: string): Promise<ChatSession> {
+  return invoke("chat_fork_session", { sessionId, messageUid });
 }
 
 export async function chatGetActiveSession(connectionId: string): Promise<ChatSession | null> {
@@ -403,6 +411,10 @@ export async function chatGetActiveSession(connectionId: string): Promise<ChatSe
 
 export async function chatListSessions(connectionId: string): Promise<ChatSession[]> {
   return invoke("chat_list_sessions", { connectionId });
+}
+
+export async function chatSetSessionModel(sessionId: string, modelId: string): Promise<void> {
+  return invoke("chat_set_session_model", { sessionId, modelId });
 }
 
 export async function chatArchiveSession(sessionId: string, archived = true): Promise<void> {
@@ -454,6 +466,16 @@ export async function deleteStoredConnection(id: string): Promise<void> {
 
 export async function getConnectionPassword(id: string): Promise<string> {
   return invoke("get_connection_password", { id });
+}
+
+/** Connection id → group name, for grouped connections only. */
+export async function getConnectionGroups(): Promise<Record<string, string>> {
+  return invoke("connection_groups");
+}
+
+/** Empty `group` ungroups the connection. */
+export async function setConnectionGroup(connectionId: string, group: string): Promise<void> {
+  return invoke("set_connection_group", { connectionId, group });
 }
 
 export async function getAppSetting(key: string): Promise<string | null> {

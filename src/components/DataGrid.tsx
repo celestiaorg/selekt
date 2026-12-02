@@ -54,6 +54,7 @@ import { AiIcon } from "@/lib/icons";
 import { formatSql, formatAndHighlightSql } from "@/lib/sql-highlight";
 import { toast } from "sonner";
 import { aiConfigured } from "@/lib/ai-providers";
+import { uuidv7 } from "@/lib/uuid";
 
 const PAGE = 1000;
 
@@ -739,7 +740,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
   const [focusInsertId, setFocusInsertId] = useState<string | null>(null);
 
   function stageInsert() {
-    const id = crypto.randomUUID();
+    const id = uuidv7();
     setPendingInserts((prev) => [...prev, { id, values: {} }]);
     setFocusInsertId(id);
   }

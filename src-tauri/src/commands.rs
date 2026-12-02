@@ -1133,7 +1133,11 @@ pub async fn apply_changes(
 
 // ─── AI Assistance (streaming) ───
 
-fn build_ai_prompts(request: &AiRequest) -> (String, String) {
+/// The system prompt stays the same while the user clicks around, so providers can
+/// cache it (and resumed sessions keep their cached prefix). What changes per turn
+/// (selected schema, open view/table, editor state) is returned as the turn's context,
+/// sent after the prompt via [`with_context`].
+fn build_ai_prompts(request: &AiRequest, active_table_detail: Option<&str>) -> (String, Option<String>) {
     let is_sqlite = request.db_type == "sqlite";
     let db_intro = if is_sqlite {
         "You are Selekt — an expert SQLite engineer, relational database designer, and \
@@ -1177,19 +1181,12 @@ fn build_ai_prompts(request: &AiRequest) -> (String, String) {
         request.schema_context
     );
 
-    if let Some(ref schema) = request.active_schema {
-        system_parts.push_str(&format!(
-            "\n\nThe user's currently selected schema is: {}. Use this as the default schema \
-             for list_tables, open_table, describe_table, and SQL queries unless they specify otherwise.",
-            schema
-        ));
-    }
-    if let Some(ref view) = request.active_view {
-        system_parts.push_str(&format!("\nThe user is currently viewing: {}", view));
-    }
-    if let Some(ref table) = request.active_table {
-        system_parts.push_str(&format!(" (table: {})", table));
-    }
+    system_parts.push_str(
+        "\n\nEach user message may end with a <context> block describing the app right now: \
+         the selected schema (the default schema for list_tables, open_table, describe_table, and \
+         SQL queries unless the user says otherwise), what they are viewing, and their current \
+         query, error, or results. It reflects the latest state and overrides earlier context.",
+    );
 
     system_parts.push_str(
         "\n\nTONE & STYLE — strict:\n\
@@ -1288,27 +1285,46 @@ fn build_ai_prompts(request: &AiRequest) -> (String, String) {
            for confirmation before running."
     );
 
-    let mut user_message = request.prompt.clone();
-    if let Some(ref query) = request.current_query {
-        if !query.is_empty() {
-            user_message = format!("{}\n\nCurrent query:\n```sql\n{}\n```", user_message, query);
-        }
+    fn set(v: &Option<String>) -> Option<&str> {
+        v.as_deref().filter(|v| !v.is_empty())
     }
-    if let Some(ref error) = request.error_message {
-        if !error.is_empty() {
-            user_message = format!("{}\n\nError message:\n{}", user_message, error);
-        }
+    let mut context = Vec::new();
+    if let Some(schema) = set(&request.active_schema) {
+        context.push(format!("Selected schema: {}", schema));
     }
-    if let Some(ref preview) = request.query_result_preview {
-        if !preview.is_empty() {
-            user_message = format!("{}\n\nCurrent query results (first rows):\n```\n{}\n```", user_message, preview);
-        }
+    match (set(&request.active_view), set(&request.active_table)) {
+        (Some(view), Some(table)) => context.push(format!("Viewing: {} (table: {})", view, table)),
+        (Some(view), None) => context.push(format!("Viewing: {}", view)),
+        (None, Some(table)) => context.push(format!("Viewing table: {}", table)),
+        (None, None) => {}
     }
-
-    (system_parts, user_message)
+    if let Some(detail) = active_table_detail {
+        context.push(format!("Active table detail (the table the user is viewing):\n{}", detail.trim()));
+    }
+    if let Some(query) = set(&request.current_query) {
+        context.push(format!("Current query:\n```sql\n{}\n```", query));
+    }
+    if let Some(error) = set(&request.error_message) {
+        context.push(format!("Error message:\n{}", error));
+    }
+    if let Some(preview) = set(&request.query_result_preview) {
+        context.push(format!("Current query results (first rows):\n```\n{}\n```", preview));
+    }
+    (system_parts, Some(context.join("\n\n")).filter(|c| !c.is_empty()))
 }
 
-/// Convert loaded LLM thread messages into OpenAI-compatible message format.
+/// The user message as sent: the prompt, then its `<context>` block. Replays rebuild it
+/// with this too, so the history matches what the provider saw byte for byte.
+fn with_context(prompt: &str, context: Option<&str>) -> String {
+    match context {
+        Some(c) => format!("{}\n\n<context>\n{}\n</context>", prompt, c),
+        None => prompt.to_string(),
+    }
+}
+
+/// Convert loaded LLM thread messages into OpenAI-compatible message format, rebuilt
+/// as they were sent (prompts with their `<context>`) so endpoint prefix caches hit.
+/// Thinking stays out: chat-completions endpoints don't take it back.
 fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Value> {
     let mut result = Vec::new();
     for msg in messages {
@@ -1325,14 +1341,15 @@ fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Val
                         }
                     }
                 } else {
-                    let text: String = msg.contents.iter().filter_map(|c| {
-                        if c.content_type == "text" {
-                            let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
-                            parsed["text"].as_str().map(|s| s.to_string())
-                        } else { None }
-                    }).collect::<Vec<_>>().join("\n");
+                    let field = |kind: &str| msg.contents.iter()
+                        .filter(|c| c.content_type == kind)
+                        .filter_map(|c| serde_json::from_str::<serde_json::Value>(&c.content).ok()?["text"].as_str().map(str::to_string))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let (text, context) = (field("text"), field("context"));
                     if !text.is_empty() {
-                        result.push(serde_json::json!({"role": "user", "content": text}));
+                        let content = with_context(&text, Some(context.as_str()).filter(|c| !c.is_empty()));
+                        result.push(serde_json::json!({"role": "user", "content": content}));
                     }
                 }
             }
@@ -1359,6 +1376,9 @@ fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Val
                         _ => {}
                     }
                 }
+                if text_parts.is_empty() && tool_calls.is_empty() {
+                    continue;
+                }
                 let mut entry = serde_json::json!({"role": "assistant"});
                 if !text_parts.is_empty() {
                     entry["content"] = serde_json::Value::String(text_parts.join("\n"));
@@ -1377,7 +1397,10 @@ fn history_to_openai(messages: &[LlmMessageWithContents]) -> Vec<serde_json::Val
 /// Convert loaded LLM thread messages into XML format for Claude CLI.
 fn history_to_claude_cli_xml(messages: &[LlmMessageWithContents]) -> String {
     if messages.is_empty() { return String::new(); }
-    let mut parts = vec!["<conversation_history>".to_string()];
+    let mut parts = vec![
+        "This conversation started earlier; continue from the history below. Do not re-greet.".to_string(),
+        "<conversation_history>".to_string(),
+    ];
     for msg in messages {
         parts.push(format!("<message role=\"{}\">", msg.role));
         for c in &msg.contents {
@@ -1404,6 +1427,17 @@ fn history_to_claude_cli_xml(messages: &[LlmMessageWithContents]) -> String {
     parts.join("\n")
 }
 
+/// The new message for a fresh provider session: the chat so far, then the message.
+/// A provider switch, a fork, or a lost provider session all land here.
+fn with_transcript(messages: &[LlmMessageWithContents], user_message: &str) -> String {
+    let history = history_to_claude_cli_xml(messages);
+    if history.is_empty() {
+        user_message.to_string()
+    } else {
+        format!("{}\n\n{}", history, user_message)
+    }
+}
+
 /// Helper to persist a message with content blocks to the app DB.
 fn persist_llm_message(
     app_db: &AppDb,
@@ -1413,7 +1447,7 @@ fn persist_llm_message(
     model_id: &str,
     contents: &[(String, serde_json::Value)], // (type, content_json)
 ) -> String {
-    let uid = uuid::Uuid::new_v4().to_string();
+    let uid = uuid::Uuid::now_v7().to_string();
     let msg = LlmMessage {
         uid: uid.clone(),
         session_id: session_id.to_string(),
@@ -1428,7 +1462,7 @@ fn persist_llm_message(
     };
     let content_rows: Vec<LlmMessageContent> = contents.iter().enumerate().map(|(i, (ctype, cjson))| {
         LlmMessageContent {
-            uid: uuid::Uuid::new_v4().to_string(),
+            uid: uuid::Uuid::now_v7().to_string(),
             message_uid: uid.clone(),
             idx: i as i64,
             content_type: ctype.clone(),
@@ -1441,11 +1475,19 @@ fn persist_llm_message(
     uid
 }
 
+/// Reasoning text in a chat-completions delta: `reasoning_content` (DeepSeek, Qwen,
+/// vLLM) or `reasoning` (OpenRouter, Ollama).
+fn reasoning_delta(delta: &serde_json::Value) -> Option<&str> {
+    delta["reasoning_content"].as_str().or_else(|| delta["reasoning"].as_str()).filter(|t| !t.is_empty())
+}
+
 /// Parse SSE-formatted byte stream, extracting text deltas and sending them via channel.
 async fn stream_sse(
     resp: &mut reqwest::Response,
     on_event: &Channel<AiStreamEvent>,
     full_content: &mut String,
+    usage: &mut crate::types::TokenUsage,
+    recorder: &crate::recorder::SharedRecorder,
     extract_field: fn(&serde_json::Value) -> Option<&str>,
 ) -> Result<(), String> {
     let mut buf = String::new();
@@ -1461,9 +1503,16 @@ async fn stream_sse(
                         continue;
                     }
                     if let Ok(json) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                        if json["usage"].is_object() {
+                            *usage += crate::types::TokenUsage::openai(&json["usage"]);
+                        }
+                        if let Some(t) = reasoning_delta(&json["choices"][0]["delta"]) {
+                            recorder.lock().unwrap().thinking(t);
+                        }
                         if let Some(text) = extract_field(&json) {
                             if !text.is_empty() {
                                 full_content.push_str(text);
+                                recorder.lock().unwrap().text(text);
                                 let _ = on_event.send(AiStreamEvent::Delta {
                                     content: text.to_string(),
                                 });
@@ -2102,6 +2151,7 @@ pub async fn ai_assist_stream(
     on_event: Channel<AiStreamEvent>,
     request: AiRequest,
 ) -> Result<(), String> {
+    let started = std::time::Instant::now();
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(120))
         .build()
@@ -2110,10 +2160,11 @@ pub async fn ai_assist_stream(
     // The AI uses list_tables / describe_table tools to discover column details.
     // If the user is viewing a specific table, include focused detail for that table + FK neighbors.
     let mut request = request;
+    let mut active_table_detail: Option<String> = None;
     if let Some(ref conn_id) = request.connection_id.clone() {
         let active_schema = request.active_schema.clone().unwrap_or_else(|| "public".to_string());
         let active_table = request.active_table.clone();
-        if let Ok(ctx) = async {
+        if let Ok((ctx, focused)) = async {
             let manager = db.lock().await;
             let conn = manager.get_conn(conn_id)?;
             drop(manager);
@@ -2126,7 +2177,7 @@ pub async fn ai_assist_stream(
                         let focused = if let Some(ref tbl) = t {
                             crate::sqlite::get_focused_schema_context(&c, &s, tbl).ok()
                         } else { None };
-                        Ok::<_, String>(build_lightweight_context(&listing, focused.as_deref()))
+                        Ok::<_, String>((build_lightweight_context(&listing), focused))
                     }).await.map_err(|e| e.to_string())?
                 }
                 DbConn::Postgres(client) => {
@@ -2134,22 +2185,25 @@ pub async fn ai_assist_stream(
                     let focused = if let Some(ref tbl) = active_table {
                         get_focused_schema_context(&client, &active_schema, tbl).await.ok()
                     } else { None };
-                    Ok(build_lightweight_context(&listing, focused.as_deref()))
+                    Ok((build_lightweight_context(&listing), focused))
                 }
             }
         }.await {
             request.schema_context = ctx;
+            active_table_detail = focused;
         }
     }
 
-    let (system_prompt, user_message) = build_ai_prompts(&request);
+    let (system_prompt, turn_context) = build_ai_prompts(&request, active_table_detail.as_deref());
+    let user_message = with_context(&request.prompt, turn_context.as_deref());
     let mut full_content = String::new();
+    let mut usage = crate::types::TokenUsage::default();
     let has_db = request.connection_id.is_some();
     let conn_id = request.connection_id.clone().unwrap_or_default();
     let session_id = request.session_id.clone().unwrap_or_default();
-    let model_id = request.model.clone().unwrap_or_default();
+    let model_id = format!("{}/{}", request.provider, request.model.as_deref().unwrap_or_default());
 
-    // Load thread history from DB and persist the new user message
+    // Load thread history from DB, then record this turn from the prompt on.
     let app_db: State<'_, AppDb> = app.state();
     let db_messages = if !session_id.is_empty() {
         app_db.load_thread_messages(&session_id).unwrap_or_default()
@@ -2157,19 +2211,38 @@ pub async fn ai_assist_stream(
         Vec::new()
     };
     let msg_idx = db_messages.last().map_or(0, |m| m.idx + 1);
-
     if !session_id.is_empty() {
-        persist_llm_message(
-            &app_db, &session_id, msg_idx, "user", &model_id,
-            &[("text".to_string(), serde_json::json!({"text": &request.prompt}))],
-        );
+        let _ = app_db.set_session_model(&session_id, &model_id);
     }
+    let recorder = {
+        let (app, session_id, model_id) = (app.clone(), session_id.clone(), model_id.clone());
+        crate::recorder::TurnRecorder::new(msg_idx, move |idx, role, blocks| {
+            if !session_id.is_empty() {
+                persist_llm_message(&app.state::<AppDb>(), &session_id, idx, role, &model_id, blocks);
+            }
+        })
+        .shared()
+    };
+    recorder.lock().unwrap().prompt(&request.prompt, turn_context.as_deref());
 
     let history = history_to_openai(&db_messages);
 
     log::info!("[AI] Starting stream: provider={}, has_db={}, history_len={}", request.provider, has_db, history.len());
 
-    let result: Result<(), String> = match request.provider.as_str() {
+    // Claude Code, Codex and the ACP agents keep the conversation themselves: resume
+    // the stored provider session when it is this provider's. Otherwise (first turn,
+    // provider switch, fork) start one and send the transcript. OpenAI-compatible
+    // endpoints get the full history every turn.
+    let provider = request.provider.clone();
+    let native = provider == "claude-cli" || crate::agents::is_generic_agent(&provider);
+    let stored_ref = if session_id.is_empty() { None } else { app_db.provider_session_ref(&session_id).ok().flatten() };
+    let mut resume: Option<String> = stored_ref.as_deref()
+        .and_then(|r| r.strip_prefix(provider.as_str())?.strip_prefix(':'))
+        .filter(|_| native)
+        .map(str::to_string);
+
+    let result: Result<Option<String>, String> = loop {
+    let attempt: Result<Option<String>, String> = match provider.as_str() {
         "claude-cli" => {
             run_claude_cli(
                 &app,
@@ -2180,34 +2253,41 @@ pub async fn ai_assist_stream(
                 &user_message,
                 &db_messages,
                 &mut full_content,
+                &mut usage,
                 has_db,
                 request.model.as_deref(),
-                &session_id,
-                &model_id,
+                resume.as_deref(),
+                &recorder,
             )
             .await
+            .map(Some)
         }
         p if crate::agents::is_generic_agent(p) => {
-            let history_xml = history_to_claude_cli_xml(&db_messages);
-            let prompt = if history_xml.is_empty() {
-                user_message.clone()
-            } else {
-                format!("{}\n\n{}", history_xml, user_message)
+            let (prompt, session) = match resume.as_deref() {
+                Some(id) => (user_message.clone(), crate::agents::Session::Resume(id)),
+                None => (with_transcript(&db_messages, &user_message), crate::agents::Session::Start),
             };
             let conn = has_db.then_some(conn_id.as_str());
-            run_agent(&app, p, request.model.as_deref(), conn, Some(&on_event), &system_prompt, &prompt)
+            run_agent(&app, p, request.model.as_deref(), conn, Some(&on_event), &system_prompt, &prompt, session, Some(&recorder))
                 .await
-                .map(|text| full_content.push_str(&text))
+                .map(|reply| {
+                    full_content.push_str(&reply.text);
+                    usage = reply.usage;
+                    reply.session
+                })
         }
         _ => {
+            let openai: Result<(), String> = {
             let base = request
                 .base_url
+                .clone()
                 .unwrap_or_else(|| "https://api.openai.com/v1".to_string());
             let model = request
                 .model
+                .clone()
                 .unwrap_or_else(|| "gpt-4o".to_string());
-            let mut messages = vec![serde_json::json!({"role": "system", "content": system_prompt})];
-            messages.extend(history);
+            let mut messages = vec![serde_json::json!({"role": "system", "content": &system_prompt})];
+            messages.extend(history.iter().cloned());
             messages.push(serde_json::json!({"role": "user", "content": user_message}));
 
             if has_db {
@@ -2220,7 +2300,8 @@ pub async fn ai_assist_stream(
                         "stream": true,
                         "messages": messages,
                         "tools": tools,
-                        "temperature": 0.3
+                        "temperature": 0.3,
+                        "stream_options": {"include_usage": true}
                     });
                     let mut resp = http
                         .post(format!("{}/chat/completions", base))
@@ -2255,16 +2336,23 @@ pub async fn ai_assist_stream(
                             let data = &line[6..];
                             if data == "[DONE]" { continue; }
                             let Ok(json) = serde_json::from_str::<serde_json::Value>(data) else { continue };
+                            if json["usage"].is_object() {
+                                usage += crate::types::TokenUsage::openai(&json["usage"]);
+                            }
 
                             let choice = &json["choices"][0];
                             if let Some(fr) = choice["finish_reason"].as_str() {
                                 finish_reason = fr.to_string();
                             }
                             let delta = &choice["delta"];
+                            if let Some(t) = reasoning_delta(delta) {
+                                recorder.lock().unwrap().thinking(t);
+                            }
                             if let Some(t) = delta["content"].as_str() {
                                 if !t.is_empty() {
                                     round_content.push_str(t);
                                     full_content.push_str(t);
+                                    recorder.lock().unwrap().text(t);
                                     let _ = on_event.send(AiStreamEvent::Delta { content: t.to_string() });
                                 }
                             }
@@ -2321,13 +2409,16 @@ pub async fn ai_assist_stream(
                                     log::warn!("[AI] Failed to parse tool input for '{}': {} (raw: '{}')", tool_name, e, args_str);
                                     serde_json::json!({})
                                 });
+                            recorder.lock().unwrap().tool_use(tool_call_id, tool_name, tool_input.clone());
                             let tool_start = std::time::Instant::now();
                             let tool_result = execute_tool(&app, &db, &conn_id, tool_name, &tool_input, &on_event).await;
                             let tool_elapsed = tool_start.elapsed().as_millis();
+                            let is_error = tool_result.is_err();
                             let result_text = tool_result.unwrap_or_else(|e| {
                                 log::error!("[AI] Tool '{}' failed after {}ms: {}", tool_name, tool_elapsed, e);
                                 format!("Error: {}", e)
                             });
+                            recorder.lock().unwrap().tool_result(tool_call_id, &result_text, is_error);
                             log::info!("[AI] Tool '{}' completed in {}ms (result: {} bytes)", tool_name, tool_elapsed, result_text.len());
                             let summary = truncate_utf8(&result_text, 200);
 
@@ -2359,7 +2450,8 @@ pub async fn ai_assist_stream(
                     "model": model,
                     "stream": true,
                     "messages": messages,
-                    "temperature": 0.3
+                    "temperature": 0.3,
+                    "stream_options": {"include_usage": true}
                 });
                 let mut resp = http
                     .post(format!("{}/chat/completions", base))
@@ -2372,30 +2464,43 @@ pub async fn ai_assist_stream(
                     let text = resp.text().await.unwrap_or_default();
                     return Err(format!("OpenAI API error: {}", text));
                 }
-                stream_sse(&mut resp, &on_event, &mut full_content, |json| {
+                stream_sse(&mut resp, &on_event, &mut full_content, &mut usage, &recorder, |json| {
                     json["choices"][0]["delta"]["content"].as_str()
                 }).await
             }
+            };
+            openai.map(|()| None)
         }
     };
+    match attempt {
+        // A provider session that is gone (deleted, expired, from another install) fails
+        // before producing anything: start a fresh one with the transcript instead.
+        Err(e) if resume.is_some() && full_content.is_empty() && recorder.lock().unwrap().idle() => {
+            log::warn!("[AI] Resuming the {} session failed ({}); starting fresh with the transcript", provider, e);
+            resume = None;
+            usage = Default::default();
+        }
+        other => break other,
+    }
+    };
+
+    recorder.lock().unwrap().flush();
 
     match result {
-        Ok(()) => {
+        Ok(provider_session) => {
+            if !session_id.is_empty() {
+                let r = provider_session.map(|id| format!("{}:{}", provider, id));
+                let _ = app_db.set_provider_session_ref(&session_id, r.as_deref());
+            }
             let sql = extract_sql_from_response(&full_content);
             log::info!("[AI] Stream finished successfully ({} chars, sql={})", full_content.len(), sql.is_some());
-
-            // Persist final assistant message if not already persisted by the tool loop
-            if !session_id.is_empty() && !full_content.is_empty() {
-                let current_count = app_db.get_message_count(&session_id).unwrap_or(0);
-                let last_db_msg = app_db.load_thread_messages(&session_id).ok()
-                    .and_then(|msgs| msgs.last().cloned());
-                let already_persisted = last_db_msg.as_ref()
-                    .map_or(false, |m| m.role == "assistant");
-                if !already_persisted {
-                    persist_llm_message(
-                        &app_db, &session_id, current_count, "assistant", &model_id,
-                        &[("text".to_string(), serde_json::json!({"text": &full_content}))],
-                    );
+            if !session_id.is_empty() {
+                // Turn totals go on the turn's last assistant message.
+                let last = app_db.load_thread_messages(&session_id).ok()
+                    .and_then(|m| m.into_iter().rev().find(|m| m.idx > msg_idx && m.role == "assistant"));
+                if let Some(m) = last {
+                    let _ = app_db.set_message_duration(&m.uid, started.elapsed().as_millis() as i64);
+                    let _ = app_db.update_message_usage(&m.uid, &usage);
                 }
             }
 
@@ -2532,6 +2637,25 @@ pub async fn ai_explain_plan(
 }
 
 // ─── AI Tab Naming (non-streaming) ───
+
+#[tauri::command]
+pub async fn ai_chat_title(request: AiChatTitleRequest) -> Result<String, String> {
+    let system_prompt = "You title chat conversations about a database. Given the user's first \
+         message, return ONLY a short title (2-6 words, no quotes, no trailing punctuation). \
+         Examples: 'Sales dashboard from report_demo', 'Slow orders query', 'Add index on users email'.";
+    let user_message = format!("Title this message:\n{}", truncate_utf8(&request.message, 4000));
+    let name = call_ai_simple(
+        &reqwest::Client::new(),
+        &request.provider,
+        &request.api_key,
+        request.model.as_deref(),
+        request.base_url.as_deref(),
+        system_prompt,
+        &user_message,
+    )
+    .await?;
+    Ok(name.trim().trim_matches('"').trim_matches('\'').trim().to_string())
+}
 
 #[tauri::command]
 pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
@@ -2723,7 +2847,7 @@ pub async fn ai_generate_sql(
                  containing \"sql\" and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
                 user_message
             );
-            let text = run_agent(&app, p, request.model.as_deref(), Some(conn_id.as_str()), None, &system_prompt, &prompt).await?;
+            let text = run_agent(&app, p, request.model.as_deref(), Some(conn_id.as_str()), None, &system_prompt, &prompt, crate::agents::Session::Ephemeral, None).await?.text;
             parse_generate_fallback(&text)
         }
 
@@ -2858,7 +2982,7 @@ async fn run_claude_cli_generate_sql(
                 connection_id: connection_id.to_string(),
                 on_event: noop_channel,
                 app_handle: app.clone(),
-                tool_results: std::sync::Mutex::new(Vec::new()),
+                recorder: None,
             },
         )
         .await
@@ -3017,7 +3141,7 @@ async fn call_ai_simple(
             call_claude_cli_simple(system_prompt, user_message, model).await
         }
         p if crate::agents::is_generic_agent(p) => {
-            crate::agents::run(p, model, system_prompt, user_message, None, None).await
+            crate::agents::run(p, model, system_prompt, user_message, None, None, crate::agents::Session::Ephemeral, None).await.map(|r| r.text)
         }
         _ => {
             let base = base_url.unwrap_or("https://api.openai.com/v1");
@@ -3056,9 +3180,11 @@ async fn run_agent(
     on_event: Option<&Channel<AiStreamEvent>>,
     system_prompt: &str,
     prompt: &str,
-) -> Result<String, String> {
+    session: crate::agents::Session<'_>,
+    recorder: Option<&crate::recorder::SharedRecorder>,
+) -> Result<crate::agents::Reply, String> {
     let Some(conn) = connection_id else {
-        return crate::agents::run(provider, model, system_prompt, prompt, None, on_event).await;
+        return crate::agents::run(provider, model, system_prompt, prompt, None, on_event, session, recorder).await;
     };
     let mcp_state: tauri::State<'_, McpServerState> = app.state();
     let conversations = mcp_state.conversations.clone();
@@ -3068,12 +3194,12 @@ async fn run_agent(
             connection_id: conn.to_string(),
             on_event: on_event.cloned().unwrap_or_else(|| Channel::new(|_| Ok(()))),
             app_handle: app.clone(),
-            tool_results: std::sync::Mutex::new(Vec::new()),
+            recorder: recorder.cloned(),
         },
     )
     .await;
     let url = format!("http://{}/mcp/{}", mcp_state.addr, key);
-    let result = crate::agents::run(provider, model, system_prompt, prompt, Some(&url), on_event).await;
+    let result = crate::agents::run(provider, model, system_prompt, prompt, Some(&url), on_event, session, recorder).await;
     unregister_conversation(&conversations, &key).await;
     result
 }
@@ -3255,11 +3381,13 @@ async fn run_claude_cli(
     user_message: &str,
     db_messages: &[LlmMessageWithContents],
     full_content: &mut String,
+    usage: &mut crate::types::TokenUsage,
     has_db: bool,
     model: Option<&str>,
-    session_id: &str,
-    model_id: &str,
-) -> Result<(), String> {
+    resume: Option<&str>,
+    recorder: &crate::recorder::SharedRecorder,
+) -> Result<String, String> {
+    let record = |f: &dyn Fn(&mut crate::recorder::TurnRecorder)| f(&mut recorder.lock().unwrap());
     let claude_path = find_claude_binary()?;
     log::info!("[AI] Claude CLI binary: {}", claude_path);
 
@@ -3275,7 +3403,7 @@ async fn run_claude_cli(
                 connection_id: connection_id.to_string(),
                 on_event: on_event.clone(),
                 app_handle: app.clone(),
-                tool_results: std::sync::Mutex::new(Vec::new()),
+                recorder: None,
             },
         )
         .await
@@ -3283,16 +3411,17 @@ async fn run_claude_cli(
         String::new()
     };
 
-    // Build user message with conversation history prepended
-    let history_xml = history_to_claude_cli_xml(&db_messages);
-    let effective_message = if history_xml.is_empty() {
-        user_message.to_string()
-    } else {
-        format!("{}\n\n{}", history_xml, user_message)
+    // A resumed session already holds the history; a new one gets the transcript.
+    let effective_message = match resume {
+        Some(_) => user_message.to_string(),
+        None => with_transcript(db_messages, user_message),
     };
+    let mut claude_session = resume.map(str::to_string)
+        .unwrap_or_else(|| uuid::Uuid::now_v7().to_string());
 
     let mut cmd = tokio::process::Command::new(&claude_path);
-    cmd.arg("-p")
+    cmd.current_dir(crate::agents::work_dir())
+        .arg("-p")
         .arg(&effective_message)
         .arg("--system-prompt")
         .arg(system_prompt)
@@ -3300,7 +3429,8 @@ async fn run_claude_cli(
         .arg("stream-json")
         .arg("--verbose")
         .arg("--include-partial-messages")
-        .arg("--no-session-persistence")
+        .arg(if resume.is_some() { "--resume" } else { "--session-id" })
+        .arg(&claude_session)
         .arg("--disable-slash-commands")
         .arg("--max-turns")
         .arg("50");
@@ -3341,8 +3471,10 @@ async fn run_claude_cli(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
 
-    log::info!("[AI] Spawning Claude CLI: {} -p <msg> --system-prompt <prompt> --output-format stream-json --no-session-persistence --disable-slash-commands --max-turns 50 --tools ''{}{}",
+    log::info!("[AI] Spawning Claude CLI: {} -p <msg> --system-prompt <prompt> --output-format stream-json {} {} --disable-slash-commands --max-turns 50 --tools ''{}{}",
         claude_path,
+        if resume.is_some() { "--resume" } else { "--session-id" },
+        claude_session,
         model.map(|m| format!(" --model {}", m)).unwrap_or_default(),
         if has_db { " ENABLE_TOOL_SEARCH=false --mcp-config <path> --strict-mcp-config --allowedTools mcp__selekt" } else { "" },
     );
@@ -3369,9 +3501,6 @@ async fn run_claude_cli(
     let mut lines = reader.lines();
 
     let mut last_error: Option<String> = None;
-    let app_db: tauri::State<'_, AppDb> = app.state();
-    let mut cli_msg_idx = db_messages.last().map_or(0, |m| m.idx + 1) + 1; // +1 because user msg already persisted
-    let mut last_tool_use_ids: Vec<String> = Vec::new();
 
     // Guards against the model narrating tool calls as raw `<function_calls>` XML
     // text (which happens when the MCP tools aren't available). The filter hides
@@ -3425,91 +3554,63 @@ async fn run_claude_cli(
             }
 
             "assistant" => {
-                if let Some(content) = json["message"]["content"].as_array() {
-                    let mut persist_blocks: Vec<(String, serde_json::Value)> = Vec::new();
-
-                    for block in content {
-                        match block["type"].as_str().unwrap_or("") {
-                            "text" => {
-                                if let Some(text) = block["text"].as_str() {
-                                    if !text.is_empty() {
-                                        assistant_text_full.push_str(text);
-                                        // Persist and (as a fallback) display only the prose,
-                                        // never the raw `<function_calls>` tool-call markup.
-                                        let (prose, _) = strip_tool_call_xml(text);
-                                        if !streamed_any_text && !prose.is_empty() {
-                                            full_content.push_str(&prose);
-                                            let _ = on_event.send(AiStreamEvent::Delta {
-                                                content: prose.clone(),
-                                            });
-                                        }
-                                        if !prose.trim().is_empty() {
-                                            persist_blocks.push(("text".to_string(), serde_json::json!({"text": prose})));
-                                        }
-                                    }
-                                }
+                // Each event carries complete blocks in stream order.
+                for block in json["message"]["content"].as_array().into_iter().flatten() {
+                    match block["type"].as_str().unwrap_or("") {
+                        "text" => {
+                            let text = block["text"].as_str().unwrap_or("");
+                            assistant_text_full.push_str(text);
+                            // Record and (as a fallback) display only the prose,
+                            // never the raw `<function_calls>` tool-call markup.
+                            let (prose, _) = strip_tool_call_xml(text);
+                            if !streamed_any_text && !prose.is_empty() {
+                                full_content.push_str(&prose);
+                                let _ = on_event.send(AiStreamEvent::Delta { content: prose.clone() });
                             }
-                            "thinking" => {
-                                let thinking = block["thinking"].as_str().unwrap_or("");
-                                let sig = block["signature"].as_str().unwrap_or("");
-                                if !thinking.is_empty() {
-                                    persist_blocks.push(("thinking".to_string(), serde_json::json!({"thinking": thinking, "signature": sig})));
-                                }
+                            if !prose.trim().is_empty() {
+                                record(&|r| r.text(&prose));
                             }
-                            "tool_use" => {
-                                let tool_name = block["name"].as_str().unwrap_or("unknown");
-                                let clean_name = tool_name
-                                    .strip_prefix("mcp__selekt__")
-                                    .unwrap_or(tool_name);
-                                let tool_id = block["id"].as_str().unwrap_or("");
-                                persist_blocks.push(("tool_use".to_string(), serde_json::json!({"id": tool_id, "name": clean_name, "input": block["input"]})));
-                            }
-                            "tool_result" => {
-                                let tool_use_id = block["tool_use_id"].as_str().unwrap_or("");
-                                let content_str = block["content"].as_str().map(|s| s.to_string()).unwrap_or_else(|| block["content"].to_string());
-                                persist_blocks.push(("tool_result".to_string(), serde_json::json!({"toolUseId": tool_use_id, "content": content_str, "isError": block["is_error"].as_bool().unwrap_or(false)})));
-                            }
-                            _ => {}
                         }
-                    }
-
-                    // Drain tool results captured by the MCP server, match to tool_use IDs by position
-                    if !session_id.is_empty() {
-                        let captured = {
-                            let convos = conversations.lock().await;
-                            convos.get(&mcp_key).and_then(|ctx| {
-                                ctx.tool_results.lock().ok().map(|mut buf| buf.drain(..).collect::<Vec<_>>())
-                            }).unwrap_or_default()
-                        };
-                        if !captured.is_empty() {
-                            last_tool_use_ids = persist_blocks.iter().filter_map(|(t, v)| {
-                                if t == "tool_use" { v["id"].as_str().map(|s| s.to_string()) } else { None }
-                            }).collect();
-                            let tool_use_ids = &last_tool_use_ids;
-                            let tr_blocks: Vec<(String, serde_json::Value)> = captured.iter().enumerate().map(|(i, tr)| {
-                                let matched_id = tool_use_ids.get(i).map(|s| s.as_str()).unwrap_or("");
-                                ("tool_result".to_string(), serde_json::json!({
-                                    "toolUseId": matched_id,
-                                    "name": tr.tool_name,
-                                    "content": tr.content,
-                                    "isError": tr.is_error
-                                }))
-                            }).collect();
-                            persist_llm_message(&app_db, session_id, cli_msg_idx, "user", "", &tr_blocks);
-                            cli_msg_idx += 1;
+                        "thinking" => {
+                            let thinking = block["thinking"].as_str().unwrap_or("");
+                            let sig = block["signature"].as_str().unwrap_or("");
+                            record(&|r| r.signed_thinking(thinking, sig));
                         }
+                        "redacted_thinking" => record(&|r| r.raw("redacted_thinking", serde_json::json!({"data": block["data"]}))),
+                        "tool_use" => {
+                            let name = block["name"].as_str().unwrap_or("unknown");
+                            let name = name.strip_prefix("mcp__selekt__").unwrap_or(name);
+                            record(&|r| r.tool_use(block["id"].as_str().unwrap_or(""), name, block["input"].clone()));
+                        }
+                        _ => {}
                     }
+                }
+            }
 
-                    if !persist_blocks.is_empty() && !session_id.is_empty() {
-                        persist_llm_message(&app_db, session_id, cli_msg_idx, "assistant", model_id, &persist_blocks);
-                        cli_msg_idx += 1;
+            "user" => {
+                // Tool results, keyed by the tool_use id they answer.
+                for block in json["message"]["content"].as_array().into_iter().flatten() {
+                    if block["type"] != "tool_result" {
+                        continue;
                     }
+                    let content = match &block["content"] {
+                        serde_json::Value::String(s) => s.clone(),
+                        serde_json::Value::Array(parts) => parts.iter()
+                            .filter_map(|p| p["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        other => other.to_string(),
+                    };
+                    let id = block["tool_use_id"].as_str().unwrap_or("");
+                    let is_error = block["is_error"].as_bool().unwrap_or(false);
+                    record(&|r| r.tool_result(id, &content, is_error));
                 }
             }
 
             "result" => {
                 let subtype = json["subtype"].as_str().unwrap_or("");
                 log::info!("[AI] Claude CLI result: subtype={}", subtype);
+                *usage += crate::types::TokenUsage::anthropic(&json["usage"]);
                 if subtype == "error" {
                     let error_msg = json["error"]
                         .as_str()
@@ -3525,28 +3626,6 @@ async fn run_claude_cli(
                         full_content.push_str(&prose);
                     }
                 }
-                // Drain any remaining tool results
-                if !session_id.is_empty() {
-                    let captured = {
-                        let convos = conversations.lock().await;
-                        convos.get(&mcp_key).and_then(|ctx| {
-                            ctx.tool_results.lock().ok().map(|mut buf| buf.drain(..).collect::<Vec<_>>())
-                        }).unwrap_or_default()
-                    };
-                    if !captured.is_empty() {
-                        let tr_blocks: Vec<(String, serde_json::Value)> = captured.iter().enumerate().map(|(i, tr)| {
-                            let matched_id = last_tool_use_ids.get(i).map(|s| s.as_str()).unwrap_or("");
-                            ("tool_result".to_string(), serde_json::json!({
-                                "toolUseId": matched_id,
-                                "name": tr.tool_name,
-                                "content": tr.content,
-                                "isError": tr.is_error
-                            }))
-                        }).collect();
-                        persist_llm_message(&app_db, session_id, cli_msg_idx, "user", "", &tr_blocks);
-                        cli_msg_idx += 1;
-                    }
-                }
             }
 
             "system" => {
@@ -3554,6 +3633,9 @@ async fn run_claude_cli(
                 let subtype = json["subtype"].as_str().unwrap_or("");
                 if subtype == "api_retry" {
                     let _ = on_event.send(AiStreamEvent::Thinking);
+                }
+                if let Some(id) = json["session_id"].as_str().filter(|_| subtype == "init") {
+                    claude_session = id.to_string();
                 }
             }
 
@@ -3578,10 +3660,9 @@ async fn run_claude_cli(
                 "[AI] Claude CLI narrated {} tool call(s) as text; executing directly (MCP tools were not used)",
                 text_tool_calls.len()
             );
-            let mut tu_blocks: Vec<(String, serde_json::Value)> = Vec::new();
-            let mut tr_blocks: Vec<(String, serde_json::Value)> = Vec::new();
-            for (i, (name, input)) in text_tool_calls.iter().enumerate() {
-                let tool_id = format!("txt-{}-{}", cli_msg_idx, i);
+            for (name, input) in &text_tool_calls {
+                let tool_id = format!("txt-{}", uuid::Uuid::now_v7());
+                record(&|r| r.tool_use(&tool_id, name, input.clone()));
                 let _ = on_event.send(AiStreamEvent::ToolCall {
                     name: name.clone(),
                     input: input.to_string(),
@@ -3593,13 +3674,7 @@ async fn run_claude_cli(
                     name: name.clone(),
                     summary: truncate_utf8(&result, 200),
                 });
-                tu_blocks.push(("tool_use".to_string(), serde_json::json!({"id": tool_id, "name": name, "input": input})));
-                tr_blocks.push(("tool_result".to_string(), serde_json::json!({"toolUseId": tool_id, "name": name, "content": truncate_utf8(&result, 2000), "isError": false})));
-            }
-            if !session_id.is_empty() {
-                persist_llm_message(&app_db, session_id, cli_msg_idx, "assistant", model_id, &tu_blocks);
-                cli_msg_idx += 1;
-                persist_llm_message(&app_db, session_id, cli_msg_idx, "user", "", &tr_blocks);
+                record(&|r| r.tool_result(&tool_id, &result, result.starts_with("Error: ")));
             }
         }
     }
@@ -3633,7 +3708,7 @@ async fn run_claude_cli(
         return Err(msg);
     }
 
-    Ok(())
+    Ok(claude_session)
 }
 
 /// Run a simple (non-streaming) Claude CLI call. Returns the text result.
@@ -3879,18 +3954,11 @@ async fn get_table_listing(
 }
 
 /// Combine a lightweight table listing with optional focused detail into a system prompt section.
-fn build_lightweight_context(listing: &str, focused: Option<&str>) -> String {
-    let mut ctx = format!(
+fn build_lightweight_context(listing: &str) -> String {
+    format!(
         "TABLES IN DATABASE (use describe_table for column details):\n{}\n",
         listing.trim()
-    );
-    if let Some(detail) = focused {
-        ctx.push_str(&format!(
-            "\nACTIVE TABLE DETAIL (the table the user is currently viewing):\n{}\n",
-            detail
-        ));
-    }
-    ctx
+    )
 }
 
 /// Focused schema context: full DDL for a specific table + its FK-related tables.
@@ -4004,9 +4072,20 @@ async fn get_focused_schema_context(
 pub async fn chat_create_session(
     app_db: State<'_, AppDb>,
     connection_id: String,
+    model_id: Option<String>,
 ) -> Result<crate::app_db::ChatSession, String> {
-    let id = uuid::Uuid::new_v4().to_string();
-    app_db.create_session(&id, &connection_id).map_err(|e| e.to_string())
+    let id = uuid::Uuid::now_v7().to_string();
+    app_db.create_session(&id, &connection_id, model_id.as_deref()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn chat_fork_session(
+    app_db: State<'_, AppDb>,
+    session_id: String,
+    message_uid: String,
+) -> Result<crate::app_db::ChatSession, String> {
+    let id = uuid::Uuid::now_v7().to_string();
+    app_db.fork_session(&id, &session_id, &message_uid).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -4023,6 +4102,15 @@ pub async fn chat_list_sessions(
     connection_id: String,
 ) -> Result<Vec<crate::app_db::ChatSession>, String> {
     app_db.list_sessions(&connection_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn chat_set_session_model(
+    app_db: State<'_, AppDb>,
+    session_id: String,
+    model_id: String,
+) -> Result<(), String> {
+    app_db.set_session_model(&session_id, &model_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -4515,7 +4603,7 @@ pub async fn ai_resolve_filter(
                  and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
                 user_message
             );
-            let text = crate::agents::run(p, request.model.as_deref(), &system_prompt, &prompt, None, None).await?;
+            let text = crate::agents::run(p, request.model.as_deref(), &system_prompt, &prompt, None, None, crate::agents::Session::Ephemeral, None).await?.text;
             parse_filter_fallback(&text)
         }
 
@@ -5558,7 +5646,7 @@ pub async fn history_record(
     is_error: bool,
     error_message: Option<String>,
 ) -> Result<(), String> {
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = uuid::Uuid::now_v7().to_string();
     app_db
         .record_history(
             &id,
@@ -5617,7 +5705,7 @@ pub async fn saved_query_create(
     sql: String,
     database: Option<String>,
 ) -> Result<crate::app_db::SavedQueryRow, String> {
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = uuid::Uuid::now_v7().to_string();
     app_db
         .save_query(&id, &connection_id, &name, &sql, database.as_deref())
         .map_err(|e| e.to_string())
@@ -5742,6 +5830,22 @@ pub async fn get_connection_password(id: String) -> Result<String, String> {
         Err(keyring::Error::NoEntry) => Err("No password stored".to_string()),
         Err(e) => Err(format!("Keychain error: {e}")),
     }
+}
+
+#[tauri::command]
+pub async fn connection_groups(
+    app_db: State<'_, AppDb>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    app_db.connection_groups().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_connection_group(
+    app_db: State<'_, AppDb>,
+    connection_id: String,
+    group: String,
+) -> Result<(), String> {
+    app_db.set_connection_group(&connection_id, &group).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -6182,5 +6286,80 @@ pub async fn save_text_file(
             Ok(true)
         }
         None => Ok(false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(schema: &str, table: Option<&str>) -> AiRequest {
+        AiRequest {
+            prompt: "count users".into(),
+            schema_context: "TABLES IN DATABASE: users".into(),
+            current_query: Some("select 1".into()),
+            error_message: None,
+            query_result_preview: Some(String::new()),
+            active_view: Some("content".into()),
+            active_table: table.map(Into::into),
+            active_schema: Some(schema.into()),
+            session_id: None,
+            connection_id: None,
+            provider: "claude-cli".into(),
+            api_key: String::new(),
+            model: None,
+            base_url: None,
+            db_type: "postgres".into(),
+        }
+    }
+
+    #[test]
+    fn system_prompt_ignores_what_the_user_is_viewing() {
+        let (sys_a, ctx_a) = build_ai_prompts(&request("public", Some("users")), Some("CREATE TABLE users ()"));
+        let (sys_b, ctx_b) = build_ai_prompts(&request("sales", None), None);
+        let (user_a, user_b) = (with_context("count users", ctx_a.as_deref()), with_context("count users", ctx_b.as_deref()));
+        assert_eq!(sys_a, sys_b, "cacheable across turns");
+        assert!(user_a.starts_with("count users\n\n<context>\nSelected schema: public\n\nViewing: content (table: users)"), "{user_a}");
+        assert!(user_a.contains("CREATE TABLE users ()") && user_a.contains("```sql\nselect 1\n```"));
+        assert!(!user_a.contains("results"), "empty fields are skipped");
+        assert!(user_b.contains("Selected schema: sales\n\nViewing: content\n\n"), "{user_b}");
+    }
+
+    #[test]
+    fn recorded_turn_replays_as_sent() {
+        let db = std::sync::Arc::new(AppDb::open(std::path::Path::new(":memory:")).unwrap());
+        db.save_connection(&crate::app_db::StoredConnection {
+            id: "c".into(), name: "n".into(), host: String::new(), port: 5432, database: String::new(),
+            username: String::new(), ssl_mode: "prefer".into(), color: None, db_type: "postgres".into(),
+            file_path: None, ssh_config: None,
+        }).unwrap();
+        db.create_session("s", "c", None).unwrap();
+        let sink_db = db.clone();
+        let mut r = crate::recorder::TurnRecorder::new(0, move |idx, role, blocks| {
+            persist_llm_message(&sink_db, "s", idx, role, "openai/m", blocks);
+        });
+        r.prompt("count users", Some("Selected schema: public"));
+        r.thinking("plan");
+        r.text("Checking.");
+        r.tool_use("call_1", "run_sql", serde_json::json!({"sql": "select count(*) from users"}));
+        r.tool_result("call_1", "42", false);
+        r.text("There are 42 users.");
+        drop(r);
+
+        let rows = db.load_thread_messages("s").unwrap();
+        let kinds: Vec<Vec<&str>> = rows.iter().map(|m| m.contents.iter().map(|c| c.content_type.as_str()).collect()).collect();
+        assert_eq!(kinds, [vec!["text", "context"], vec!["thinking", "text", "tool_use"], vec!["tool_result"], vec!["text"]]);
+
+        let openai = history_to_openai(&rows);
+        assert_eq!(openai[0]["content"], with_context("count users", Some("Selected schema: public")));
+        assert_eq!(openai[1]["content"], "Checking.");
+        assert_eq!(openai[1]["tool_calls"][0]["id"], "call_1");
+        assert_eq!(openai[2], serde_json::json!({"role": "tool", "tool_call_id": "call_1", "content": "42"}));
+        assert_eq!(openai[3]["content"], "There are 42 users.");
+        assert_eq!(openai.len(), 4);
+
+        let transcript = with_transcript(&rows, "next");
+        assert!(transcript.contains("count users") && transcript.contains("[Tool result: 42]"));
+        assert!(!transcript.contains("plan") && !transcript.contains("Selected schema"), "no thinking or stale context");
     }
 }

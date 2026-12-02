@@ -23,8 +23,8 @@ import {
   getConnectionPassword,
   startSshTunnel,
   stopSshTunnel,
-  getAppSetting,
-  setAppSetting,
+  getConnectionGroups,
+  setConnectionGroup,
 } from "@/lib/commands";
 import { ConnectionForm, ConnectionErrorBox } from "./ConnectionForm";
 import type { ConnectionConfig } from "@/lib/types";
@@ -69,17 +69,16 @@ export function ConnectionManager() {
   }, []);
 
   useEffect(() => {
-    getAppSetting("connection_groups").then((raw) => {
-      if (raw) try { setGroups(JSON.parse(raw)); } catch {}
-    });
+    getConnectionGroups().then(setGroups).catch((e) => toast.error(`Couldn't load connection groups: ${e}`));
   }, []);
 
   function updateGroup(connId: string, group: string) {
+    group = group.trim();
     const next = { ...groups };
     if (group) next[connId] = group;
     else delete next[connId];
     setGroups(next);
-    setAppSetting("connection_groups", JSON.stringify(next)).catch(() => {});
+    setConnectionGroup(connId, group).catch((e) => toast.error(`Couldn't save connection group: ${e}`));
   }
 
   function toggleGroupCollapse(name: string) {

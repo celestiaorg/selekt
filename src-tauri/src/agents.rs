@@ -10,7 +10,8 @@ use tauri::ipc::Channel;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-use crate::types::AiStreamEvent;
+use crate::recorder::SharedRecorder;
+use crate::types::{AiStreamEvent, TokenUsage};
 
 pub struct Agent {
     pub id: &'static str,
@@ -61,8 +62,9 @@ fn locate(id: &str) -> Result<(&'static Agent, String), String> {
     Ok((a, path))
 }
 
-/// Empty scratch dir the agents run in, so they never see a real project.
-fn work_dir() -> std::path::PathBuf {
+/// Empty scratch dir the agents run in, so they never see a real project. Claude Code
+/// and Codex file their sessions under it, so resumes must run here too.
+pub(crate) fn work_dir() -> std::path::PathBuf {
     let dir = std::env::temp_dir().join("selekt-agent");
     let _ = std::fs::create_dir_all(&dir);
     dir
@@ -74,7 +76,28 @@ fn send(on_event: Option<&Channel<AiStreamEvent>>, ev: AiStreamEvent) {
     }
 }
 
-/// Run one turn and return the agent's reply text. Deltas stream to `on_event`.
+/// Which provider-side session a turn runs in.
+#[derive(Debug, Clone, Copy)]
+pub enum Session<'a> {
+    /// A one-off call nothing will resume (titles, SQL generation).
+    Ephemeral,
+    /// A new session the next turn can resume.
+    Start,
+    /// Continue this provider session id.
+    Resume(&'a str),
+}
+
+pub struct Reply {
+    pub text: String,
+    pub usage: TokenUsage,
+    /// The provider session id to resume next turn (`None` for ephemeral turns).
+    pub session: Option<String>,
+}
+
+/// Run one turn. Deltas stream to `on_event`, and text and thinking go to `recorder`
+/// (tool calls reach it through the MCP server). A resumed session already holds the
+/// system prompt and history, so `prompt` is just the new message.
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     id: &str,
     model: Option<&str>,
@@ -82,17 +105,19 @@ pub async fn run(
     prompt: &str,
     mcp_url: Option<&str>,
     on_event: Option<&Channel<AiStreamEvent>>,
-) -> Result<String, String> {
+    session: Session<'_>,
+    recorder: Option<&SharedRecorder>,
+) -> Result<Reply, String> {
     let (a, path) = locate(id)?;
     let model = model.filter(|m| !m.trim().is_empty());
-    log::info!("[AI] Agent {} ({}) model={:?} mcp={}", id, path, model, mcp_url.is_some());
+    log::info!("[AI] Agent {} ({}) model={:?} mcp={} session={:?}", id, path, model, mcp_url.is_some(), session);
     match a.acp_args {
         Some(args) => {
-            let mut acp = Acp::spawn(a, &path, args, on_event.cloned())?;
-            let result = acp.turn(model, &format!("{}\n\n{}", system_prompt, prompt), mcp_url).await;
+            let mut acp = Acp::spawn(a, &path, args, on_event.cloned(), recorder.cloned())?;
+            let result = acp.turn(model, system_prompt, prompt, mcp_url, session).await;
             acp.finish(result).await
         }
-        None => run_codex(&path, model, system_prompt, prompt, mcp_url, on_event).await,
+        None => run_codex(&path, model, system_prompt, prompt, mcp_url, on_event, session, recorder).await,
     }
 }
 
@@ -109,12 +134,26 @@ async fn run_codex(
     prompt: &str,
     mcp_url: Option<&str>,
     on_event: Option<&Channel<AiStreamEvent>>,
-) -> Result<String, String> {
+    session: Session<'_>,
+    recorder: Option<&SharedRecorder>,
+) -> Result<Reply, String> {
+    let record = |f: &dyn Fn(&mut crate::recorder::TurnRecorder)| {
+        if let Some(r) = recorder {
+            f(&mut r.lock().unwrap());
+        }
+    };
     let mut cmd = Command::new(path);
-    cmd.args(["exec", "--json", "--skip-git-repo-check", "--ephemeral", "-s", "read-only"])
-        .arg("-C").arg(work_dir())
-        .args(["-c", r#"approval_policy="never""#])
+    cmd.arg("exec");
+    if let Session::Resume(_) = session {
+        // `exec resume` takes no -s/-C: the sandbox goes through config, the cwd through spawn.
+        cmd.arg("resume");
+    }
+    cmd.args(["--json", "--skip-git-repo-check"])
+        .args(["-c", r#"sandbox_mode="read-only""#, "-c", r#"approval_policy="never""#])
         .arg("-c").arg(format!("developer_instructions={}", toml_str(system_prompt)));
+    if let Session::Ephemeral = session {
+        cmd.arg("--ephemeral");
+    }
     if let Some(m) = model {
         cmd.arg("-m").arg(m);
     }
@@ -122,12 +161,21 @@ async fn run_codex(
         cmd.arg("-c").arg(format!("mcp_servers.selekt.url={}", toml_str(url)))
             .args(["-c", r#"mcp_servers.selekt.default_tools_approval_mode="approve""#]);
     }
-    cmd.arg("--").arg(prompt);
+    cmd.arg("--");
+    if let Session::Resume(id) = session {
+        cmd.arg(id);
+    }
+    cmd.arg(prompt);
     let mut child = spawn(cmd, std::process::Stdio::null())?;
     let stderr = drain_stderr(&mut child);
     let mut lines = BufReader::new(child.stdout.take().ok_or("no stdout")?).lines();
 
     let mut text = String::new();
+    let mut usage = TokenUsage::default();
+    let mut thread = match session {
+        Session::Resume(id) => Some(id.to_string()),
+        _ => None,
+    };
     let mut error: Option<String> = None;
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
         let Ok(ev) = serde_json::from_str::<Value>(&line) else { continue };
@@ -140,13 +188,22 @@ async fn run_codex(
                     chunk.insert_str(0, sep);
                 }
                 text.push_str(&chunk);
+                record(&|r| r.text(&chunk));
                 send(on_event, AiStreamEvent::Delta { content: chunk });
             }
             ("item.started", "reasoning") => send(on_event, AiStreamEvent::Thinking),
+            ("item.completed", "reasoning") => {
+                let thought = item["text"].as_str().unwrap_or("").to_string();
+                record(&|r| r.thinking(&thought));
+            }
+            ("thread.started", _) => thread = ev["thread_id"].as_str().map(str::to_string).or(thread),
             ("turn.failed", _) => error = ev["error"]["message"].as_str().map(str::to_string),
             // Transient stream errors are retried; only the turn's outcome counts.
             ("error", _) => error = ev["message"].as_str().map(str::to_string),
-            ("turn.completed", _) => error = None,
+            ("turn.completed", _) => {
+                error = None;
+                usage += TokenUsage::codex(&ev["usage"]);
+            }
             _ => {}
         }
     }
@@ -158,7 +215,8 @@ async fn run_codex(
     if !status.success() {
         return Err(format!("Codex exited with {}: {}", status, stderr.trim()));
     }
-    Ok(text)
+    let session = if let Session::Ephemeral = session { None } else { thread };
+    Ok(Reply { text, usage, session })
 }
 
 fn spawn(mut cmd: Command, stdin: std::process::Stdio) -> Result<Child, String> {
@@ -194,6 +252,9 @@ struct Acp {
     next_id: u64,
     text: String,
     on_event: Option<Channel<AiStreamEvent>>,
+    /// `session/load` replays the old conversation as updates; they are not this turn's.
+    replaying: bool,
+    recorder: Option<SharedRecorder>,
 }
 
 /// Selekt's MCP tool names, used to auto-approve only Selekt tool calls.
@@ -211,6 +272,7 @@ impl Acp {
         path: &str,
         args: &[&str],
         on_event: Option<Channel<AiStreamEvent>>,
+        recorder: Option<SharedRecorder>,
     ) -> Result<Self, String> {
         let mut cmd = Command::new(path);
         cmd.args(args);
@@ -225,7 +287,7 @@ impl Acp {
         let stdin = child.stdin.take().ok_or("no stdin")?;
         let stderr = drain_stderr(&mut child);
         let lines = BufReader::new(child.stdout.take().ok_or("no stdout")?).lines();
-        Ok(Self { agent, child, stdin, lines, stderr, next_id: 0, text: String::new(), on_event })
+        Ok(Self { agent, child, stdin, lines, stderr, next_id: 0, text: String::new(), on_event, replaying: false, recorder })
     }
 
     async fn write(&mut self, msg: Value) -> Result<(), String> {
@@ -263,14 +325,25 @@ impl Acp {
     }
 
     fn on_update(&mut self, update: &Value) {
+        if self.replaying {
+            return;
+        }
         match update["sessionUpdate"].as_str() {
             Some("agent_message_chunk") => {
                 if let Some(t) = update["content"]["text"].as_str() {
                     self.text.push_str(t);
+                    if let Some(r) = &self.recorder {
+                        r.lock().unwrap().text(t);
+                    }
                     send(self.on_event.as_ref(), AiStreamEvent::Delta { content: t.to_string() });
                 }
             }
-            Some("agent_thought_chunk") => send(self.on_event.as_ref(), AiStreamEvent::Thinking),
+            Some("agent_thought_chunk") => {
+                if let (Some(r), Some(t)) = (&self.recorder, update["content"]["text"].as_str()) {
+                    r.lock().unwrap().thinking(t);
+                }
+                send(self.on_event.as_ref(), AiStreamEvent::Thinking)
+            }
             _ => {}
         }
     }
@@ -308,9 +381,42 @@ impl Acp {
         }
     }
 
-    async fn turn(&mut self, model: Option<&str>, text: &str, mcp_url: Option<&str>) -> Result<(), String> {
+    /// Reopens `id` with `session/resume`, else `session/load` (its replay muted).
+    async fn reopen_session(&mut self, init: &Value, id: &str, mcp_url: Option<&str>) -> Result<Value, String> {
+        let servers: Vec<Value> = mcp_url
+            .map(|url| json!({"type": "http", "name": "selekt", "url": url, "headers": []}))
+            .into_iter().collect();
+        let params = json!({"sessionId": id, "cwd": work_dir(), "mcpServers": servers});
+        let caps = &init["agentCapabilities"];
+        let mut session = if caps["sessionCapabilities"]["resume"].is_object() {
+            self.request("session/resume", params).await?
+        } else if caps["loadSession"].as_bool() == Some(true) {
+            self.replaying = true;
+            let loaded = self.request("session/load", params).await;
+            self.replaying = false;
+            loaded?
+        } else {
+            return Err(format!("{} cannot resume sessions", self.agent.bin));
+        };
+        if !session["sessionId"].is_string() {
+            session["sessionId"] = json!(id);
+        }
+        Ok(session)
+    }
+
+    async fn turn(
+        &mut self,
+        model: Option<&str>,
+        system_prompt: &str,
+        prompt: &str,
+        mcp_url: Option<&str>,
+        want: Session<'_>,
+    ) -> Result<(TokenUsage, String), String> {
         let init = self.initialize().await?;
-        let session = self.new_session(&init, mcp_url, true).await?;
+        let (session, text) = match want {
+            Session::Resume(id) => (self.reopen_session(&init, id, mcp_url).await?, prompt.to_string()),
+            _ => (self.new_session(&init, mcp_url, true).await?, format!("{}\n\n{}", system_prompt, prompt)),
+        };
         let sid = session["sessionId"].clone();
         if let Some(m) = model {
             match model_option(&session) {
@@ -325,18 +431,20 @@ impl Acp {
                 _ => {}
             }
         }
-        self.request("session/prompt", json!({
+        let done = self.request("session/prompt", json!({
             "sessionId": sid,
             "prompt": [{"type": "text", "text": text}],
         })).await?;
-        Ok(())
+        // Grok reports usage only under `_meta`.
+        let usage = if done["usage"].is_object() { &done["usage"] } else { &done["_meta"]["usage"] };
+        Ok((TokenUsage::acp(usage), sid.as_str().unwrap_or_default().to_string()))
     }
 
-    async fn finish(mut self, result: Result<(), String>) -> Result<String, String> {
+    async fn finish(mut self, result: Result<(TokenUsage, String), String>) -> Result<Reply, String> {
         let _ = self.child.kill().await;
         let stderr = self.stderr.await.unwrap_or_default();
         match result {
-            Ok(()) => Ok(self.text),
+            Ok((usage, sid)) => Ok(Reply { text: self.text, usage, session: Some(sid).filter(|s| !s.is_empty()) }),
             Err(e) => {
                 if !stderr.trim().is_empty() {
                     log::warn!("[AI] {} stderr: {}", self.agent.bin, stderr.trim());
@@ -511,7 +619,7 @@ fn truncate(s: &str, max: usize) -> String {
 async fn models(id: &str) -> Result<Vec<AgentModel>, String> {
     let (a, path) = locate(id)?;
     let Some(args) = a.acp_args else { return Ok(Vec::new()) };
-    let mut acp = Acp::spawn(a, &path, args, None)?;
+    let mut acp = Acp::spawn(a, &path, args, None, None)?;
     let probe = async {
         let init = acp.initialize().await?;
         acp.new_session(&init, None, false).await
@@ -599,8 +707,26 @@ mod tests {
                 "Reply with exactly: pong"
             };
             let model = std::env::var("SELEKT_TEST_MODEL").ok();
-            let out = super::run(a.id, model.as_deref(), "Be terse.", prompt, mcp.as_deref(), None).await;
-            println!("{}: {:?}", a.id, out);
+            let log: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+            let sink = log.clone();
+            let rec = crate::recorder::TurnRecorder::new(0, move |_, role, blocks| {
+                sink.lock().unwrap().push(format!("{role}: {}", serde_json::to_string(blocks).unwrap()));
+            }).shared();
+            let first = super::run(a.id, model.as_deref(), "Be terse.", prompt, mcp.as_deref(), None, super::Session::Start, Some(&rec)).await;
+            rec.lock().unwrap().flush();
+            println!("{} recorded: {:?}", a.id, log.lock().unwrap());
+            let first = match first {
+                Ok(r) => r,
+                Err(e) => { println!("{}: {e}", a.id); continue; }
+            };
+            println!("{}: {:?} {:?} session={:?}", a.id, first.text, first.usage, first.session);
+            let Some(sid) = first.session.as_deref() else { continue };
+            let again = super::run(a.id, model.as_deref(), "Be terse.", "What exactly did you reply last time?",
+                mcp.as_deref(), None, super::Session::Resume(sid), None).await;
+            println!("{} resumed: {:?}", a.id, again.map(|r| (r.text, r.usage, r.session)));
+            let gone = super::run(a.id, model.as_deref(), "Be terse.", "hi", mcp.as_deref(), None,
+                super::Session::Resume("00000000-0000-7000-8000-000000000000"), None).await;
+            println!("{} missing session: {:?}", a.id, gone.map(|r| r.text));
         }
     }
 }

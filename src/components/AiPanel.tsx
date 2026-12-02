@@ -18,7 +18,7 @@ import {
   ChartBar,
   Paperclip,
   FileText,
-  FloppyDisk,
+  GitFork,
 } from "@phosphor-icons/react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -28,6 +28,8 @@ import {
   aiAssistStream,
   executeQuery,
   aiTabName,
+  aiChatTitle,
+  chatUpdateSessionTitle,
   readAttachment,
   type AiStreamEvent,
   type AttachmentFile,
@@ -35,15 +37,18 @@ import {
   chatCreateSession,
   chatGetMessages,
   chatArchiveSession,
+  chatSetSessionModel,
   chatDeleteSession,
-  saveTextFile,
+  chatForkSession,
 } from "@/lib/commands";
 import type { AiMessage, ChatSession, LlmContentBlock, LlmMessageWithContents } from "@/lib/types";
 import { AiIcon } from "@/lib/icons";
 import { highlightSql } from "@/lib/sql-highlight";
 import { toast } from "sonner";
-import { aiConfigured } from "@/lib/ai-providers";
+import { aiConfigured, modelRefKey, parseModelRef, type ModelRef } from "@/lib/ai-providers";
 import { ModelPicker } from "@/components/ModelPicker";
+import { ScrambleTitle } from "@/components/TabBar";
+import { uuidv7 } from "@/lib/uuid";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -309,14 +314,51 @@ function dbMsgToAiMsg(row: LlmMessageWithContents): AiMessage {
     inputTokens: row.input_tokens || undefined,
     outputTokens: row.output_tokens || undefined,
     timestamp: new Date(row.created_at).getTime(),
+    durationMs: row.duration_ms ?? undefined,
   };
 }
 
 let restoringFor: string | null = null;
 
-function chatTitle(chat: Chat): string {
-  const first = chat.messages.find((m) => m.role === "user");
-  return (first && getBlockText(first).trim()) || "New chat";
+function createSession(connId: string): Promise<ChatSession> {
+  const { provider, model } = useStore.getState().aiSettings;
+  return chatCreateSession(connId, model ? modelRefKey({ provider, model }) : null);
+}
+
+/** Opens a new chat holding `chatId`'s history through the end of its `turn`-th prompt. */
+async function forkChat(chatId: string, turn: number) {
+  try {
+    const rows = await chatGetMessages(chatId);
+    let end = 0, prompts = 0;
+    for (const r of rows) {
+      if (r.role === "user" && r.contents.some((c) => c.content_type === "text") && ++prompts > turn) break;
+      end++;
+    }
+    const s = await chatForkSession(chatId, rows[end - 1].uid);
+    useStore.getState().openChat(s.id, {
+      messages: mergeToolResultMessages(rows.slice(0, end).map(dbMsgToAiMsg)),
+      model: sessionModel(s),
+      title: s.title,
+    });
+  } catch (e) {
+    toast.error(`Couldn't fork chat: ${e}`);
+  }
+}
+
+function sessionModel(s: ChatSession): ModelRef | null {
+  return s.model_id ? parseModelRef(s.model_id) : null;
+}
+
+/** First few words of the prompt, until the AI title arrives. */
+function promptTitle(prompt: string): string {
+  const text = prompt.trim().replace(/\s+/g, " ");
+  const short = text.split(" ").slice(0, 8).join(" ").slice(0, 60).trimEnd();
+  return short.length < text.length ? `${short}…` : short;
+}
+
+function saveChatTitle(id: string, title: string) {
+  useStore.getState().patchChat(id, { title });
+  chatUpdateSessionTitle(id, title).catch((e) => toast.error(`Couldn't save chat title: ${e}`));
 }
 
 export function AiPanel() {
@@ -328,11 +370,13 @@ export function AiPanel() {
   const openChat = useStore((s) => s.openChat);
   const closeChat = useStore((s) => s.closeChat);
   const setAiPanelOpen = useStore((s) => s.setAiPanelOpen);
+  const [renaming, setRenaming] = useState<string | null>(null);
 
   const newChat = useCallback(async () => {
     if (!connId) return;
     try {
-      openChat((await chatCreateSession(connId)).id);
+      const s = await createSession(connId);
+      openChat(s.id, { model: sessionModel(s) });
     } catch (e) {
       toast.error(`Couldn't start a chat: ${e}`);
     }
@@ -346,7 +390,7 @@ export function AiPanel() {
     (async () => {
       try {
         const open = (await chatListSessions(connId)).filter((s) => !s.is_archived);
-        if (open.length === 0) open.push(await chatCreateSession(connId));
+        if (open.length === 0) open.push(await createSession(connId));
         const loaded = await Promise.all(
           open.map(async (s) =>
             s.message_count > 0 ? mergeToolResultMessages((await chatGetMessages(s.id)).map(dbMsgToAiMsg)) : [],
@@ -356,7 +400,7 @@ export function AiPanel() {
         if (st.activeConnectionId !== connId || st.chatOrder.length > 0) return;
         const byCreated = open.map((s, i) => ({ s, messages: loaded[i] }))
           .sort((a, b) => a.s.created_at.localeCompare(b.s.created_at));
-        for (const { s, messages } of byCreated) openChat(s.id, { messages });
+        for (const { s, messages } of byCreated) openChat(s.id, { messages, model: sessionModel(s), title: s.title });
         setActive(open[0].id);
       } catch (e) {
         console.warn("[Selekt] Failed to load chat sessions:", e);
@@ -378,7 +422,7 @@ export function AiPanel() {
           {chatOrder.map((id) => {
             const chat = chats[id];
             const active = id === activeId;
-            const title = chatTitle(chat);
+            const title = chat.title || "New chat";
             return (
               <div
                 key={id}
@@ -393,7 +437,32 @@ export function AiPanel() {
                 {chat.busy
                   ? <CircleNotch size={12} className="animate-spin text-accent shrink-0" />
                   : <AiIcon size={12} weight={active ? "fill" : "regular"} className={`shrink-0 ${active ? "text-accent" : ""}`} />}
-                <span className="text-body max-w-[140px] truncate font-medium">{title}</span>
+                {renaming === id ? (
+                  <input
+                    autoFocus
+                    defaultValue={chat.title ?? ""}
+                    aria-label="Chat title"
+                    onFocus={(e) => e.currentTarget.select()}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") e.currentTarget.value = chat.title ?? "";
+                      if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+                    }}
+                    onBlur={(e) => {
+                      const t = e.currentTarget.value.trim();
+                      if (t && t !== chat.title) saveChatTitle(id, t);
+                      setRenaming(null);
+                    }}
+                    className="text-body w-[140px] font-medium bg-transparent outline-none border-b border-accent"
+                  />
+                ) : (
+                  <span
+                    className="text-body max-w-[140px] truncate font-medium"
+                    onDoubleClick={() => setRenaming(id)}
+                  >
+                    <ScrambleTitle title={title} />
+                  </span>
+                )}
                 <button
                   type="button"
                   aria-label={`Close ${title}`}
@@ -443,12 +512,12 @@ function ChatHistoryMenu({ connId }: { connId: string }) {
     }
   }
 
-  async function reopen(id: string) {
+  async function reopen(s: ChatSession) {
     setSessions(null);
     try {
-      const messages = mergeToolResultMessages((await chatGetMessages(id)).map(dbMsgToAiMsg));
-      await chatArchiveSession(id, false);
-      openChat(id, { messages });
+      const messages = mergeToolResultMessages((await chatGetMessages(s.id)).map(dbMsgToAiMsg));
+      await chatArchiveSession(s.id, false);
+      openChat(s.id, { messages, model: sessionModel(s), title: s.title });
     } catch (e) {
       toast.error(`Couldn't reopen chat: ${e}`);
     }
@@ -485,7 +554,7 @@ function ChatHistoryMenu({ connId }: { connId: string }) {
               ) : sessions.map((s) => (
                 <div
                   key={s.id}
-                  onClick={() => reopen(s.id)}
+                  onClick={() => reopen(s)}
                   className="group/row flex items-start gap-2 px-2.5 py-1.5 cursor-pointer text-text-2 hover:text-text hover:bg-hover transition-colors"
                 >
                   <div className="flex-1 min-w-0">
@@ -513,7 +582,7 @@ function ChatHistoryMenu({ connId }: { connId: string }) {
   );
 }
 
-const NO_CHAT: Chat = { messages: [], busy: false, model: null, draft: "" };
+const NO_CHAT: Chat = { messages: [], busy: false, model: null, draft: "", title: null };
 
 function ChatView({ chatId }: { chatId: string }) {
   const chat = useStore((s) => s.chats[chatId]) ?? NO_CHAT;
@@ -526,7 +595,10 @@ function ChatView({ chatId }: { chatId: string }) {
   const addMsg = useCallback((m: AiMessage) => addAiMessage(chatId, m), [addAiMessage, chatId]);
   const updateMsg = useCallback((id: string, p: Partial<AiMessage>) => updateAiMessage(chatId, id, p), [updateAiMessage, chatId]);
   const setBusy = useCallback((b: boolean) => patchChat(chatId, { busy: b }), [patchChat, chatId]);
-  const setChatModel = useCallback((model: Chat["model"]) => patchChat(chatId, { model }), [patchChat, chatId]);
+  const setChatModel = useCallback((model: ModelRef) => {
+    patchChat(chatId, { model });
+    chatSetSessionModel(chatId, modelRefKey(model)).catch((e) => toast.error(`Couldn't save chat model: ${e}`));
+  }, [patchChat, chatId]);
   const defaultSettings = useStore((s) => s.aiSettings);
   const settings = useMemo(
     () => (chatModel ? { ...defaultSettings, ...chatModel } : defaultSettings),
@@ -707,7 +779,7 @@ function ChatView({ chatId }: { chatId: string }) {
       const sessionId = chatId;
 
       const userMsg: AiMessage = {
-        id: crypto.randomUUID(),
+        id: uuidv7(),
         role: "user",
         blocks: [{ type: "text", text: prompt }],
         attachments: attached.length > 0
@@ -716,12 +788,28 @@ function ChatView({ chatId }: { chatId: string }) {
         timestamp: Date.now(),
       };
       addMsg(userMsg);
+      const initialTitle = useStore.getState().chats[chatId]?.title ? null : promptTitle(prompt);
+      if (initialTitle) {
+        saveChatTitle(chatId, initialTitle);
+        aiChatTitle({
+          message: prompt,
+          provider: settings.provider,
+          api_key: settings.apiKey || "",
+          model: settings.model || undefined,
+          base_url: settings.baseUrl || undefined,
+        })
+          .then((t) => {
+            // Skip if the user renamed the chat while the title was generating.
+            if (t && useStore.getState().chats[chatId]?.title === initialTitle) saveChatTitle(chatId, t);
+          })
+          .catch((e) => console.warn("[Selekt AI] Chat title failed:", e));
+      }
       setInput("");
       setAttachments([]);
       setBusy(true);
       setTimeout(scrollToLatestUserMsg, 0);
 
-      const assistantId = crypto.randomUUID();
+      const assistantId = uuidv7();
       const assistantMsg: AiMessage = { id: assistantId, role: "assistant", blocks: [], timestamp: Date.now() };
       addMsg(assistantMsg);
 
@@ -820,6 +908,7 @@ function ChatView({ chatId }: { chatId: string }) {
         }
         updateMsg(assistantId, { blocks: [...blocks], thinking: false });
       } finally {
+        updateMsg(assistantId, { durationMs: Date.now() - assistantMsg.timestamp });
         setBusy(false);
         if (pinnedRef.current) setTimeout(scrollToBottom, 50);
       }
@@ -898,29 +987,39 @@ function ChatView({ chatId }: { chatId: string }) {
             </div>
           ) : (
             <div className="px-4 py-4 space-y-4">
-              {messages.map((m, i) => {
-                const isStreaming = busy && m.role === "assistant" && i === messages.length - 1;
-                return (
-                  <ConversationEntry
-                    key={m.id}
-                    message={m}
-                    isFirstInTurn={m.role === "user" && i > 0}
-                    streaming={isStreaming}
-                    onInsert={(sql) => {
-                      setQueryText(sql);
-                      toast.success("Inserted into editor");
-                    }}
-                    onCopy={(sql) => {
-                      navigator.clipboard.writeText(sql);
-                      toast.success("Copied");
-                    }}
-                    onRun={(sql) => {
-                      handleUiAction("run_sql", { sql });
-                    }}
-                    onContinue={m.toolLimitHit && !busy ? () => askAI("Continue from where you left off.") : undefined}
-                  />
-                );
-              })}
+              {/* One wrapper per turn so each sticky user message unsticks when its turn scrolls past */}
+              {messages.reduce<{ m: (typeof messages)[number]; i: number }[][]>((turns, m, i) => {
+                if (m.role === "user" || turns.length === 0) turns.push([]);
+                turns[turns.length - 1].push({ m, i });
+                return turns;
+              }, []).map((turn) => (
+                <div key={turn[0].m.id} className="space-y-4">
+                  {turn.map(({ m, i }) => {
+                  const isStreaming = busy && m.role === "assistant" && i === messages.length - 1;
+                  return (
+                    <ConversationEntry
+                      key={m.id}
+                      message={m}
+                      isFirstInTurn={m.role === "user" && i > 0}
+                      streaming={isStreaming}
+                      onInsert={(sql) => {
+                        setQueryText(sql);
+                        toast.success("Inserted into editor");
+                      }}
+                      onCopy={(sql) => {
+                        navigator.clipboard.writeText(sql);
+                        toast.success("Copied");
+                      }}
+                      onRun={(sql) => {
+                        handleUiAction("run_sql", { sql });
+                      }}
+                      onContinue={m.toolLimitHit && !busy ? () => askAI("Continue from where you left off.") : undefined}
+                      onFork={busy ? undefined : () => forkChat(chatId, messages.slice(0, i).filter((p) => p.role === "user").length)}
+                    />
+                  );
+                  })}
+                </div>
+              ))}
               {busy && messages[messages.length - 1]?.blocks.length === 0 && !messages[messages.length - 1]?.thinking && (
                 <div className="flex items-center gap-2 text-text-3 text-body pl-4">
                   <CircleNotch size={12} className="animate-spin text-accent" />
@@ -982,17 +1081,22 @@ function ChatView({ chatId }: { chatId: string }) {
           >
             <Paperclip size={14} />
           </button>
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Ask anything, or drop files..."
-            rows={1}
-            className="flex-1 min-h-[26px] max-h-[120px] py-[3px] resize-none bg-transparent border-0 outline-none text-body-lg leading-[20px] text-text placeholder:text-text-4 caret-accent"
-            style={{ fieldSizing: "content" } as React.CSSProperties}
-            spellCheck={false}
-          />
+          {/* Invisible mirror sets the row height so the textarea grows with its text */}
+          <div className="flex-1 min-w-0 grid">
+            <div aria-hidden className="invisible [grid-area:1/1] max-h-[120px] overflow-hidden py-[3px] whitespace-pre-wrap break-words text-body-lg leading-[20px]">
+              {input + " "}
+            </div>
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder="Ask anything, or drop files..."
+              rows={1}
+              className="[grid-area:1/1] max-h-[120px] py-[3px] resize-none bg-transparent border-0 outline-none text-body-lg leading-[20px] text-text placeholder:text-text-4 caret-accent"
+              spellCheck={false}
+            />
+          </div>
           <button
             onClick={() => askAI(input.trim())}
             disabled={busy || (!input.trim() && attachments.length === 0)}
@@ -1050,6 +1154,11 @@ function getContextActions(
   return actions;
 }
 
+function formatDuration(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
+
 const DESTRUCTIVE_RE = /^\s*(DROP|TRUNCATE|DELETE\s+FROM|ALTER\s+TABLE\s+\S+\s+DROP)\b/i;
 
 function ConversationEntry({
@@ -1060,6 +1169,7 @@ function ConversationEntry({
   onCopy,
   onRun,
   onContinue,
+  onFork,
 }: {
   message: import("@/lib/types").AiMessage;
   isFirstInTurn?: boolean;
@@ -1068,6 +1178,7 @@ function ConversationEntry({
   onCopy: (sql: string) => void;
   onRun: (sql: string) => void;
   onContinue?: () => void;
+  onFork?: () => void;
 }) {
   const { role, blocks, thinking, charts } = message;
 
@@ -1179,18 +1290,30 @@ function ConversationEntry({
         </div>
       ))}
       {!streaming && blocks.some((b) => b.type === "text" && b.text.trim()) && (
-        <button
-          onClick={() => {
-            const md = blocks.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n\n");
-            saveTextFile(md, "selekt-notes.md", "md")
-              .then((saved) => saved && toast.success("Saved"))
-              .catch((e) => toast.error(`Save failed: ${e}`));
-          }}
-          className="flex items-center gap-1 h-5.5 px-1.5 rounded text-text-4 hover:text-text hover:bg-hover transition-colors text-tiny tracking-wider uppercase"
-          title="Save reply as Markdown"
-        >
-          <FloppyDisk size={10} /> Save .md
-        </button>
+        <div className="flex items-center gap-1.5 text-tiny text-text-4">
+          {message.durationMs != null && <span>completed in {formatDuration(message.durationMs)}</span>}
+          <button
+            onClick={() => {
+              navigator.clipboard.writeText(blocks.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n\n"));
+              toast.success("Copied");
+            }}
+            className="p-1 rounded text-text-4 hover:text-text hover:bg-hover transition-colors"
+            title="Copy reply as Markdown"
+            aria-label="Copy reply as Markdown"
+          >
+            <Copy size={12} />
+          </button>
+          {onFork && (
+            <button
+              onClick={onFork}
+              className="p-1 rounded text-text-4 hover:text-text hover:bg-hover transition-colors"
+              title="Fork chat from here"
+              aria-label="Fork chat from here"
+            >
+              <GitFork size={12} />
+            </button>
+          )}
+        </div>
       )}
       {onContinue && (
         <button

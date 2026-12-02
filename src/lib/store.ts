@@ -28,9 +28,10 @@ export interface Chat {
   model: ModelRef | null;
   /** Unsent composer text. */
   draft: string;
+  title: string | null;
 }
 
-const emptyChat = (): Chat => ({ messages: [], busy: false, model: null, draft: "" });
+const emptyChat = (): Chat => ({ messages: [], busy: false, model: null, draft: "", title: null });
 
 interface TableViewState {
   sortCol: string | null;

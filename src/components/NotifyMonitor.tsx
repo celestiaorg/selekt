@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { notifyListen, notifyStop, notifyUnlisten } from "@/lib/commands";
 import type { PgNotification } from "@/lib/types";
+import { uuidv7 } from "@/lib/uuid";
 
 const MAX_LOG = 1000;
 
@@ -14,7 +15,7 @@ const TH = "px-4 h-9 text-left bg-panel border-b border-line-soft whitespace-now
 
 export function NotifyMonitor() {
   const connId = useStore((s) => s.activeConnectionId);
-  const [listenId] = useState(() => crypto.randomUUID());
+  const [listenId] = useState(() => uuidv7());
   const [input, setInput] = useState("");
   const [channels, setChannels] = useState<string[]>([]);
   const [log, setLog] = useState<Entry[]>([]);

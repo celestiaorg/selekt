@@ -175,6 +175,7 @@ export interface AiMessage {
   toolLimitHit?: boolean;
   attachments?: AiAttachmentMeta[];
   timestamp: number;
+  durationMs?: number;
 }
 
 export interface UpdateCellRequest {
@@ -286,6 +287,8 @@ export interface ChatSession {
   updated_at: string;
   is_archived: boolean;
   message_count: number;
+  /** `<provider>/<model>`; `null` only for chats from before models were saved. */
+  model_id: string | null;
 }
 
 export interface LlmMessageContentRow {
@@ -305,6 +308,7 @@ export interface LlmMessageWithContents {
   output_tokens: number;
   contents: LlmMessageContentRow[];
   created_at: string;
+  duration_ms: number | null;
 }
 
 // ── Schema Objects ──

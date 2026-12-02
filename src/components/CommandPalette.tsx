@@ -23,6 +23,7 @@ import { saveWorkspace } from "@/lib/workspace";
 import { AiIcon } from "@/lib/icons";
 import { toast } from "sonner";
 import { aiActions, promptText } from "@/lib/ai-actions";
+import { uuidv7 } from "@/lib/uuid";
 
 type ResultKind = "ai" | "table" | "view" | "function" | "command" | "prompt";
 
@@ -99,7 +100,7 @@ export function CommandPalette() {
   }, [conn, setActiveConnection, setOpen]);
 
   const newQueryTab = useCallback(() => {
-    addTab({ id: `query-${crypto.randomUUID()}`, type: "query", title: "SQL Query" });
+    addTab({ id: `query-${uuidv7()}`, type: "query", title: "SQL Query" });
     setOpen(false);
   }, [addTab, setOpen]);
 

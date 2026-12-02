@@ -17,6 +17,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { themes, getTheme, DEFAULT_THEME } from "@/lib/themes";
 import { aiConfigured } from "@/lib/ai-providers";
+import { uuidv7 } from "@/lib/uuid";
 
 interface Props {
   connectError?: { config: ConnectionConfig; error: string } | null;
@@ -69,7 +70,7 @@ export function ConnectionForm({
   const [saving, setSaving] = useState(false);
   const [connecting, setConnecting] = useState(false);
 
-  const configIdRef = useRef(initial?.id ?? crypto.randomUUID());
+  const configIdRef = useRef(initial?.id ?? uuidv7());
   const hostInputRef = useRef<HTMLInputElement>(null);
 
   function tryParseConnectionString(raw: string): boolean {

@@ -30,6 +30,7 @@ import {
 import type { QueryHistoryRow, SavedQueryRow } from "@/lib/types";
 import { highlightSql } from "@/lib/sql-highlight";
 import { toast } from "sonner";
+import { uuidv7 } from "@/lib/uuid";
 
 type Tab = "history" | "saved";
 
@@ -105,7 +106,7 @@ export function QueryHistory() {
     const activeTab = store.tabs.find((t) => t.id === store.activeTabId);
     if (!activeTab || activeTab.type !== "query") {
       addTab({
-        id: `query-${crypto.randomUUID()}`,
+        id: `query-${uuidv7()}`,
         type: "query",
         title: "SQL Query",
         query: sql,

@@ -78,15 +78,6 @@ fn build_mcp_tools() -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// A tool result captured by the MCP server for persistence.
-#[derive(Debug, Clone)]
-pub struct CapturedToolResult {
-    pub tool_use_id: String,
-    pub tool_name: String,
-    pub content: String,
-    pub is_error: bool,
-}
-
 /// Per-conversation context needed by the MCP handler to execute tools.
 /// Stored in a shared map keyed by a per-conversation id, so concurrent chats
 /// on the same connection don't overwrite each other.
@@ -94,7 +85,9 @@ pub struct McpConversationContext {
     pub connection_id: String,
     pub on_event: tauri::ipc::Channel<AiStreamEvent>,
     pub app_handle: tauri::AppHandle,
-    pub tool_results: std::sync::Mutex<Vec<CapturedToolResult>>,
+    /// Records tool calls into the chat for agents whose own stream does not carry
+    /// them (Codex, ACP). `None` when the stream does (Claude Code) or nothing persists.
+    pub recorder: Option<crate::recorder::SharedRecorder>,
 }
 
 pub type ConversationMapHandle = Arc<Mutex<HashMap<String, Arc<McpConversationContext>>>>;
@@ -234,11 +227,18 @@ async fn handle_mcp_post(
             let ctx = conversations.get(&key).cloned();
             drop(conversations);
 
+            let tool_use_id = request.params["_meta"]["toolUseId"].as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("mcp-{}", uuid::Uuid::now_v7()));
+            let recorder = ctx.as_ref().and_then(|c| c.recorder.clone());
             if let Some(ref ctx) = ctx {
                 let _ = ctx.on_event.send(crate::types::AiStreamEvent::ToolCall {
                     name: tool_name.clone(),
                     input: arguments.to_string(),
                 });
+            }
+            if let Some(r) = &recorder {
+                r.lock().unwrap().tool_use(&tool_use_id, &tool_name, arguments.clone());
             }
 
             let result = if let Some(ref ctx) = ctx {
@@ -264,19 +264,8 @@ async fn handle_mcp_post(
                     name: tool_name.clone(),
                     summary,
                 });
-                // Capture for persistence by the Claude CLI handler
-                let tool_use_id = request.params.get("_meta")
-                    .and_then(|m| m.get("toolUseId"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                if let Ok(mut buf) = ctx.tool_results.lock() {
-                    buf.push(CapturedToolResult {
-                        tool_use_id,
-                        tool_name: tool_name.clone(),
-                        content: crate::commands::truncate_utf8_public(&full_result, 2000),
-                        is_error: is_err,
-                    });
+                if let Some(r) = &recorder {
+                    r.lock().unwrap().tool_result(&tool_use_id, &full_result, is_err);
                 }
             }
 

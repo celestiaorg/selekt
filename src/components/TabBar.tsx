@@ -45,7 +45,7 @@ const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@
 const CYCLES_PER_CHAR = 3;
 const TICK_MS = 30;
 
-function ScrambleTitle({ title }: { title: string }) {
+export function ScrambleTitle({ title }: { title: string }) {
   const prevRef = useRef(title);
   const [display, setDisplay] = useState(title);
 

@@ -18,6 +18,7 @@ import {
 import { highlightSql } from "@/lib/sql-highlight";
 import { diffSchemas, type ChangeKind, type SchemaDiff as Diff, type SchemaSnapshot } from "@/lib/schema-diff";
 import type { ConnectionConfig } from "@/lib/types";
+import { uuidv7 } from "@/lib/uuid";
 
 interface Side {
   connId: string;
@@ -207,7 +208,7 @@ export function SchemaDiff() {
               </button>
               <button
                 onClick={() =>
-                  addTab({ id: `query-${crypto.randomUUID()}`, type: "query", title: "Schema Diff SQL", query: diff.sql })
+                  addTab({ id: `query-${uuidv7()}`, type: "query", title: "Schema Diff SQL", query: diff.sql })
                 }
                 className="flex items-center gap-1.5 h-6 px-2 rounded text-small text-text-3 hover:text-accent hover:bg-accent-soft transition-colors"
               >
