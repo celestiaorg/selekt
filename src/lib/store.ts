@@ -21,6 +21,17 @@ import { providerStatus } from "./commands";
 import { loadWorkspace } from "./workspace";
 import { applyTheme, DEFAULT_THEME } from "./themes";
 
+export interface Chat {
+  messages: AiMessage[];
+  busy: boolean;
+  /** The composer's model; `null` follows the default in settings. */
+  model: ModelRef | null;
+  /** Unsent composer text. */
+  draft: string;
+}
+
+const emptyChat = (): Chat => ({ messages: [], busy: false, model: null, draft: "" });
+
 interface TableViewState {
   sortCol: string | null;
   sortDir: "ASC" | "DESC";
@@ -112,16 +123,17 @@ interface AppState {
   setSidebarsSwapped: (swapped: boolean) => void;
   toggleSidebarsSwapped: () => void;
 
-  // AI
+  // AI chats, keyed by session id; `chatOrder` is the open-tab order
+  chats: Record<string, Chat>;
+  chatOrder: string[];
+  /** The active chat. */
   chatSessionId: string | null;
-  setChatSessionId: (id: string | null) => void;
-  aiMessages: AiMessage[];
-  setAiMessages: (messages: AiMessage[]) => void;
-  addAiMessage: (message: AiMessage) => void;
-  updateAiMessage: (id: string, patch: Partial<AiMessage>) => void;
-  clearAiMessages: () => void;
-  aiLoading: boolean;
-  setAiLoading: (loading: boolean) => void;
+  setChatSessionId: (id: string) => void;
+  openChat: (id: string, chat?: Partial<Chat>) => void;
+  closeChat: (id: string) => void;
+  patchChat: (id: string, patch: Partial<Chat>) => void;
+  addAiMessage: (chatId: string, message: AiMessage) => void;
+  updateAiMessage: (chatId: string, id: string, patch: Partial<AiMessage>) => void;
   aiSettings: AiSettings;
   setAiSettings: (settings: AiSettings) => void;
   /** Install/sign-in state and models per provider; `undefined` while loading. */
@@ -129,9 +141,6 @@ interface AppState {
   /** Fetch provider statuses: all not yet loaded, or `ids` again. `creds`
    * overrides the saved OpenAI-compatible key and base URL. */
   loadProviders: (ids?: string[], creds?: AiCredentials) => void;
-  /** The chat composer's model; `null` follows the default in settings. */
-  chatModel: ModelRef | null;
-  setChatModel: (ref: ModelRef | null) => void;
   schemaContext: string;
   setSchemaContext: (context: string) => void;
 
@@ -198,7 +207,8 @@ export const useStore = create<AppState>((set, get) => ({
         queryText: "",
         queryResult: null,
         queryError: null,
-        aiMessages: [],
+        chats: {},
+        chatOrder: [],
         chatSessionId: null,
       });
     }
@@ -216,7 +226,9 @@ export const useStore = create<AppState>((set, get) => ({
       queryText: "",
       queryResult: null,
       queryError: null,
-      aiMessages: [],
+      chats: {},
+      chatOrder: [],
+      chatSessionId: null,
       aiPanelOpen: false,
       sidebarsSwapped: false,
       selectedSchema: "public",
@@ -257,6 +269,7 @@ export const useStore = create<AppState>((set, get) => ({
             color: color || null,
             db_type: updated.db_type,
             file_path: updated.file_path ?? null,
+            ssh_config: updated.ssh_config ?? null,
           }, null);
         });
         return { activeConnection: updated, savedConnections: conns };
@@ -411,21 +424,37 @@ export const useStore = create<AppState>((set, get) => ({
   setSidebarsSwapped: (swapped) => set({ sidebarsSwapped: swapped }),
   toggleSidebarsSwapped: () => set((s) => ({ sidebarsSwapped: !s.sidebarsSwapped })),
 
+  chats: {},
+  chatOrder: [],
   chatSessionId: null,
-  setChatSessionId: (id) => set((st) => (st.chatSessionId === id ? {} : { chatSessionId: id, chatModel: null })),
-  aiMessages: [],
-  setAiMessages: (messages) => set({ aiMessages: messages }),
-  addAiMessage: (message) =>
-    set((state) => ({ aiMessages: [...state.aiMessages, message] })),
-  updateAiMessage: (id, patch) =>
-    set((state) => ({
-      aiMessages: state.aiMessages.map((m) =>
-        m.id === id ? { ...m, ...patch } : m
-      ),
+  setChatSessionId: (id) => set({ chatSessionId: id }),
+  openChat: (id, chat) =>
+    set((st) => ({
+      chats: { ...st.chats, [id]: { ...emptyChat(), ...chat } },
+      chatOrder: st.chatOrder.includes(id) ? st.chatOrder : [...st.chatOrder, id],
+      chatSessionId: id,
     })),
-  clearAiMessages: () => set({ aiMessages: [], chatModel: null }),
-  aiLoading: false,
-  setAiLoading: (loading) => set({ aiLoading: loading }),
+  closeChat: (id) =>
+    set((st) => {
+      const idx = st.chatOrder.indexOf(id);
+      const chatOrder = st.chatOrder.filter((c) => c !== id);
+      const chats = { ...st.chats };
+      delete chats[id];
+      const chatSessionId = st.chatSessionId === id
+        ? chatOrder[Math.min(idx, chatOrder.length - 1)] ?? null
+        : st.chatSessionId;
+      return { chats, chatOrder, chatSessionId };
+    }),
+  patchChat: (id, patch) =>
+    set((st) => (st.chats[id] ? { chats: { ...st.chats, [id]: { ...st.chats[id], ...patch } } } : {})),
+  addAiMessage: (chatId, message) => {
+    const chat = get().chats[chatId];
+    if (chat) get().patchChat(chatId, { messages: [...chat.messages, message] });
+  },
+  updateAiMessage: (chatId, id, patch) => {
+    const chat = get().chats[chatId];
+    if (chat) get().patchChat(chatId, { messages: chat.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
+  },
   aiSettings: {
     provider: "openai",
     apiKey: "",
@@ -434,7 +463,7 @@ export const useStore = create<AppState>((set, get) => ({
   },
   setAiSettings: (settings) => set((st) => ({
     ...(st.aiSettings.provider !== settings.provider || st.aiSettings.model !== (settings.model ?? "")
-      ? { chatModel: null }
+      ? { chats: Object.fromEntries(Object.entries(st.chats).map(([id, c]) => [id, { ...c, model: null }])) }
       : {}),
     aiSettings: {
       ...settings,
@@ -458,8 +487,6 @@ export const useStore = create<AppState>((set, get) => ({
         });
     }
   },
-  chatModel: null,
-  setChatModel: (ref) => set({ chatModel: ref }),
   schemaContext: "",
   setSchemaContext: (context) => set({ schemaContext: context }),
 

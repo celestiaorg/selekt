@@ -13,7 +13,7 @@ import {
   ShieldCheck,
   Sparkle,
 } from "@phosphor-icons/react";
-import { testConnection, aiTroubleshootConnection } from "@/lib/commands";
+import { testConnection, aiTroubleshootConnection, startSshTunnel, stopSshTunnel } from "@/lib/commands";
 import { useStore } from "@/lib/store";
 import type { ConnectionConfig, SshConfig } from "@/lib/types";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -192,6 +192,8 @@ export function ConnectionForm({
     [name, host, port, database, user, password, sslMode, color, dbType, filePath, sshEnabled, sshHost, sshPort, sshUser, sshAuthMethod, sshPassword, sshKeyPath]
   );
 
+  const testTunnelId = `${configIdRef.current}::test`;
+
   async function handleTest() {
     if (!isValid) {
       setTouched(new Set(["host", "database", "user"]));
@@ -201,11 +203,17 @@ export function ConnectionForm({
     setTestResult(null);
     setTestError(null);
     try {
-      const result = await testConnection(buildConfig());
+      const config = buildConfig();
+      if (config.ssh_config) {
+        config.port = await startSshTunnel(testTunnelId, config.id, config.ssh_config, config.host, config.port);
+        config.host = "127.0.0.1";
+      }
+      const result = await testConnection(config);
       setTestResult(result);
     } catch (e) {
       setTestError(String(e));
     } finally {
+      stopSshTunnel(testTunnelId).catch(() => {});
       setTesting(false);
     }
   }

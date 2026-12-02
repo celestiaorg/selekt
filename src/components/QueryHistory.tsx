@@ -716,7 +716,7 @@ function sqlPreview(sql: string, maxLen: number): string {
 
 function formatTimestamp(ts: string): string {
   try {
-    const d = new Date(ts + "Z");
+    const d = new Date(ts);
     const now = new Date();
     const diffMs = now.getTime() - d.getTime();
     const diffMin = Math.floor(diffMs / 60_000);

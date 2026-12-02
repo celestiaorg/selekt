@@ -126,6 +126,7 @@ export default function App() {
           color: c.color ?? undefined,
           db_type: (c.db_type as "postgres" | "sqlite") || "postgres",
           file_path: c.file_path ?? undefined,
+          ssh_config: c.ssh_config ?? undefined,
         })),
       );
 

@@ -133,6 +133,9 @@ pub struct StoredConnection {
     pub color: Option<String>,
     pub db_type: String,
     pub file_path: Option<String>,
+    /// Stored without the password, which lives in the keychain under `ssh:<id>`.
+    #[serde(default)]
+    pub ssh_config: Option<crate::types::SshConfig>,
 }
 
 // ── AppDb ───────────────────────────────────────────────────────────────
@@ -214,7 +217,14 @@ impl AppDb {
     ) -> Result<Vec<ChatSession>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT s.id, s.connection_id, s.title, s.created_at, s.updated_at, s.is_archived,
+            "SELECT s.id, s.connection_id,
+                    COALESCE(NULLIF(s.title, ''), (
+                        SELECT substr(json_extract(c.content, '$.text'), 1, 200)
+                        FROM llm_message m JOIN llm_message_content c ON c.message_uid = m.uid
+                        WHERE m.session_id = s.id AND m.role = 'user' AND c.type = 'text'
+                        ORDER BY m.idx, c.idx LIMIT 1
+                    )),
+                    s.created_at, s.updated_at, s.is_archived,
                     (SELECT COUNT(*) FROM llm_message WHERE session_id = s.id) as msg_count
              FROM chat_session s
              WHERE s.connection_id = ?1
@@ -234,11 +244,11 @@ impl AppDb {
         rows.collect()
     }
 
-    pub fn archive_session(&self, session_id: &str) -> Result<(), rusqlite::Error> {
+    pub fn archive_session(&self, session_id: &str, archived: bool) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE chat_session SET is_archived = 1 WHERE id = ?1",
-            params![session_id],
+            "UPDATE chat_session SET is_archived = ?2 WHERE id = ?1",
+            params![session_id, archived],
         )?;
         Ok(())
     }
@@ -402,8 +412,8 @@ impl AppDb {
     ) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO query_history (id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO query_history (id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
             params![id, connection_id, database, sql, execution_time_ms, row_count, is_error, error_message],
         )?;
         Ok(())
@@ -481,8 +491,8 @@ impl AppDb {
     ) -> Result<SavedQueryRow, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO saved_queries (id, connection_id, name, sql, database)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO saved_queries (id, connection_id, name, sql, database, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
             params![id, connection_id, name, sql, database],
         )?;
         conn.query_row(
@@ -528,7 +538,7 @@ impl AppDb {
     ) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE saved_queries SET name = ?2, sql = ?3, updated_at = datetime('now') WHERE id = ?1",
+            "UPDATE saved_queries SET name = ?2, sql = ?3, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?1",
             params![id, name, sql],
         )?;
         Ok(())
@@ -545,7 +555,7 @@ impl AppDb {
     pub fn list_connections(&self) -> Result<Vec<StoredConnection>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT id, name, host, port, database, username, ssl_mode, color, db_type, file_path
+            "SELECT id, name, host, port, database, username, ssl_mode, color, db_type, file_path, ssh_config
              FROM connections ORDER BY name",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -560,33 +570,43 @@ impl AppDb {
                 color: row.get(7)?,
                 db_type: row.get(8)?,
                 file_path: row.get(9)?,
+                ssh_config: row.get::<_, Option<String>>(10)?
+                    .and_then(|json| serde_json::from_str(&json).ok()),
             })
         })?;
         rows.collect()
     }
 
-    pub fn save_connection(&self, c: &StoredConnection, password: Option<&str>) -> Result<(), rusqlite::Error> {
+    pub fn save_connection(&self, c: &StoredConnection) -> Result<(), rusqlite::Error> {
+        let ssh_json = c.ssh_config.as_ref().map(|s| {
+            serde_json::to_string(&crate::types::SshConfig { password: None, ..s.clone() }).unwrap()
+        });
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT OR REPLACE INTO connections (id, name, host, port, database, username, ssl_mode, color, db_type, file_path, password, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, datetime('now'))",
-            params![c.id, c.name, c.host, c.port, c.database, c.username, c.ssl_mode, c.color, c.db_type, c.file_path, password],
+            "INSERT OR REPLACE INTO connections (id, name, host, port, database, username, ssl_mode, color, db_type, file_path, ssh_config, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+            params![c.id, c.name, c.host, c.port, c.database, c.username, c.ssl_mode, c.color, c.db_type, c.file_path, ssh_json],
         )?;
         Ok(())
     }
 
-    pub fn get_connection_password(&self, id: &str) -> Result<Option<String>, rusqlite::Error> {
+    /// Passwords left in the legacy `connections.password` column; errors once the column is gone.
+    pub fn legacy_passwords(&self) -> Result<Vec<(String, String)>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
-        conn.query_row(
-            "SELECT password FROM connections WHERE id = ?1",
-            params![id],
-            |row| row.get(0),
-        ).optional()
+        let mut stmt = conn.prepare("SELECT id, password FROM connections WHERE password IS NOT NULL")?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect()
+    }
+
+    pub fn drop_password_column(&self) -> Result<(), rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute_batch("ALTER TABLE connections DROP COLUMN password")
     }
 
     pub fn delete_connection(&self, id: &str) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute("DELETE FROM connections WHERE id = ?1", params![id])?;
+        conn.execute("DELETE FROM workspaces WHERE connection_id = ?1", params![id])?;
         Ok(())
     }
 
@@ -627,9 +647,61 @@ impl AppDb {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT OR REPLACE INTO workspaces (connection_id, state, updated_at)
-             VALUES (?1, ?2, datetime('now'))",
+             VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
             params![connection_id, state],
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_and_workspace_lifecycle() {
+        let db = AppDb::open(Path::new(":memory:")).unwrap();
+        db.conn.lock().unwrap().execute_batch(
+            "INSERT INTO connections (id, name, password) VALUES ('c1', 'n', 'pw')",
+        ).unwrap();
+        assert_eq!(db.legacy_passwords().unwrap(), vec![("c1".into(), "pw".into())]);
+
+        db.drop_password_column().unwrap();
+        assert!(db.legacy_passwords().is_err());
+
+        let c = StoredConnection {
+            id: "c1".into(), name: "n2".into(), host: "h".into(), port: 5432,
+            database: "d".into(), username: "u".into(), ssl_mode: "prefer".into(),
+            color: None, db_type: "postgres".into(), file_path: None,
+            ssh_config: Some(crate::types::SshConfig {
+                enabled: true, host: "bastion".into(), port: 22, user: "me".into(),
+                auth_method: "password".into(), password: Some("secret".into()), key_path: None,
+            }),
+        };
+        db.save_connection(&c).unwrap();
+        let ssh = db.list_connections().unwrap().remove(0).ssh_config.unwrap();
+        assert_eq!((ssh.host.as_str(), ssh.password), ("bastion", None));
+        db.save_workspace("c1", "{}").unwrap();
+        db.delete_connection("c1").unwrap();
+        assert_eq!(db.get_workspace("c1").unwrap(), None);
+    }
+
+    #[test]
+    fn timestamps_are_iso_utc() {
+        let db = AppDb::open(Path::new(":memory:")).unwrap();
+        let conn = db.conn.lock().unwrap();
+        conn.execute_batch(
+            "INSERT INTO query_history (id, connection_id, sql, created_at) VALUES ('old', 'c', 'x', '2026-12-01 10:00:00');",
+        ).unwrap();
+        conn.execute_batch(include_str!("../migrations/V3__iso_timestamps.sql")).unwrap();
+        conn.execute_batch(include_str!("../migrations/V3__iso_timestamps.sql")).unwrap();
+        let old: String = conn.query_row("SELECT created_at FROM query_history WHERE id = 'old'", [], |r| r.get(0)).unwrap();
+        assert_eq!(old, "2026-12-01T10:00:00Z");
+        drop(conn);
+
+        db.record_history("new", "c", "", "x", 0, 0, false, None).unwrap();
+        let conn = db.conn.lock().unwrap();
+        let new: String = conn.query_row("SELECT created_at FROM query_history WHERE id = 'new'", [], |r| r.get(0)).unwrap();
+        assert!(new.contains('T') && new.ends_with('Z'), "{new}");
     }
 }

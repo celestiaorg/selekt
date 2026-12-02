@@ -405,8 +405,8 @@ export async function chatListSessions(connectionId: string): Promise<ChatSessio
   return invoke("chat_list_sessions", { connectionId });
 }
 
-export async function chatArchiveSession(sessionId: string): Promise<void> {
-  return invoke("chat_archive_session", { sessionId });
+export async function chatArchiveSession(sessionId: string, archived = true): Promise<void> {
+  return invoke("chat_archive_session", { sessionId, archived });
 }
 
 export async function chatDeleteSession(sessionId: string): Promise<void> {
@@ -434,6 +434,7 @@ export interface StoredConnection {
   color: string | null;
   db_type: string;
   file_path: string | null;
+  ssh_config?: SshConfig | null;
 }
 
 export async function listSavedConnections(): Promise<StoredConnection[]> {
@@ -553,12 +554,20 @@ export async function importData(
 
 // ── SSH Tunnel ────────────────────────────────────────────────────────
 
+/** `tunnelId` is the backend connection id the tunnel serves; `disconnectDb(tunnelId)` stops it.
+ *  `connectionId` is the saved connection whose keychain SSH password to use. */
 export async function startSshTunnel(
+  tunnelId: string,
+  connectionId: string,
   sshConfig: SshConfig,
   targetHost: string,
   targetPort: number,
 ): Promise<number> {
-  return invoke("start_ssh_tunnel", { sshConfig, targetHost, targetPort });
+  return invoke("start_ssh_tunnel", { tunnelId, connectionId, sshConfig, targetHost, targetPort });
+}
+
+export async function stopSshTunnel(tunnelId: string): Promise<void> {
+  return invoke("stop_ssh_tunnel", { tunnelId });
 }
 
 export async function getRoles(connectionId: string): Promise<RoleInfo[]> {

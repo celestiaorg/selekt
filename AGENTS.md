@@ -29,7 +29,7 @@ Backend commands live in `src-tauri/src/commands.rs`. TypeScript wrappers go in 
 
 ## Local Persistence
 
-App-level data (chat history, query history, saved queries) uses SQLite via `src-tauri/src/app_db.rs`. Connection credentials are stored in `localStorage` (keyed `selekt_connections`). Workspace state (open tabs, editor text) persists per-connection via `src/lib/workspace.ts`.
+App-level data (chat history, query history, saved queries) uses SQLite via `src-tauri/src/app_db.rs`. Connection details live in the `connections` table; passwords live only in the OS keychain (service `com.selekt.desktop`, key `conn:<id>`). On startup, any passwords left in the old `connections.password` column are moved to the keychain and the column is dropped. `localStorage` `selekt_connections` is read once for legacy migration in `App.tsx`. Workspace state (open tabs, editor text) persists per-connection via `src/lib/workspace.ts`.
 
 ## Component Patterns
 

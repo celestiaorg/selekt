@@ -12,6 +12,11 @@ use tauri::{Emitter, Manager};
 use tauri::menu::{AboutMetadata, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::webview::WebviewWindowBuilder;
 
+/// Running `ssh -L` processes keyed by the backend connection id that uses them.
+/// Children are spawned with `kill_on_drop`, so removing an entry stops its tunnel.
+#[derive(Default)]
+pub struct SshTunnels(pub std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>);
+
 /// Shared state for the MCP server address and conversation registry.
 pub struct McpServerState {
     pub addr: std::net::SocketAddr,
@@ -33,6 +38,9 @@ fn create_new_window(app: &tauri::AppHandle) {
         .zoom_hotkeys_enabled(true)
         .build();
 }
+
+/// When set, the binary acts as ssh's `SSH_ASKPASS` helper: print the password and exit.
+pub const ASKPASS_ENV: &str = "SELEKT_SSH_ASKPASS_PASSWORD";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -69,6 +77,7 @@ pub fn run() {
             }
             let app_db = AppDb::open(&db_path)
                 .expect("Failed to open/migrate app database");
+            commands::move_passwords_to_keychain(&app_db);
             app.manage(app_db);
 
             let (addr, conversations) = tauri::async_runtime::block_on(
@@ -156,6 +165,7 @@ pub fn run() {
             Ok(())
         })
         .manage(db_manager)
+        .manage(SshTunnels::default())
         .invoke_handler(tauri::generate_handler![
             commands::test_connection,
             commands::connect_db,
@@ -236,7 +246,13 @@ pub fn run() {
             commands::ai_complete_sql,
             commands::ai_troubleshoot_connection,
             commands::save_text_file,
+            commands::stop_ssh_tunnel,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<SshTunnels>().0.lock().unwrap().clear();
+            }
+        });
 }

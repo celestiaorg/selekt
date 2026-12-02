@@ -88,8 +88,10 @@ pub struct CapturedToolResult {
 }
 
 /// Per-conversation context needed by the MCP handler to execute tools.
-/// Stored in a shared map keyed by connection_id.
+/// Stored in a shared map keyed by a per-conversation id, so concurrent chats
+/// on the same connection don't overwrite each other.
 pub struct McpConversationContext {
+    pub connection_id: String,
     pub on_event: tauri::ipc::Channel<AiStreamEvent>,
     pub app_handle: tauri::AppHandle,
     pub tool_results: std::sync::Mutex<Vec<CapturedToolResult>>,
@@ -104,20 +106,19 @@ struct McpState {
 }
 
 /// Register a conversation context so the MCP server can dispatch UI actions
-/// and tool results for this connection_id.
+/// and tool results for it. Returns the key used in the `/mcp/{key}` URL.
 pub async fn register_conversation(
     conversations: &ConversationMapHandle,
-    connection_id: &str,
     ctx: McpConversationContext,
-) {
-    let mut map = conversations.lock().await;
-    map.insert(connection_id.to_string(), Arc::new(ctx));
+) -> String {
+    let key = uuid::Uuid::new_v4().to_string();
+    conversations.lock().await.insert(key.clone(), Arc::new(ctx));
+    key
 }
 
-/// Remove the conversation context when the Claude CLI session ends.
-pub async fn unregister_conversation(conversations: &ConversationMapHandle, connection_id: &str) {
-    let mut map = conversations.lock().await;
-    map.remove(connection_id);
+/// Remove the conversation context when the agent session ends.
+pub async fn unregister_conversation(conversations: &ConversationMapHandle, key: &str) {
+    conversations.lock().await.remove(key);
 }
 
 /// Start the MCP HTTP server. Returns the bound address and the conversation map
@@ -132,8 +133,8 @@ pub async fn start_mcp_server(
     };
 
     let app = Router::new()
-        .route("/mcp/{connection_id}", post(handle_mcp_post))
-        .route("/mcp/{connection_id}", get(handle_mcp_get))
+        .route("/mcp/{key}", post(handle_mcp_post))
+        .route("/mcp/{key}", get(handle_mcp_get))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -155,7 +156,7 @@ pub async fn start_mcp_server(
 }
 
 async fn handle_mcp_get(
-    Path(_connection_id): Path<String>,
+    Path(_key): Path<String>,
     _headers: HeaderMap,
     State(_state): State<McpState>,
 ) -> impl IntoResponse {
@@ -175,14 +176,14 @@ async fn handle_mcp_get(
 }
 
 async fn handle_mcp_post(
-    Path(connection_id): Path<String>,
+    Path(key): Path<String>,
     State(state): State<McpState>,
     _headers: HeaderMap,
     Json(request): Json<JsonRpcRequest>,
 ) -> impl IntoResponse {
     log::info!(
         "[MCP] POST /mcp/{} method={} id={:?}",
-        connection_id,
+        key,
         request.method,
         request.id
     );
@@ -230,7 +231,7 @@ async fn handle_mcp_post(
             );
 
             let conversations = state.conversations.lock().await;
-            let ctx = conversations.get(&connection_id).cloned();
+            let ctx = conversations.get(&key).cloned();
             drop(conversations);
 
             if let Some(ref ctx) = ctx {
@@ -244,17 +245,14 @@ async fn handle_mcp_post(
                 crate::commands::execute_tool_public(
                     &ctx.app_handle,
                     &state.db,
-                    &connection_id,
+                    &ctx.connection_id,
                     &tool_name,
                     &arguments,
                     &ctx.on_event,
                 )
                 .await
             } else {
-                Err(format!(
-                    "No active conversation for connection {}",
-                    connection_id
-                ))
+                Err(format!("No active conversation {}", key))
             };
 
             if let Some(ref ctx) = ctx {

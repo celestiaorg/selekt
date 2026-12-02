@@ -12,6 +12,7 @@ import {
   getSchemas,
   getTables,
   startSshTunnel,
+  stopSshTunnel,
 } from "@/lib/commands";
 import { highlightSql } from "@/lib/sql-highlight";
 import { diffSchemas, type ChangeKind, type SchemaDiff as Diff, type SchemaSnapshot } from "@/lib/schema-diff";
@@ -81,10 +82,13 @@ export function SchemaDiff() {
           cfg.password = await getConnectionPassword(saved.id).catch(() => "");
         }
         if (cfg.ssh_config?.enabled && cfg.db_type !== "sqlite") {
-          cfg.port = await startSshTunnel(cfg.ssh_config, cfg.host, cfg.port);
+          cfg.port = await startSshTunnel(cfg.id, saved.id, cfg.ssh_config, cfg.host, cfg.port);
           cfg.host = "127.0.0.1";
         }
-        await connectDb(cfg);
+        await connectDb(cfg).catch((e) => {
+          stopSshTunnel(cfg.id).catch(() => {});
+          throw e;
+        });
         return cfg.id;
       })();
       p.catch(() => opened.current.delete(configId));

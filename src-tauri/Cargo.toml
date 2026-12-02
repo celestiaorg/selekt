@@ -37,6 +37,6 @@ sqlparser = "0.55"
 axum = { version = "0.8.4", features = ["json"] }
 async-stream = "0.3.6"
 tauri-plugin-shell = "2.3.5"
-keyring = "3"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 csv = "1"
 include_dir = "0.7.4"

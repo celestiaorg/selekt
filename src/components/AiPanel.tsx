@@ -5,7 +5,9 @@ import {
   Copy,
   Sparkle,
   CircleNotch,
-  ArrowUUpLeft,
+  Plus,
+  ClockCounterClockwise,
+  Trash,
   PaperPlaneRight,
   X,
   Database,
@@ -21,7 +23,7 @@ import {
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { AiChart } from "./AiChart";
-import { useStore } from "@/lib/store";
+import { useStore, type Chat } from "@/lib/store";
 import {
   aiAssistStream,
   executeQuery,
@@ -29,13 +31,14 @@ import {
   readAttachment,
   type AiStreamEvent,
   type AttachmentFile,
-  chatGetActiveSession,
+  chatListSessions,
   chatCreateSession,
   chatGetMessages,
   chatArchiveSession,
+  chatDeleteSession,
   saveTextFile,
 } from "@/lib/commands";
-import type { AiMessage, LlmContentBlock, LlmMessageWithContents } from "@/lib/types";
+import type { AiMessage, ChatSession, LlmContentBlock, LlmMessageWithContents } from "@/lib/types";
 import { AiIcon } from "@/lib/icons";
 import { highlightSql } from "@/lib/sql-highlight";
 import { toast } from "sonner";
@@ -309,17 +312,222 @@ function dbMsgToAiMsg(row: LlmMessageWithContents): AiMessage {
   };
 }
 
+let restoringFor: string | null = null;
+
+function chatTitle(chat: Chat): string {
+  const first = chat.messages.find((m) => m.role === "user");
+  return (first && getBlockText(first).trim()) || "New chat";
+}
+
 export function AiPanel() {
-  const messages = useStore((s) => s.aiMessages);
-  const addMsg = useStore((s) => s.addAiMessage);
-  const setMessages = useStore((s) => s.setAiMessages);
-  const updateMsg = useStore((s) => s.updateAiMessage);
-  const clearMsgs = useStore((s) => s.clearAiMessages);
-  const busy = useStore((s) => s.aiLoading);
-  const setBusy = useStore((s) => s.setAiLoading);
+  const connId = useStore((s) => s.activeConnectionId);
+  const chats = useStore((s) => s.chats);
+  const chatOrder = useStore((s) => s.chatOrder);
+  const activeId = useStore((s) => s.chatSessionId);
+  const setActive = useStore((s) => s.setChatSessionId);
+  const openChat = useStore((s) => s.openChat);
+  const closeChat = useStore((s) => s.closeChat);
+  const setAiPanelOpen = useStore((s) => s.setAiPanelOpen);
+
+  const newChat = useCallback(async () => {
+    if (!connId) return;
+    try {
+      openChat((await chatCreateSession(connId)).id);
+    } catch (e) {
+      toast.error(`Couldn't start a chat: ${e}`);
+    }
+  }, [connId, openChat]);
+
+  // Restore open (unarchived) chats once per connection; the store keeps them
+  // across panel toggles so in-flight streams aren't clobbered.
+  useEffect(() => {
+    if (!connId || restoringFor === connId || useStore.getState().chatOrder.length > 0) return;
+    restoringFor = connId;
+    (async () => {
+      try {
+        const open = (await chatListSessions(connId)).filter((s) => !s.is_archived);
+        if (open.length === 0) open.push(await chatCreateSession(connId));
+        const loaded = await Promise.all(
+          open.map(async (s) =>
+            s.message_count > 0 ? mergeToolResultMessages((await chatGetMessages(s.id)).map(dbMsgToAiMsg)) : [],
+          ),
+        );
+        const st = useStore.getState();
+        if (st.activeConnectionId !== connId || st.chatOrder.length > 0) return;
+        const byCreated = open.map((s, i) => ({ s, messages: loaded[i] }))
+          .sort((a, b) => a.s.created_at.localeCompare(b.s.created_at));
+        for (const { s, messages } of byCreated) openChat(s.id, { messages });
+        setActive(open[0].id);
+      } catch (e) {
+        console.warn("[Selekt] Failed to load chat sessions:", e);
+      }
+    })().finally(() => { restoringFor = null; });
+  }, [connId, openChat, setActive]);
+
+  async function handleClose(id: string) {
+    const empty = useStore.getState().chats[id]?.messages.length === 0;
+    (empty ? chatDeleteSession(id) : chatArchiveSession(id)).catch(() => {});
+    closeChat(id);
+    if (useStore.getState().chatOrder.length === 0) await newChat();
+  }
+
+  return (
+    <div className="h-full flex flex-col bg-panel border-l border-line">
+      <div className="shrink-0 flex items-stretch h-10 pl-2 pr-3 pt-2 gap-1 bg-inset shadow-[inset_0_-1px_0_var(--color-line-soft)]">
+        <div className="flex-1 min-w-0 flex items-stretch gap-1 overflow-x-auto scrollbar-none">
+          {chatOrder.map((id) => {
+            const chat = chats[id];
+            const active = id === activeId;
+            const title = chatTitle(chat);
+            return (
+              <div
+                key={id}
+                ref={active ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+                className={`group flex items-center gap-2 pl-3 pr-1.5 shrink-0 rounded-t-lg transition-colors cursor-pointer ${
+                  active ? "tab-active bg-panel text-text" : "text-text-4 hover:text-text-2 hover:bg-panel/40"
+                }`}
+                onClick={() => setActive(id)}
+                onAuxClick={(e) => { if (e.button === 1) handleClose(id); }}
+                title={title}
+              >
+                {chat.busy
+                  ? <CircleNotch size={12} className="animate-spin text-accent shrink-0" />
+                  : <AiIcon size={12} weight={active ? "fill" : "regular"} className={`shrink-0 ${active ? "text-accent" : ""}`} />}
+                <span className="text-body max-w-[140px] truncate font-medium">{title}</span>
+                <button
+                  type="button"
+                  aria-label={`Close ${title}`}
+                  onClick={(e) => { e.stopPropagation(); handleClose(id); }}
+                  className={`ml-0.5 p-1 rounded text-text-3 hover:text-text hover:bg-active transition-all ${
+                    active ? "" : "opacity-0 group-hover:opacity-100"
+                  }`}
+                >
+                  <X size={10} weight="bold" />
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            onClick={newChat}
+            className="self-center ml-1 p-1.5 rounded text-text-4 hover:text-accent hover:bg-panel/50 transition-colors"
+            title="New chat"
+          >
+            <Plus size={12} weight="bold" />
+          </button>
+        </div>
+        {connId && <ChatHistoryMenu connId={connId} />}
+        <button
+          onClick={() => setAiPanelOpen(false)}
+          className="self-center shrink-0 ml-1.5 text-text-4 hover:text-text transition-colors"
+          title="Close AI panel"
+        >
+          <X size={12} />
+        </button>
+      </div>
+      {activeId && chats[activeId] && <ChatView key={activeId} chatId={activeId} />}
+    </div>
+  );
+}
+
+function ChatHistoryMenu({ connId }: { connId: string }) {
+  const openChat = useStore((s) => s.openChat);
+  const [sessions, setSessions] = useState<ChatSession[] | null>(null);
+
+  async function toggle() {
+    if (sessions) return setSessions(null);
+    try {
+      setSessions((await chatListSessions(connId)).filter((s) => s.is_archived && s.message_count > 0));
+    } catch (e) {
+      toast.error(`Couldn't load chat history: ${e}`);
+    }
+  }
+
+  async function reopen(id: string) {
+    setSessions(null);
+    try {
+      const messages = mergeToolResultMessages((await chatGetMessages(id)).map(dbMsgToAiMsg));
+      await chatArchiveSession(id, false);
+      openChat(id, { messages });
+    } catch (e) {
+      toast.error(`Couldn't reopen chat: ${e}`);
+    }
+  }
+
+  async function remove(s: ChatSession) {
+    if (!window.confirm(`Delete "${s.title || "Untitled chat"}"? This can't be undone.`)) return;
+    try {
+      await chatDeleteSession(s.id);
+      setSessions((prev) => prev?.filter((x) => x.id !== s.id) ?? null);
+    } catch (e) {
+      toast.error(`Delete failed: ${e}`);
+    }
+  }
+
+  return (
+    <div className="relative self-center shrink-0 ml-1">
+      <button
+        type="button"
+        onClick={toggle}
+        className={`p-1.5 rounded transition-colors ${sessions ? "text-accent bg-panel/50" : "text-text-4 hover:text-accent hover:bg-panel/50"}`}
+        title="Chat history"
+      >
+        <ClockCounterClockwise size={12} weight="bold" />
+      </button>
+      {sessions && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setSessions(null)} />
+          <div className="absolute right-0 top-full mt-1 z-50 w-72 rounded border border-line bg-panel-2 shadow-[0_12px_32px_rgba(0,0,0,0.5)] overflow-hidden animate-fade-in">
+            <div className="px-2.5 py-1.5 label-eyebrow text-text-4 border-b border-line-soft">Closed chats</div>
+            <div className="max-h-80 overflow-y-auto py-0.5">
+              {sessions.length === 0 ? (
+                <p className="px-2.5 py-3 text-small text-text-4 text-center">No closed chats yet</p>
+              ) : sessions.map((s) => (
+                <div
+                  key={s.id}
+                  onClick={() => reopen(s.id)}
+                  className="group/row flex items-start gap-2 px-2.5 py-1.5 cursor-pointer text-text-2 hover:text-text hover:bg-hover transition-colors"
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="text-small leading-snug line-clamp-2 break-words">{s.title || "Untitled chat"}</div>
+                    <div className="text-tiny text-text-4 mt-0.5">
+                      {new Date(s.updated_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                      {" · "}{s.message_count} messages
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Delete chat"
+                    onClick={(e) => { e.stopPropagation(); remove(s); }}
+                    className="shrink-0 p-1 rounded text-text-4 hover:text-bad hover:bg-active opacity-0 group-hover/row:opacity-100 transition-all"
+                  >
+                    <Trash size={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const NO_CHAT: Chat = { messages: [], busy: false, model: null, draft: "" };
+
+function ChatView({ chatId }: { chatId: string }) {
+  const chat = useStore((s) => s.chats[chatId]) ?? NO_CHAT;
+  const messages = chat.messages;
+  const busy = chat.busy;
+  const chatModel = chat.model;
+  const addAiMessage = useStore((s) => s.addAiMessage);
+  const updateAiMessage = useStore((s) => s.updateAiMessage);
+  const patchChat = useStore((s) => s.patchChat);
+  const addMsg = useCallback((m: AiMessage) => addAiMessage(chatId, m), [addAiMessage, chatId]);
+  const updateMsg = useCallback((id: string, p: Partial<AiMessage>) => updateAiMessage(chatId, id, p), [updateAiMessage, chatId]);
+  const setBusy = useCallback((b: boolean) => patchChat(chatId, { busy: b }), [patchChat, chatId]);
+  const setChatModel = useCallback((model: Chat["model"]) => patchChat(chatId, { model }), [patchChat, chatId]);
   const defaultSettings = useStore((s) => s.aiSettings);
-  const chatModel = useStore((s) => s.chatModel);
-  const setChatModel = useStore((s) => s.setChatModel);
   const settings = useMemo(
     () => (chatModel ? { ...defaultSettings, ...chatModel } : defaultSettings),
     [chatModel, defaultSettings],
@@ -332,17 +540,15 @@ export function AiPanel() {
   const queryErr = useStore((s) => s.queryError);
   const queryResult = useStore((s) => s.queryResult);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
-  const setAiPanelOpen = useStore((s) => s.setAiPanelOpen);
   const gridSelection = useStore((s) => s.gridSelection);
-  const chatSessionId = useStore((s) => s.chatSessionId);
-  const setChatSessionId = useStore((s) => s.setChatSessionId);
   const selectedSchema = useStore((s) => s.selectedSchema);
   const activeTab = useStore((s) => {
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
     return tab ?? null;
   });
 
-  const [input, setInput] = useState("");
+  const input = chat.draft;
+  const setInput = useCallback((draft: string) => patchChat(chatId, { draft }), [patchChat, chatId]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -353,7 +559,6 @@ export function AiPanel() {
   const attachmentsRef = useRef<AttachmentFile[]>([]);
   attachmentsRef.current = attachments;
   const [dragActive, setDragActive] = useState(false);
-  const [sessionReady, setSessionReady] = useState(false);
   const userMessages = messages.filter((m) => m.role === "user");
 
   const addAttachments = useCallback(async (paths: string[]) => {
@@ -424,31 +629,6 @@ export function AiPanel() {
       unlisten?.();
     };
   }, [addAttachments]);
-
-  // Load or create chat session on mount
-  useEffect(() => {
-    if (!connId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        let session = await chatGetActiveSession(connId);
-        if (!session) {
-          session = await chatCreateSession(connId);
-        }
-        if (cancelled) return;
-        setChatSessionId(session.id);
-        if (session.message_count > 0) {
-          const rows = await chatGetMessages(session.id);
-          if (cancelled) return;
-          setMessages(mergeToolResultMessages(rows.map(dbMsgToAiMsg)));
-        }
-      } catch (e) {
-        console.warn("[PostGraph] Failed to load chat session:", e);
-      }
-      if (!cancelled) setSessionReady(true);
-    })();
-    return () => { cancelled = true; };
-  }, [connId, setChatSessionId, setMessages]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -524,7 +704,7 @@ export function AiPanel() {
         return;
       }
 
-      const sessionId = chatSessionId;
+      const sessionId = chatId;
 
       const userMsg: AiMessage = {
         id: crypto.randomUUID(),
@@ -616,7 +796,7 @@ export function AiPanel() {
             } else if (event.event === "UiAction") {
               const actionParams = JSON.parse(event.data.params);
               if (event.data.action === "show_chart") {
-                const current = useStore.getState().aiMessages.find((m) => m.id === assistantId);
+                const current = useStore.getState().chats[chatId]?.messages.find((m) => m.id === assistantId);
                 const charts = [...(current?.charts ?? []), actionParams as import("@/lib/types").ChartSpec];
                 updateMsg(assistantId, { charts });
                 scroll();
@@ -645,16 +825,16 @@ export function AiPanel() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [busy, settings, ctx, queryText, queryErr, queryResult, messages, activeTab, addMsg, updateMsg, setBusy, setSettingsOpen, scrollToBottom, chatSessionId]
+    [busy, settings, ctx, queryText, queryErr, queryResult, messages, activeTab, addMsg, updateMsg, setBusy, setSettingsOpen, scrollToBottom, chatId]
   );
 
   const pendingPrompt = useStore((s) => s.aiPendingPrompt);
   useEffect(() => {
-    if (!pendingPrompt || busy || !sessionReady) return;
+    if (!pendingPrompt || busy) return;
     useStore.setState({ aiPendingPrompt: null });
     // eslint-disable-next-line react-hooks/set-state-in-effect
     askAI(pendingPrompt);
-  }, [pendingPrompt, busy, sessionReady, askAI]);
+  }, [pendingPrompt, busy, askAI]);
 
   function buildSelectionContext() {
     const sel = useStore.getState().gridSelection;
@@ -677,23 +857,10 @@ export function AiPanel() {
     }
   };
 
-  async function handleClearChat() {
-    if (chatSessionId && connId) {
-      chatArchiveSession(chatSessionId).catch(() => {});
-      try {
-        const newSession = await chatCreateSession(connId);
-        setChatSessionId(newSession.id);
-      } catch {
-        setChatSessionId(null);
-      }
-    }
-    clearMsgs();
-  }
-
   const contextActions = getContextActions(activeTab?.type ?? null, !!queryErr, !!queryResult);
 
   return (
-    <div ref={rootRef} className="relative h-full flex flex-col bg-panel border-l border-line">
+    <div ref={rootRef} className="relative flex-1 min-h-0 flex flex-col">
       {/* Drag-and-drop overlay */}
       {dragActive && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-accent-soft/80 backdrop-blur-[2px] pointer-events-none">
@@ -703,32 +870,6 @@ export function AiPanel() {
           </div>
         </div>
       )}
-      {/* Header */}
-      <div className="shrink-0 flex items-center justify-between px-4 h-9 border-b border-line-soft bg-inset">
-        <div className="flex items-center gap-2 label-eyebrow text-accent/80">
-          <AiIcon size={10} weight="fill" />
-          AI ASSISTANT
-        </div>
-        <div className="flex items-center gap-2">
-          {messages.length > 0 && (
-            <button
-              onClick={handleClearChat}
-              className="flex items-center gap-1.5 text-text-4 hover:text-accent transition-colors text-tiny tracking-wider"
-              title="New chat"
-            >
-              <ArrowUUpLeft size={10} />
-            </button>
-          )}
-          <button
-            onClick={() => setAiPanelOpen(false)}
-            className="text-text-4 hover:text-text transition-colors"
-            title="Close AI panel"
-          >
-            <X size={12} />
-          </button>
-        </div>
-      </div>
-
       {/* Context actions */}
       {contextActions.length > 0 && messages.length === 0 && (
         <div className="shrink-0 px-3 py-2.5 border-b border-line-soft space-y-1">

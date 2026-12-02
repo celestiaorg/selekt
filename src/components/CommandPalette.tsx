@@ -72,22 +72,6 @@ export function CommandPalette() {
     }
   }, [open]);
 
-  const openAiWithPrompt = useCallback(
-    (prompt: string) => {
-      setAiPanelOpen(true);
-      setOpen(false);
-      if (prompt) {
-        useStore.getState().addAiMessage({
-          id: crypto.randomUUID(),
-          role: "user",
-          blocks: [{ type: "text", text: prompt }],
-          timestamp: Date.now(),
-        });
-      }
-    },
-    [setAiPanelOpen, setOpen]
-  );
-
   const handleDisconnect = useCallback(async () => {
     if (conn) {
       const s = useStore.getState();

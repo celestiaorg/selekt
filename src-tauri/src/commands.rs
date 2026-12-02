@@ -179,10 +179,12 @@ pub async fn connect_db(
 #[tauri::command]
 pub async fn disconnect_db(
     db: State<'_, SharedDbManager>,
+    tunnels: State<'_, crate::SshTunnels>,
     connection_id: String,
 ) -> Result<bool, String> {
     let mut manager = db.lock().await;
     manager.disconnect(&connection_id);
+    tunnels.0.lock().unwrap().remove(&connection_id);
     Ok(true)
 }
 
@@ -2848,19 +2850,21 @@ async fn run_claude_cli_generate_sql(
     let conversations = mcp_state.conversations.clone();
     let has_db = !connection_id.is_empty();
 
-    if has_db {
+    let mcp_key = if has_db {
         let noop_channel = tauri::ipc::Channel::<AiStreamEvent>::new(|_| Ok(()));
         register_conversation(
             &conversations,
-            connection_id,
             McpConversationContext {
+                connection_id: connection_id.to_string(),
                 on_event: noop_channel,
                 app_handle: app.clone(),
                 tool_results: std::sync::Mutex::new(Vec::new()),
             },
         )
-        .await;
-    }
+        .await
+    } else {
+        String::new()
+    };
 
     let prompt = format!(
         "{}\n\nUse the available tools to investigate the database schema, then respond with ONLY a JSON object containing \
@@ -2888,19 +2892,7 @@ async fn run_claude_cli_generate_sql(
     }
 
     if has_db {
-        let config = serde_json::json!({
-            "mcpServers": {
-                "selekt": {
-                    "type": "http",
-                    "url": format!("http://{}/mcp/{}", mcp_addr, connection_id)
-                }
-            }
-        });
-        let tmp_dir = std::env::temp_dir().join("selekt-mcp");
-        std::fs::create_dir_all(&tmp_dir).ok();
-        let config_path = tmp_dir.join(format!("mcp-gen-{}.json", connection_id));
-        std::fs::write(&config_path, serde_json::to_string_pretty(&config).unwrap())
-            .map_err(|e| format!("Failed to write MCP config: {}", e))?;
+        let config_path = write_mcp_config(&mcp_addr, &mcp_key)?;
         cmd.arg("--mcp-config").arg(&config_path)
             .arg("--strict-mcp-config")
             .arg("--allowedTools").arg("mcp__selekt__run_readonly_query,mcp__selekt__describe_table,mcp__selekt__list_tables,mcp__selekt__list_schemas");
@@ -2917,7 +2909,7 @@ async fn run_claude_cli_generate_sql(
         .map_err(|e| format!("Failed to run claude: {}", e))?;
 
     if has_db {
-        unregister_conversation(&conversations, connection_id).await;
+        unregister_conversation(&conversations, &mcp_key).await;
     }
 
     let stderr_str = String::from_utf8_lossy(&output.stderr);
@@ -3070,19 +3062,19 @@ async fn run_agent(
     };
     let mcp_state: tauri::State<'_, McpServerState> = app.state();
     let conversations = mcp_state.conversations.clone();
-    register_conversation(
+    let key = register_conversation(
         &conversations,
-        conn,
         McpConversationContext {
+            connection_id: conn.to_string(),
             on_event: on_event.cloned().unwrap_or_else(|| Channel::new(|_| Ok(()))),
             app_handle: app.clone(),
             tool_results: std::sync::Mutex::new(Vec::new()),
         },
     )
     .await;
-    let url = format!("http://{}/mcp/{}", mcp_state.addr, conn);
+    let url = format!("http://{}/mcp/{}", mcp_state.addr, key);
     let result = crate::agents::run(provider, model, system_prompt, prompt, Some(&url), on_event).await;
-    unregister_conversation(&conversations, conn).await;
+    unregister_conversation(&conversations, &key).await;
     result
 }
 
@@ -3094,19 +3086,19 @@ fn find_claude_binary() -> Result<String, String> {
 }
 
 /// Write a temporary MCP config file for this session.
-fn write_mcp_config(mcp_addr: &std::net::SocketAddr, connection_id: &str) -> Result<std::path::PathBuf, String> {
+fn write_mcp_config(mcp_addr: &std::net::SocketAddr, key: &str) -> Result<std::path::PathBuf, String> {
     let config = serde_json::json!({
         "mcpServers": {
             "selekt": {
                 "type": "http",
-                "url": format!("http://{}/mcp/{}", mcp_addr, connection_id)
+                "url": format!("http://{}/mcp/{}", mcp_addr, key)
             }
         }
     });
 
     let tmp_dir = std::env::temp_dir().join("selekt-mcp");
     std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("Failed to create temp dir: {}", e))?;
-    let config_path = tmp_dir.join(format!("mcp-{}.json", connection_id));
+    let config_path = tmp_dir.join(format!("mcp-{}.json", key));
     std::fs::write(&config_path, serde_json::to_string_pretty(&config).unwrap())
         .map_err(|e| format!("Failed to write MCP config: {}", e))?;
     Ok(config_path)
@@ -3276,18 +3268,20 @@ async fn run_claude_cli(
     let conversations = mcp_state.conversations.clone();
 
     // Register conversation context so MCP server can dispatch UI actions
-    if has_db {
+    let mcp_key = if has_db {
         register_conversation(
             &conversations,
-            connection_id,
             McpConversationContext {
+                connection_id: connection_id.to_string(),
                 on_event: on_event.clone(),
                 app_handle: app.clone(),
                 tool_results: std::sync::Mutex::new(Vec::new()),
             },
         )
-        .await;
-    }
+        .await
+    } else {
+        String::new()
+    };
 
     // Build user message with conversation history prepended
     let history_xml = history_to_claude_cli_xml(&db_messages);
@@ -3325,7 +3319,7 @@ async fn run_claude_cli(
     cmd.arg("--tools").arg("");
 
     if has_db {
-        let mcp_config_path = write_mcp_config(&mcp_addr, connection_id)?;
+        let mcp_config_path = write_mcp_config(&mcp_addr, &mcp_key)?;
         // Claude Code 2.1.x flipped "tool search" on by default: MCP tool
         // definitions are DEFERRED and only surfaced on demand via the built-in
         // `ToolSearch` tool instead of being loaded upfront. But `--tools ""`
@@ -3483,7 +3477,7 @@ async fn run_claude_cli(
                     if !session_id.is_empty() {
                         let captured = {
                             let convos = conversations.lock().await;
-                            convos.get(connection_id).and_then(|ctx| {
+                            convos.get(&mcp_key).and_then(|ctx| {
                                 ctx.tool_results.lock().ok().map(|mut buf| buf.drain(..).collect::<Vec<_>>())
                             }).unwrap_or_default()
                         };
@@ -3535,7 +3529,7 @@ async fn run_claude_cli(
                 if !session_id.is_empty() {
                     let captured = {
                         let convos = conversations.lock().await;
-                        convos.get(connection_id).and_then(|ctx| {
+                        convos.get(&mcp_key).and_then(|ctx| {
                             ctx.tool_results.lock().ok().map(|mut buf| buf.drain(..).collect::<Vec<_>>())
                         }).unwrap_or_default()
                     };
@@ -3615,7 +3609,7 @@ async fn run_claude_cli(
 
     // Clean up conversation registration
     if has_db {
-        unregister_conversation(&conversations, connection_id).await;
+        unregister_conversation(&conversations, &mcp_key).await;
     }
 
     if !stderr_output.is_empty() {
@@ -4035,8 +4029,9 @@ pub async fn chat_list_sessions(
 pub async fn chat_archive_session(
     app_db: State<'_, AppDb>,
     session_id: String,
+    archived: bool,
 ) -> Result<(), String> {
-    app_db.archive_session(&session_id).map_err(|e| e.to_string())
+    app_db.archive_session(&session_id, archived).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -5469,11 +5464,15 @@ pub async fn import_data(
 
 #[tauri::command]
 pub async fn start_ssh_tunnel(
+    tunnels: State<'_, crate::SshTunnels>,
+    tunnel_id: String,
+    connection_id: String,
     ssh_config: crate::types::SshConfig,
     target_host: String,
     target_port: u16,
 ) -> Result<u16, String> {
     use std::net::TcpListener;
+    use tokio::io::AsyncReadExt;
     use tokio::process::Command;
 
     let local_port = TcpListener::bind("127.0.0.1:0")
@@ -5482,46 +5481,67 @@ pub async fn start_ssh_tunnel(
         .map_err(|e| format!("Failed to get local address: {}", e))?
         .port();
 
-    let ssh_port_str = ssh_config.port.to_string();
-    let forward_spec = format!("{}:{}:{}", local_port, target_host, target_port);
-
     let mut args = vec![
         "-N".to_string(),
         "-L".to_string(),
-        forward_spec,
+        format!("{}:{}:{}", local_port, target_host, target_port),
         "-p".to_string(),
-        ssh_port_str,
-        "-o".to_string(), "StrictHostKeyChecking=no".to_string(),
+        ssh_config.port.to_string(),
+        "-o".to_string(), "StrictHostKeyChecking=accept-new".to_string(),
         "-o".to_string(), "ExitOnForwardFailure=yes".to_string(),
         "-o".to_string(), "ConnectTimeout=10".to_string(),
     ];
 
-    if let Some(ref key_path) = ssh_config.key_path {
-        if !key_path.is_empty() {
-            args.push("-i".to_string());
-            args.push(key_path.clone());
-        }
+    let mut cmd = Command::new("ssh");
+    if ssh_config.auth_method == "password" {
+        let password = match ssh_config.password.clone().filter(|p| !p.is_empty()) {
+            Some(pw) => pw,
+            None => keyring::Entry::new("com.selekt.desktop", &format!("ssh:{connection_id}"))
+                .and_then(|e| e.get_password())
+                .map_err(|_| "No SSH password stored for this connection".to_string())?,
+        };
+        let exe = std::env::current_exe().map_err(|e| format!("Failed to locate app binary: {e}"))?;
+        cmd.env("SSH_ASKPASS", exe)
+            .env("SSH_ASKPASS_REQUIRE", "force")
+            .env(crate::ASKPASS_ENV, password);
+        args.extend([
+            "-o", "PreferredAuthentications=password,keyboard-interactive",
+            "-o", "NumberOfPasswordPrompts=1",
+        ].map(String::from));
+    } else if let Some(key_path) = ssh_config.key_path.as_ref().filter(|k| !k.is_empty()) {
+        args.push("-i".to_string());
+        args.push(key_path.clone());
     }
+    args.push(format!("{}@{}", ssh_config.user, ssh_config.host));
 
-    let destination = format!("{}@{}", ssh_config.user, ssh_config.host);
-    args.push(destination);
-
-    let child = Command::new("ssh")
+    let mut child = cmd
         .args(&args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("Failed to start SSH tunnel: {}", e))?;
 
-    tokio::time::sleep(tokio::time::Duration::from_millis(1500)).await;
-
-    match child.id() {
-        Some(_pid) => {
-            std::mem::forget(child);
-            Ok(local_port)
+    // ssh only listens on the forwarded port after authenticating, so poll it.
+    let deadline = Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            let mut stderr = String::new();
+            if let Some(mut pipe) = child.stderr.take() {
+                let _ = pipe.read_to_string(&mut stderr).await;
+            }
+            return Err(format!("SSH tunnel failed ({status}): {}", stderr.trim()));
         }
-        None => Err("SSH tunnel process terminated prematurely".to_string()),
+        if tokio::net::TcpStream::connect(("127.0.0.1", local_port)).await.is_ok() {
+            tunnels.0.lock().unwrap().insert(tunnel_id, child);
+            return Ok(local_port);
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill().await;
+            return Err("SSH tunnel timed out".to_string());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
 }
 
@@ -5644,6 +5664,12 @@ pub async fn provider_status(
     ).await)
 }
 
+#[tauri::command]
+pub async fn stop_ssh_tunnel(tunnels: State<'_, crate::SshTunnels>, tunnel_id: String) -> Result<(), String> {
+    tunnels.0.lock().unwrap().remove(&tunnel_id);
+    Ok(())
+}
+
 // ── Persistent Storage Commands ──────────────────────────────────────────
 
 #[tauri::command]
@@ -5659,14 +5685,37 @@ pub async fn save_stored_connection(
     connection: crate::app_db::StoredConnection,
     password: Option<String>,
 ) -> Result<(), String> {
-    app_db.save_connection(&connection, password.as_deref()).map_err(|e| e.to_string())?;
-
-    if let Some(ref pw) = password {
-        if let Ok(entry) = keyring::Entry::new("com.selekt.desktop", &format!("conn:{}", connection.id)) {
-            let _ = entry.set_password(pw);
-        }
+    if let Some(pw) = password {
+        keychain_store(&format!("conn:{}", connection.id), &pw)?;
     }
-    Ok(())
+    if let Some(pw) = connection.ssh_config.as_ref().and_then(|s| s.password.as_deref()).filter(|p| !p.is_empty()) {
+        keychain_store(&format!("ssh:{}", connection.id), pw)?;
+    }
+    app_db.save_connection(&connection).map_err(|e| e.to_string())
+}
+
+/// Stores a secret and confirms it reads back through a fresh entry, so a
+/// non-persistent backend never counts as success.
+fn keychain_store(key: &str, value: &str) -> Result<(), String> {
+    keyring::Entry::new("com.selekt.desktop", key)
+        .and_then(|e| e.set_password(value))
+        .map_err(|e| format!("Keychain error: {e}"))?;
+    match keyring::Entry::new("com.selekt.desktop", key).and_then(|e| e.get_password()) {
+        Ok(got) if got == value => Ok(()),
+        _ => Err("Keychain did not keep the password".to_string()),
+    }
+}
+
+/// Moves passwords from the legacy column into the keychain, then drops the column.
+/// If any move fails the column stays (unread by the app) and the move retries next launch.
+pub fn move_passwords_to_keychain(app_db: &AppDb) {
+    let Ok(rows) = app_db.legacy_passwords() else { return };
+    match rows.iter().try_for_each(|(id, pw)| keychain_store(&format!("conn:{id}"), pw)) {
+        Ok(()) => if let Err(e) = app_db.drop_password_column() {
+            log::error!("[DB] Failed to drop connections.password: {e}");
+        },
+        Err(e) => log::error!("[DB] Keeping connections.password until keychain works: {e}"),
+    }
 }
 
 #[tauri::command]
@@ -5676,27 +5725,22 @@ pub async fn delete_stored_connection(
 ) -> Result<(), String> {
     app_db.delete_connection(&id).map_err(|e| e.to_string())?;
 
-    if let Ok(entry) = keyring::Entry::new("com.selekt.desktop", &format!("conn:{}", id)) {
-        let _ = entry.delete_credential();
+    for key in [format!("conn:{id}"), format!("ssh:{id}")] {
+        if let Ok(entry) = keyring::Entry::new("com.selekt.desktop", &key) {
+            let _ = entry.delete_credential();
+        }
     }
     Ok(())
 }
 
 #[tauri::command]
-pub async fn get_connection_password(
-    app_db: State<'_, AppDb>,
-    id: String,
-) -> Result<String, String> {
-    if let Ok(entry) = keyring::Entry::new("com.selekt.desktop", &format!("conn:{}", id)) {
-        if let Ok(pw) = entry.get_password() {
-            return Ok(pw);
-        }
-    }
-
-    match app_db.get_connection_password(&id) {
-        Ok(Some(pw)) => Ok(pw),
-        Ok(None) => Err("No password stored".to_string()),
-        Err(e) => Err(format!("DB error: {}", e)),
+pub async fn get_connection_password(id: String) -> Result<String, String> {
+    let entry = keyring::Entry::new("com.selekt.desktop", &format!("conn:{id}"))
+        .map_err(|e| format!("Keychain error: {e}"))?;
+    match entry.get_password() {
+        Ok(pw) => Ok(pw),
+        Err(keyring::Error::NoEntry) => Err("No password stored".to_string()),
+        Err(e) => Err(format!("Keychain error: {e}")),
     }
 }
 

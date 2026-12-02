@@ -22,6 +22,7 @@ import {
   deleteStoredConnection,
   getConnectionPassword,
   startSshTunnel,
+  stopSshTunnel,
   getAppSetting,
   setAppSetting,
 } from "@/lib/commands";
@@ -75,22 +76,28 @@ export function ConnectionManager() {
     });
   }
 
-  async function persistConnection(config: ConnectionConfig) {
-    await saveStoredConnection(
-      {
-        id: config.id,
-        name: config.name,
-        host: config.host,
-        port: config.port,
-        database: config.database,
-        username: config.user,
-        ssl_mode: config.ssl_mode,
-        color: config.color ?? null,
-        db_type: config.db_type,
-        file_path: config.file_path ?? null,
-      },
-      config.password || null,
-    );
+  async function persistConnection(config: ConnectionConfig): Promise<boolean> {
+    try {
+      await saveStoredConnection(
+        {
+          id: config.id,
+          name: config.name,
+          host: config.host,
+          port: config.port,
+          database: config.database,
+          username: config.user,
+          ssl_mode: config.ssl_mode,
+          color: config.color ?? null,
+          db_type: config.db_type,
+          file_path: config.file_path ?? null,
+          ssh_config: config.ssh_config ?? null,
+        },
+        config.password || null,
+      );
+    } catch (e) {
+      toast.error(`Couldn't save connection: ${e}`);
+      return false;
+    }
     const existing = savedConnections.findIndex((c) => c.id === config.id);
     if (existing >= 0) {
       const updated = [...savedConnections];
@@ -99,17 +106,18 @@ export function ConnectionManager() {
     } else {
       setSavedConnections([...savedConnections, config]);
     }
+    return true;
   }
 
   async function handleSaveOnly(config: ConnectionConfig) {
-    await persistConnection(config);
+    if (!(await persistConnection(config))) return;
     setShowForm(false);
     setEditingConnection(null);
     toast.success("Connection saved");
   }
 
   async function handleSaveAndConnect(config: ConnectionConfig) {
-    await persistConnection(config);
+    if (!(await persistConnection(config))) return;
     await handleConnect(config);
   }
 
@@ -133,6 +141,8 @@ export function ConnectionManager() {
 
       if (connConfig.ssh_config?.enabled && connConfig.db_type !== "sqlite") {
         const localPort = await startSshTunnel(
+          connConfig.id,
+          connConfig.id,
           connConfig.ssh_config,
           connConfig.host,
           connConfig.port,
@@ -178,6 +188,7 @@ export function ConnectionManager() {
 
       toast.success(`Connected to ${config.name}`);
     } catch (e) {
+      stopSshTunnel(config.id).catch(() => {});
       toast.error(String(e));
       setConnectError({ config, error: String(e) });
     } finally {
