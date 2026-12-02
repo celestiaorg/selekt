@@ -545,7 +545,7 @@ export function SQLEditor() {
   return (
     <div className="h-full flex flex-col bg-bg">
       {/* Editor toolbar */}
-      <div className="shrink-0 flex items-center gap-3 px-5 h-10 border-b border-line-soft bg-panel">
+      <div className="@container shrink-0 flex items-center gap-3 px-5 h-10 border-b border-line-soft bg-panel whitespace-nowrap">
         <button
           onClick={() => run()}
           disabled={busy || !text.trim()}
@@ -595,7 +595,7 @@ export function SQLEditor() {
           title="Generate SQL from natural language (⌘I)"
         >
           <Translate size={12} weight="fill" /> Generate
-          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px group-hover:text-accent group-hover:border-accent/30 transition-colors">
+          <kbd className="hidden @2xl:inline text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px group-hover:text-accent group-hover:border-accent/30 transition-colors">
             ⌘I
           </kbd>
         </button>
@@ -606,7 +606,7 @@ export function SQLEditor() {
           title="Open AI panel"
         >
           <AiIcon size={12} weight="fill" /> Ask AI
-          <kbd className="text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px group-hover:text-accent group-hover:border-accent/30 transition-colors">
+          <kbd className="hidden @2xl:inline text-small text-text-3 bg-panel-2 border border-line rounded px-1.5 py-px group-hover:text-accent group-hover:border-accent/30 transition-colors">
             ⌘L
           </kbd>
         </button>

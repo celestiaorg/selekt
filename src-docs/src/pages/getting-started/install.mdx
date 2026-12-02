@@ -1,0 +1,37 @@
+---
+title: Install
+description: Download Selekt or build it from source
+---
+
+# Install
+
+## Download
+
+Download the latest macOS build from [GitHub Releases](https://github.com/joshcrawmer4/selekt/releases/latest), open the `.dmg`, and drag Selekt into Applications.
+
+Windows and Linux builds are not published yet. You can [build from source](#build-from-source) on those platforms.
+
+## Optional tools
+
+- **An AI provider** for the AI features. See [Providers](/ai/providers).
+- **`pg_dump` and `pg_restore`** on your `PATH` for [Backup & restore](/guides/tools#backup--restore). On macOS, `brew install libpq` and add its `bin` directory to your `PATH`.
+
+## Build from source
+
+You need [Rust](https://www.rust-lang.org/tools/install) 1.77 or newer, [Node.js](https://nodejs.org/) 18 or newer, and [pnpm](https://pnpm.io/).
+
+```bash
+git clone https://github.com/joshcrawmer4/selekt
+cd selekt
+pnpm install
+pnpm tauri dev     # run in development
+pnpm tauri build   # build an installable app
+```
+
+## Where Selekt keeps your data
+
+- **Saved connections** (including passwords) stay in the app's local storage on your machine.
+- **Query history, saved queries, and AI chats** are in a SQLite file, `selekt.db`, in the app data folder (`~/Library/Application Support/com.selekt.desktop/` on macOS).
+- **Open tabs and editor text** are restored per connection when you reconnect.
+
+Nothing is sent anywhere except to your database and, when you use AI features, to the AI provider you chose.

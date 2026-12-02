@@ -1,0 +1,36 @@
+---
+title: One-click actions
+description: Explain, profile, document, and generate data with prebuilt AI prompts
+---
+
+import sidebarMenu from "../../images/sidebar-menu.png"
+import palette from "../../images/command-palette.png"
+
+# One-click actions
+
+One-click actions send a prebuilt prompt to the [AI assistant](/ai/assistant). The answer appears in the AI panel, where you can follow up.
+
+## On a table
+
+Right-click a table in the sidebar:
+
+<img src={sidebarMenu} alt="A table's context menu with its AI actions" width={260} className="shot" />
+
+- **Explain this table**: its likely purpose, what each column means, and how it relates to other tables.
+- **Profile data**: row count and, per column, null percentage, distinct values, min and max, and outliers, then likely PII and data-quality issues. It uses aggregate queries only and never dumps rows.
+- **Generate test data…**: asks how many rows, then writes realistic `INSERT` statements that respect the table's constraints and reference existing parent rows. It runs them only after you confirm.
+
+## On a column
+
+In a table's structure view, right-click a column and choose **Explain this column** for what it stores, its constraints, and the indexes and foreign keys that use it.
+
+## From the command palette
+
+Press `⌘P`:
+
+<img src={palette} alt="The command palette filtered to AI commands" width={600} className="shot" />
+
+- **AI: Schema health check**: looks for foreign keys without an index, unused or duplicate indexes, tables without a primary key, and missing constraints the data suggests. It proposes DDL but doesn't apply it.
+- **AI: Write migration…**: describe a change ("add soft delete to orders") and get `UP` and `DOWN` SQL. Nothing is run.
+- **AI: Document schema**: a Markdown reference of every table in the schema, which you can save from the reply.
+- **AI: Search all data…**: finds a value in any text column across the schema.

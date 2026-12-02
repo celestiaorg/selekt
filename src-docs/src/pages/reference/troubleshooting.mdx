@@ -1,0 +1,29 @@
+---
+title: Troubleshooting
+description: Fix connection problems, AI provider sign-in, and missing tools
+---
+
+# Troubleshooting
+
+## Connections
+
+- **Connection refused or timed out**: check the host and port, and that the server accepts connections from your address (`listen_addresses` and `pg_hba.conf`). For a server behind a bastion, use an [SSH tunnel](/getting-started/connect#ssh-tunnel).
+- **SSL errors**: managed databases usually need **Require**. **Verify** also checks the certificate's host name, so connect with the host name on the certificate, not an IP address.
+- **SSH key rejected**: leave the key path empty to use your SSH agent, or check that the key file is readable and not passphrase-protected without an agent.
+
+## AI providers
+
+Start in **Settings → Providers**, which shows each provider's status. Click **Refresh** after fixing something in a terminal.
+
+- **Not installed**: install the agent, then click **Refresh**. If Selekt still doesn't find it, quit and reopen Selekt so it picks up your shell's `PATH`.
+- **Not signed in**: run the provider's sign-in command in a terminal (see [Providers](/ai/providers#coding-agents)).
+- **OpenAI-compatible errors**: enter the base URL including `/v1` and without a trailing slash. The server must support Chat Completions with tool calls, and the model must be one it serves. For Ollama, use a model you have pulled.
+- **"Set your AI provider in Settings first"**: no provider is set up. Pick one in **Settings → Default Model**.
+
+## Backup & restore
+
+**Failed to run pg_dump**: `pg_dump` and `pg_restore` aren't on your `PATH`. On macOS, `brew install libpq` and add `$(brew --prefix libpq)/bin` to your `PATH`. Use a version at least as new as the server.
+
+## Report a bug
+
+Open an [issue on GitHub](https://github.com/joshcrawmer4/selekt/issues) with your OS, Selekt version, database version, and steps to reproduce.

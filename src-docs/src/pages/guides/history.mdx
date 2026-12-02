@@ -1,0 +1,38 @@
+---
+title: History & saved queries
+description: Find any query you've run and save reusable snippets with placeholders
+---
+
+import history from "../../images/history.png"
+import placeholders from "../../images/placeholders.png"
+
+# History & saved queries
+
+Press `⌘Y` to open the history panel. It has two tabs, **History** and **Saved**.
+
+<img src={history} alt="The history panel" width={440} className="shot" />
+
+## History
+
+Every query you run is recorded per connection, including failed ones, with when it ran, how long it took, and how many rows it returned. Search to find a query by its text, and click an entry to open it in the editor.
+
+History is stored on your machine in Selekt's app database. Clearing it from the panel removes it for the current connection only.
+
+## Saved queries
+
+Save a query from history or from the editor and give it a name. Selekt also notices queries you run often and offers to save them.
+
+### Placeholders
+
+Saved queries can take `${name}` placeholders:
+
+```sql
+SELECT *
+FROM orders
+WHERE customer_id = ${customer_id}
+  AND created_at > ${since}
+```
+
+When you run it, Selekt asks for each value and previews the final SQL. Values go in as raw SQL, so quote strings yourself.
+
+<img src={placeholders} alt="Filling in placeholders for a saved query" width={529} className="shot" />

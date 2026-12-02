@@ -1,0 +1,50 @@
+---
+title: AI assistant
+description: Chat with an assistant that runs queries, opens tables, and draws charts in Selekt
+---
+
+import aiPanel from "../../images/ai-panel.png"
+
+# AI assistant
+
+Press `⌘L` (or click **Ask AI**) to open the AI panel. Ask a question about your data and the assistant works in the app: it looks up your schema, runs queries, and puts the results in front of you.
+
+<img src={aiPanel} alt="The AI panel answering a question with a query and a table" width={360} className="shot" />
+
+## What it can do
+
+The assistant has these tools, served by Selekt's built-in MCP server:
+
+| Tool | What it does |
+| --- | --- |
+| `list_databases`, `list_schemas`, `list_tables`, `describe_table` | Explore the database structure. |
+| `run_readonly_query` | Sample data or check an assumption. Returns up to 50 rows. |
+| `explain_query` | Run `EXPLAIN ANALYZE` for performance questions. |
+| `set_editor_sql`, `create_query_tab` | Put a query in the editor for you to review. |
+| `run_sql` | Write a query into the active tab and run it. |
+| `open_table`, `open_table_structure`, `switch_tab`, `switch_schema` | Navigate the app. |
+| `filter_table`, `sort_table` | Filter or sort an open table. |
+| `export_csv`, `export_json`, `copy_results` | Save or copy results. |
+| `query_chart` | Draw a bar, line, area, pie, or scatter chart in the chat. |
+| `create_report`, `edit_report`, `get_report` | Build and change saved dashboards. See [Reports](/ai/reports). |
+
+Charts and reports run their queries in Selekt, so large result sets never pass through the model.
+
+:::warning
+The assistant is told to ask before running destructive statements such as `DROP`, `DELETE`, `TRUNCATE`, or `ALTER`, but it can run them through `run_sql`. Use a read-only database role when you only need answers.
+:::
+
+## Chats
+
+- **New chat** starts over. Chats are saved per connection, so you can come back to them.
+- **Attach files** (or drop files on the panel) to give the assistant a CSV, a schema dump, or notes.
+- Each reply can be **Saved as Markdown** or opened in its own tab. Code blocks have **Copy SQL**.
+- Switch the model for a chat from the composer. See [Providers](/ai/providers#default-model).
+
+## Ideas
+
+- "Which customers haven't ordered in 90 days?"
+- "Chart monthly revenue for the last year."
+- "Build a sales dashboard for the last quarter, filterable by plan."
+- "Why is this query slow?"
+- "Open the orders table filtered to refunds over $100."

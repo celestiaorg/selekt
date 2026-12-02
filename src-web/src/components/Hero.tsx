@@ -12,7 +12,7 @@ export function Hero() {
       <div className="container">
         <Wordmark className="hero-wordmark" />
 
-        <img src="/images/selekt-icon.png" alt="" className="hero-icon" />
+        <img src="images/selekt-icon.png" alt="" className="hero-icon" />
 
         <h1 className="hero-headline">
           The database client for people who{" "}

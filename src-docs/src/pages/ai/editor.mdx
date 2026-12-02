@@ -1,0 +1,52 @@
+---
+title: AI in the editor
+description: Generate SQL with ⌘I, edit it with ⌘K, accept ghost-text completions, and fix errors in one click
+---
+
+import cmdI from "../../images/cmd-i.png"
+import cmdK from "../../images/cmd-k.png"
+import quickFix from "../../images/quick-fix.png"
+import nlFilter from "../../images/nl-filter.png"
+
+# AI in the editor
+
+These features need an [AI provider](/ai/providers). Each knows your schema.
+
+## Generate with ⌘I
+
+Press `⌘I` in the editor to open the Generate bar. Describe what you want ("top 10 products by revenue this quarter") and press `↵`. Selekt writes the query into the editor.
+
+<img src={cmdI} alt="The Generate bar with a prompt and the query it wrote" className="shot" />
+
+Turn on **Settings → Editor → Auto-run generated queries** to run read-only results straight away. Queries that change data are never auto-run.
+
+## Edit with ⌘K
+
+Select some SQL (or put the cursor on a line), press `⌘K`, and describe the change ("only include shipped orders", "add a HAVING clause"). Selekt rewrites it in place and shows the change as a diff.
+
+- `⌘Y` accepts the edit.
+- `⇧⌘Y` rejects it and restores the original.
+
+<img src={cmdK} alt="A ⌘K edit adding a HAVING clause, shown as a diff" width={760} className="shot" />
+
+## Ghost-text autocomplete
+
+Turn on **Settings → Editor → AI autocomplete**. After you pause typing, Selekt suggests the rest of the clause in grey: a join condition, a `WHERE` clause, a whole subquery. `Tab` accepts it and `Esc` dismisses it.
+
+Each suggestion is a request to your provider, so it uses tokens.
+
+## Quick fix
+
+When a query fails, Selekt reads the error and your schema, explains what went wrong, and shows a corrected query under the error. **Apply & run** replaces your query and runs it. **Apply** only replaces it.
+
+<img src={quickFix} alt="A failed query with a suggested fix" width={660} className="shot" />
+
+## Natural-language filters
+
+A table's filter bar accepts plain English as well as SQL. See [Table data](/guides/data#filter-rows).
+
+<img src={nlFilter} alt="A plain-English filter resolved to SQL" className="shot" />
+
+## Query plans
+
+**Analyze with AI** in the query plan view explains where the time goes and suggests changes you can apply. See [Query plans](/guides/editor#query-plans).

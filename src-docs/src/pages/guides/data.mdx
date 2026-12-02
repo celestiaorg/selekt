@@ -1,0 +1,62 @@
+---
+title: Table data
+description: Browse, filter, edit, import, and export table rows
+---
+
+import nlFilter from "../../images/nl-filter.png"
+import dataEdit from "../../images/data-edit.png"
+import exportDialog from "../../images/export-dialog.png"
+import cellInspect from "../../images/cell-inspect.png"
+
+# Table data
+
+Opening a table shows its rows in a virtualized grid, 1,000 rows per page. Click a column header to sort, drag a header edge to resize, and use the arrows at the bottom to page.
+
+## Filter rows
+
+Press `⌘F` (or click the filter icon) to open the filter bar and press `↵` to apply.
+
+- **SQL**: type a `WHERE` clause without the keyword, such as `status = 'active' AND total > 200`.
+- **Plain English**: with an [AI provider](/ai/providers) set up, type something like "shipped orders over $200". Selekt resolves it to SQL against your schema, runs it, and shows the generated SQL under the bar so you can check it. A question that spans several tables becomes a full query in a new tab.
+
+**Clear** removes the filter.
+
+<img src={nlFilter} alt="A plain-English filter on the orders table, with the SQL it resolved to" className="shot" />
+
+## Inspect and copy
+
+Right-click a cell for:
+
+- **Copy Value**, **Inspect Cell**: Inspect opens a panel that shows JSON as a collapsible tree (or raw) and long text in full.
+- **Copy as INSERT**, **Copy as UPDATE**: SQL for the row.
+- On a foreign-key column, the referenced table's name opens that table filtered to the referenced row.
+
+`⌘-click` and `⇧-click` select several rows.
+
+<img src={cellInspect} alt="A JSON cell open in the inspector as a tree" className="shot" />
+
+## Edit rows
+
+Tables with a primary key are editable:
+
+- **Double-click a cell** to edit it. **Set NULL** is on the cell's context menu.
+- **Add row** stages a new row at the top of the grid.
+- **Mark row for deletion** (or the row's context menu) stages a delete.
+
+Changes are staged, not run. The bar at the bottom summarizes them. **SQL Preview** shows the exact statements, wrapped in a transaction, **Save Changes** runs them, and **Discard Changes** throws them away.
+
+<img src={dataEdit} alt="An edited cell, a row marked for deletion, and a new row, with the pending changes bar" className="shot" />
+
+## Import & export
+
+**Import data** (on the grid toolbar, or **Import Data** on a table's context menu) loads a CSV, TSV, or JSON file into the table. For CSV, choose the delimiter and whether the first row is a header.
+
+**Export table** writes the whole table, and the export icon on a query result writes those results, as:
+
+- **CSV**, with a delimiter and optional header row
+- **JSON**
+- **SQL** `INSERT` statements
+
+<img src={exportDialog} alt="The Export Data dialog" width={528} className="shot" />
+
+To copy query results instead, use **Copy results to clipboard**, which copies tab-separated text you can paste into a spreadsheet.

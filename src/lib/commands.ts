@@ -1,4 +1,4 @@
-import { invoke, Channel } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke, Channel, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type {
   ConnectionConfig,
@@ -26,6 +26,14 @@ import type {
   ChatSession,
   LlmMessageWithContents,
 } from "./types";
+
+/** Dev only: screenshot scenes (src/lib/scenes.ts) answer some commands with canned data. */
+export const devInvokeHook: { fn?: (cmd: string, args?: InvokeArgs) => Promise<unknown> | undefined } = {};
+
+function invoke<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
+  const canned = import.meta.env.DEV ? (devInvokeHook.fn?.(cmd, args) as Promise<T> | undefined) : undefined;
+  return canned ?? tauriInvoke<T>(cmd, args, options);
+}
 
 export const isMac = navigator.userAgent.includes("Mac");
 

@@ -1,0 +1,43 @@
+---
+title: Connect to a database
+description: Add PostgreSQL and SQLite connections, with SSL and SSH tunnels
+---
+
+import connectForm from "../../images/connect-form.png"
+
+# Connect to a database
+
+The connection manager opens when Selekt starts. Click **New Connection**, choose a **Database Type**, fill in the form, and press `↵` to test the connection or `⌘↵` to save and connect.
+
+## PostgreSQL
+
+| Field | Notes |
+| --- | --- |
+| **Nickname** | Optional. Defaults to `database@host`. |
+| **Host**, **Port** | Port defaults to `5432`. |
+| **Database**, **User** | Required. |
+| **Password** | Optional. Leave empty for trust or `.pgpass` setups. |
+| **SSL Mode** | **Off**, **Prefer**, **Require**, or **Verify** (verifies the server certificate and host name). |
+
+<img src={connectForm} alt="The New Connection form with an SSH tunnel turned on" width={480} className="shot" />
+
+### SSH tunnel
+
+Turn on **SSH Tunnel** to reach a database behind a bastion host. Enter the **SSH Host**, **Port** (default `22`), and **SSH User**, then pick an **Authentication** method:
+
+- **Private Key**: the path to a private key such as `~/.ssh/id_ed25519`. Leave it empty to use your SSH agent.
+- **Password**: the SSH password.
+
+With a tunnel, enter the database **Host** and **Port** as the bastion sees them.
+
+## SQLite
+
+Choose **SQLite** and pick the **Database File**. Selekt opens the file in place. PostgreSQL-only features such as roles, active sessions, LISTEN/NOTIFY, and backups are not available for SQLite.
+
+## Connection colors
+
+Each connection has its own accent color, so production and staging never look alike. Pick it next to the nickname in the connection form, or change it later in **Settings → Connection Color**. See [Settings & themes](/reference/settings#themes).
+
+## Multiple windows
+
+Press `⌘N` for a new window. Each window can hold a different connection.

@@ -455,6 +455,14 @@ body::before {
 .feature-card:nth-last-child(-n + 2) {
   border-bottom: none;
 }
+/* An odd card count: the last card spans the row. */
+.feature-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  border-right: none;
+}
+.feature-card:nth-last-child(2):nth-child(even) {
+  border-bottom: 1px solid var(--line-soft);
+}
 .feature-card:hover {
   background: var(--bg-2);
 }
@@ -481,6 +489,32 @@ body::before {
   color: var(--text-2);
   line-height: 1.65;
   max-width: 420px;
+}
+
+/* ── Toolbox ─────────────────────────────────────────── */
+.toolbox-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px 40px;
+}
+
+.toolbox-item {
+  padding-left: 16px;
+  border-left: 1px solid var(--line-soft);
+}
+
+.toolbox-title {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.toolbox-desc {
+  font-size: 13px;
+  color: var(--text-3);
+  line-height: 1.6;
 }
 
 /* ── Feature Showcase (text + positioned screenshot) ── */
@@ -850,29 +884,13 @@ body::before {
 .features-grid.visible .feature-card {
   opacity: 0;
   animation: fadeUp 0.5s forwards;
-}
-.features-grid.visible .feature-card:nth-child(1) {
-  animation-delay: 0s;
-}
-.features-grid.visible .feature-card:nth-child(2) {
-  animation-delay: 0.08s;
-}
-.features-grid.visible .feature-card:nth-child(3) {
-  animation-delay: 0.16s;
-}
-.features-grid.visible .feature-card:nth-child(4) {
-  animation-delay: 0.24s;
-}
-.features-grid.visible .feature-card:nth-child(5) {
-  animation-delay: 0.32s;
-}
-.features-grid.visible .feature-card:nth-child(6) {
-  animation-delay: 0.4s;
+  animation-delay: calc(var(--i, 0) * 0.06s);
 }
 
 /* ── Responsive ─────────────────────────────────────── */
 @media (max-width: 900px) {
-  .features-grid {
+  .features-grid,
+  .toolbox-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 
@@ -906,7 +924,8 @@ body::before {
   .hero {
     padding: 120px 0 60px;
   }
-  .features-grid {
+  .features-grid,
+  .toolbox-grid {
     grid-template-columns: 1fr;
   }
   .feature-card {

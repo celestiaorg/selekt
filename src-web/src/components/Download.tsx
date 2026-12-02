@@ -1,13 +1,15 @@
 import { Reveal } from "./Reveal";
 import { AppleIcon, WindowsIcon } from "./icons";
 
+const RELEASES_URL = "https://github.com/joshcrawmer4/selekt/releases/latest";
+
 export function Download() {
   return (
     <section className="download" id="download">
       <div className="download-glow" />
       <Reveal className="container">
         <img
-          src="/images/selekt-icon.png"
+          src="images/selekt-icon.png"
           alt=""
           style={{
             width: 72,
@@ -35,7 +37,7 @@ export function Download() {
         </p>
 
         <div className="download-buttons">
-          <a href="#" className="dl-btn">
+          <a href={RELEASES_URL} className="dl-btn">
             <AppleIcon />
             <div className="dl-btn-label">
               <span className="dl-btn-small">Download for</span>
@@ -54,7 +56,7 @@ export function Download() {
 
           <a href="#" className="dl-btn">
             <img
-              src="/images/linux.svg"
+              src="images/linux.svg"
               alt=""
               style={{
                 width: 20,

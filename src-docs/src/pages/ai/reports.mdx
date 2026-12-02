@@ -1,0 +1,128 @@
+---
+title: Reports
+description: Ask the AI assistant for a dashboard and get a saved report with KPIs, charts, tables, maps, and filters
+---
+
+import report from "../../images/report.png"
+import reportAi from "../../images/report-ai.png"
+import reportFilters from "../../images/report-filters.png"
+import reportKpis from "../../images/report-kpis.png"
+import reportMap from "../../images/report-map.png"
+import reportHeatmap from "../../images/report-heatmap.png"
+
+# Reports
+
+A report is a saved dashboard that the [AI assistant](/ai/assistant) builds for you: KPIs, charts, tables, heatmaps, and maps on a grid, with filters on top. Each report opens in its own tab, and you can refresh it any time.
+
+<img src={report} alt="A sales report with KPIs, a monthly revenue chart, revenue by category, and a revenue map" className="shot" />
+
+## Ask for a report
+
+Open the AI panel (`⌘L`) and describe what you want to see. Mention "report" or "dashboard", the numbers you care about, and any filters you want:
+
+> Build a sales dashboard for the last 12 months: revenue, orders, where our customers are, and top customers. Let me filter by plan.
+
+The assistant looks at your schema, checks its queries, and calls its `create_report` tool. The report opens in a new tab, and the reply ends with an **Open report** link to bring it back later.
+
+<img src={reportAi} alt="The AI panel after creating a report, with the Create report step and an Open report link" width={440} className="shot" />
+
+## Blocks
+
+A report is a list of blocks. Every block except text has its own SQL query; open **SQL** at the bottom of a card to read it.
+
+| Block | What it shows |
+| --- | --- |
+| Text | Markdown: headings, notes, and explanations. |
+| KPI | One headline number. Optionally: the % change against a comparison, a progress bar toward a target, and a sparkline of the trend. |
+| Chart | Bar, horizontal bar, line, area, pie, scatter, funnel, or combo (bars and lines together). Bar and area charts can be stacked. |
+| Table | Rows with per-column number formats. Click a column header to sort. |
+| Pivot | A cross-tab of two columns that sums a value, with row and column totals. |
+| Heatmap | A cross-tab shaded by value. |
+| Map | A world map shaded by country, or points from latitude and longitude. |
+
+### KPIs
+
+A KPI shows the change since the previous period in green or red. For numbers where down is good, such as cancellation rate or latency, the assistant flips the colors. A KPI can also show progress toward a target and a sparkline of the trend.
+
+<img src={reportKpis} alt="Four KPIs: revenue with a target bar, orders, average order value, and cancellation rate, each with a sparkline" className="shot" />
+
+### Maps
+
+Country maps match country names ("Germany", "United States"), two-letter ISO codes (`DE`), or numeric ISO codes. Hover a country or point to see its value. If some rows don't match a country, the map says how many.
+
+<img src={reportMap} alt="A world map shaded by revenue per country next to a top customers table" className="shot" />
+
+### Heatmaps and pivots
+
+<img src={reportHeatmap} alt="A heatmap of revenue by product category and month" className="shot" />
+
+### Number formats
+
+Numbers in KPIs, charts, tables, pivots, and maps use one of these formats:
+
+| Format | Example |
+| --- | --- |
+| `number` | 1,234.5 |
+| `integer` | 1,235 |
+| `compact` | 1.2K |
+| `percent` | 12% (from 0.12) |
+| `currency` | $1,234.50 |
+| `currency:EUR` | €1,234.50 (any ISO currency code) |
+
+## Layout
+
+Blocks fill a 12-column grid from left to right. Each block has a width: **full**, **two thirds**, **half**, **third**, or **quarter**. KPIs default to a quarter, so four fit in a row. Everything else defaults to full width. On a narrow tab, for example with the AI panel open, KPIs go two to a row and other blocks stack.
+
+## Filters
+
+Filters appear above the report. Changing one re-runs every block.
+
+<img src={reportFilters} alt="The report's From, To, and Plan filters, with the date picker open" className="shot" />
+
+| Type | Input |
+| --- | --- |
+| `date` | A date picker. |
+| `text` | A text field. |
+| `number` | A number field. |
+| `select` | A dropdown with fixed options, or options from a query (`options_sql`). It always includes **All**. |
+
+A block's SQL refers to a filter as `{{name}}`. Before the query runs, Selekt replaces it with the filter's value as a quoted SQL literal, or with `NULL` when the filter is empty (or, for a number filter, isn't a number). That lets one query handle "no filter":
+
+```sql
+SELECT c.country, SUM(o.total) AS revenue
+FROM orders o
+JOIN customers c ON c.id = o.customer_id
+WHERE o.created_at >= {{from}}
+  AND o.created_at < {{to}}::date + 1
+  AND ({{plan}} IS NULL OR c.plan = {{plan}})
+GROUP BY 1
+```
+
+The report remembers the filter values you last used.
+
+## Change a report
+
+Ask for changes in the same chat: "make the revenue chart a line chart", "add a table of cancelled orders", "drop the heatmap", "rename it to Q2 sales". The assistant edits only the blocks you mention (its `edit_report` tool), then re-runs the report and reopens it. In a new chat it reads the report first (`get_report`), so you can say "the sales overview report" and it finds it.
+
+## Where reports live
+
+- **Reports tab**: right-click the schema picker in the sidebar and choose **Reports**, or run **Reports** from the command palette (`⌘P`). It lists every report for the current connection. Click one to open it.
+- **Refresh** re-runs every block. A report shows the results of its last run until you refresh it or change a filter.
+- **Delete** a report from the Reports tab (hover it and click the trash icon).
+
+Reports are stored in Selekt's local app database, per connection, with the results of their last run. Deleting a connection deletes its reports.
+
+## Your data stays in Selekt
+
+Report queries run inside Selekt, not in the model. The assistant gets back each block's row count and column names, or its error, and never the rows. Your data never reaches the AI provider, and a block over a million-row table costs the same tokens as one over ten rows.
+
+Report queries are read-only, so a report can't change data. On PostgreSQL they run on a separate session for each connection, in a read-only transaction with a 30-second timeout, so they don't block the editor. Each block keeps at most 2,000 rows. If a query returns more, the card says the result is partial. Aggregate in SQL to stay under the limit.
+
+## Tips for good prompts
+
+- **Name the numbers and the period.** "Revenue, orders, and average order value by month for the last year" beats "a sales report".
+- **Ask for comparisons and targets.** "Show the change vs last month" or "revenue against a $20k monthly target" turns a number into a KPI with context.
+- **Ask for filters up front.** "Let me filter by plan and date range" makes every block use the same filters.
+- **Describe the layout if you care about it.** "Four KPIs across the top, then two charts side by side, then a full-width table."
+- **Point at the right tables.** If your schema has several similar tables, say which one holds the truth ("use `orders.total`, not `invoices`").
+- **Iterate.** Start small, then ask for one change at a time.

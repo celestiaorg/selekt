@@ -1,0 +1,42 @@
+---
+title: Introduction
+description: A fast PostgreSQL and SQLite desktop client with an AI assistant that acts on your database
+---
+
+import editor from "../images/editor.png"
+
+# Introduction
+
+<img src={editor} alt="Selekt with a query and its results open" />
+
+Selekt is a native desktop client for PostgreSQL and SQLite. It pairs a full SQL workbench (schema browser, data grid, editor, query plans, ER diagrams, schema diff) with an AI assistant that works inside the app: it runs queries, opens tables, applies filters, draws charts, and builds dashboards instead of just writing SQL for you to paste.
+
+Selekt is free and open source. The AI features use the coding agent you already have (Claude Code, Codex, OpenCode, Antigravity, or Grok Build) or any OpenAI-compatible API. Without one, Selekt is a straight SQL client.
+
+## What sets Selekt apart
+
+- **AI that acts.** The assistant drives the app through Selekt's built-in MCP server. See [AI assistant](/ai/assistant).
+- **Dashboards from a prompt.** Ask for a report and get KPIs, charts, tables, and maps with filters, saved per connection. See [Reports](/ai/reports).
+- **AI where you type.** Generate a query with `⌘I`, rewrite a selection with `⌘K`, and accept ghost-text completions with `Tab`. See [AI in the editor](/ai/editor).
+- **Filters in plain English.** Type "shipped orders over $200" into a table's filter bar. See [Table data](/guides/data#filter-rows).
+- **Errors fixed in one click.** A failed query shows what went wrong and a corrected query you can apply and run. See [Quick fix](/ai/editor#quick-fix).
+- **Bring your own agent.** No Selekt account or subscription. See [Providers](/ai/providers).
+- **Native and fast.** Built on Tauri and Rust: no Electron, small binary, queries run in Rust.
+
+## Get started
+
+- [Install Selekt](/getting-started/install).
+- [Connect to a database](/getting-started/connect): PostgreSQL (with SSL or an SSH tunnel) or a SQLite file.
+- [Set up an AI provider](/ai/providers) to turn on the AI features.
+
+## Guides
+
+- [Schema browser](/guides/browse): every object in your database, plus the actions on it.
+- [Table data](/guides/data): browse, filter, edit, import, and export rows.
+- [SQL editor](/guides/editor): autocomplete, multi-statement scripts, and query plans.
+- [History & saved queries](/guides/history): every query you run, plus reusable snippets with placeholders.
+- [Database tools](/guides/tools): ER diagrams, schema diff, active sessions, LISTEN/NOTIFY, and backups.
+
+## Get involved
+
+Selekt is developed on [GitHub](https://github.com/joshcrawmer4/selekt). Report bugs and request features in [issues](https://github.com/joshcrawmer4/selekt/issues).

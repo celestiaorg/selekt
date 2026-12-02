@@ -9,9 +9,12 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "tauri": "tauri",
+    "screenshots": "bash scripts/screenshots.sh",
     "web:dev": "pnpm --filter selekt-web dev",
     "web:build": "pnpm --filter selekt-web build",
-    "web:preview": "pnpm --filter selekt-web preview"
+    "web:preview": "pnpm --filter selekt-web preview",
+    "docs:dev": "pnpm --filter selekt-docs dev",
+    "docs:build": "pnpm --filter selekt-docs build"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.1",

@@ -1,0 +1,57 @@
+name: Pages
+
+# Publishes the landing page (src-web) at the Pages root with the docs
+# (src-docs) under /docs. The site URL comes from the repo's Pages settings.
+on:
+  push:
+    branches: [main]
+    paths: ["src-web/**", "src-docs/**", "pnpm-lock.yaml", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      - run: pnpm install --frozen-lockfile --filter selekt-web --filter selekt-docs
+      - run: pnpm --filter selekt-web build
+      - run: pnpm --filter selekt-docs build
+        env:
+          DOCS_URL: ${{ steps.pages.outputs.base_url }}/docs
+          SITE_URL: ${{ steps.pages.outputs.base_url }}/
+      - run: cp -R src-docs/dist/public src-web/dist/docs
+      # simplify: vocs (through 2.14.1) fetches page markdown from /assets/md
+      # without its basePath, so View as Markdown and Copy page need a copy at
+      # the domain root. That only works on a root-hosted site (custom domain);
+      # on a project path like /selekt those two buttons 404. Drop this once
+      # vocs prefixes basePath in getMarkdownAssetPath.
+      - run: mkdir -p src-web/dist/assets && cp -R src-docs/dist/public/assets/md src-web/dist/assets/
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: src-web/dist
+      - id: deployment
+        uses: actions/deploy-pages@v5

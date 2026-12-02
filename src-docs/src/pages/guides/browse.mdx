@@ -1,0 +1,52 @@
+---
+title: Schema browser
+description: Browse every object in your database and act on it from the sidebar
+---
+
+import sidebarMenu from "../../images/sidebar-menu.png"
+import structure from "../../images/table-structure.png"
+
+# Schema browser
+
+The sidebar lists the objects in the selected schema. Switch schemas with the picker at the top, filter the list with the search box, and click **Refresh schema** after changing the database outside Selekt.
+
+## What it shows
+
+| Section | Notes |
+| --- | --- |
+| **Pinned** | Tables you pinned, kept at the top. PostgreSQL only. |
+| **Tables** | With estimated row counts. Partitioned tables expand to show their partitions. |
+| **Views** and **Materialized Views** | |
+| **Functions** | Including their argument signatures. |
+| **Triggers**, **Sequences**, **Enums**, **Extensions**, **Roles** | PostgreSQL only. |
+
+Click a table to open its data. Hover over it and click **DDL** (or **View Structure** on its context menu) to see its **Columns**, **Indexes**, **Constraints**, **Stats**, and RLS **Policies**.
+
+<img src={structure} alt="The orders table's structure view" className="shot" />
+
+## Right-click actions
+
+Right-click a table for:
+
+<img src={sidebarMenu} alt="A table's context menu in the sidebar" width={260} className="shot" />
+
+- **View Data**, **View Structure**
+- **Import Data**, **Export Data**: see [Import & export](/guides/data#import--export).
+- **Pin** / **Unpin**
+- **Duplicate**: copy the structure, or the structure and data, to a new table.
+- **Rename**, **Truncate**, **Drop Table**
+- AI actions: **Explain this table**, **Profile data**, and **Generate test data…**. See [One-click actions](/ai/actions).
+
+Materialized views add **Refresh Materialized View**. Functions offer **Copy Signature** and **Drop Function**.
+
+## Select several objects
+
+`⌘-click` adds an object to the selection and `Esc` clears it. With several objects selected, right-click to truncate or drop them in one step. Drop and truncate always ask for confirmation, and PostgreSQL offers a **CASCADE** option.
+
+## Create a table
+
+Click **Create table** (the **+** next to **Tables**) to define a new table's columns, types, defaults, nullability, and primary key.
+
+## Schema tools
+
+The bottom of the sidebar opens the [ER diagram](/guides/tools#er-diagram) and [Schema diff](/guides/tools#schema-diff) for the current schema.

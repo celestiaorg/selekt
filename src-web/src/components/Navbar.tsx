@@ -27,7 +27,7 @@ export function Navbar() {
   return (
     <nav ref={navRef} className="nav">
       <div className="nav-brand">
-        <img src="/images/selekt-icon.png" alt="Selekt" className="nav-icon" />
+        <img src="images/selekt-icon.png" alt="Selekt" className="nav-icon" />
         <Wordmark className="nav-wordmark" />
       </div>
       <div className="nav-links">
@@ -37,8 +37,11 @@ export function Navbar() {
         <a href="#ai" className="nav-link">
           AI
         </a>
-        <a href="#download" className="nav-link">
-          Download
+        <a href="#toolbox" className="nav-link">
+          Toolbox
+        </a>
+        <a href="docs/" className="nav-link">
+          Docs
         </a>
         <a
           href={GITHUB_URL}

@@ -1,0 +1,36 @@
+/* Warm dark canvas and amber accent, matching the Selekt app and landing page */
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap");
+
+:root {
+  --vocs-font-family: "Inter", system-ui, sans-serif;
+  --vocs-font-family-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --vocs-background-color-primary: #0f0e0c;
+  --vocs-background-color-surface: #1d1b18;
+  --vocs-background-color-surfaceMuted: #171512;
+  --vocs-background-color-surfaceTint: #252320;
+
+  --vocs-text-color-primary: #ede4d3;
+  --vocs-text-color-secondary: #b0a692;
+  --vocs-text-color-muted: #766e5c;
+  --vocs-text-color-heading: #ede4d3;
+
+  --vocs-border-color-primary: #302c24;
+  --vocs-border-color-secondary: #242119;
+
+  --vocs-background-color-code-block: #1d1b18;
+  --vocs-background-color-inline-code: #252320;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.02em;
+}
+
+img.shot {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--vocs-border-color-primary);
+  border-radius: 8px;
+}

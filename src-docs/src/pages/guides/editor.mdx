@@ -1,0 +1,43 @@
+---
+title: SQL editor
+description: Write and run SQL with schema-aware autocomplete, multi-statement results, and query plans
+---
+
+import queryPlan from "../../images/query-plan.png"
+import planInsight from "../../images/plan-insight.png"
+
+# SQL editor
+
+Press `⌘T` for a new query tab. Each connection restores its tabs and editor text when you reconnect.
+
+## Run queries
+
+`⌘↵` runs the whole editor, or just the selection if there is one. A script with several statements returns one result tab per statement, so you can run a migration and check its effect in one go.
+
+From the result toolbar you can **Copy results to clipboard** or **Export results to file** (CSV, JSON, or SQL). **Expand** on a cell shows its full value.
+
+When a query fails and an AI provider is set up, Selekt suggests a fix under the error. See [AI in the editor](/ai/editor#quick-fix).
+
+## Autocomplete
+
+Completions come from your schema: tables, views, and columns, including columns of tables aliased in the current statement. They appear as you type. Press `⌃Space` to open them, `Tab` or `↵` to accept, and `Esc` to close.
+
+[AI autocomplete](/ai/editor#ghost-text-autocomplete) adds ghost-text suggestions of whole clauses on top of this.
+
+## Query plans
+
+Click **Explain Analyze** to run `EXPLAIN ANALYZE` on the query (or selection) and see the plan as a tree. Each node shows its rows, rows removed by filters, and a bar for its share of the total time.
+
+<img src={queryPlan} alt="A query plan tree" className="shot" />
+
+**Analyze with AI** reads the plan, explains where the time goes, and suggests indexes or a rewritten query you can apply.
+
+<img src={planInsight} alt="AI Insight on a query plan: summary, bottlenecks, and a suggested index" className="shot" />
+
+:::warning
+`EXPLAIN ANALYZE` executes the statement. Wrap data-changing statements in a transaction you roll back.
+:::
+
+## Editing
+
+The editor has the shortcuts you'd expect: `⌘/` to toggle comments, `⌘D` to select the next occurrence, `⌥↑` / `⌥↓` to move lines, `⌘F` to find. See [Keyboard shortcuts](/reference/shortcuts#sql-editor).

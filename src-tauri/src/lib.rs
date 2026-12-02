@@ -39,6 +39,83 @@ fn create_new_window(app: &tauri::AppHandle) {
         .build();
 }
 
+/// Dev-only, for scripts/screenshots.sh (requires SELEKT_SCREENSHOTS). `staged`: invisible,
+/// click-through, floating above other windows so WebKit keeps rendering. `revealed`: opaque but
+/// behind every other window, for an instant `screencapture -l`. Neither activates the app.
+#[tauri::command]
+fn capture_window_mode(app: tauri::AppHandle, window: tauri::WebviewWindow, mode: String) -> Result<(), String> {
+    if std::env::var_os("SELEKT_SCREENSHOTS").is_none() {
+        return Err("capture_window_mode requires SELEKT_SCREENSHOTS".into());
+    }
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    {
+        use std::ffi::{c_void, CStr};
+        #[link(name = "objc")]
+        extern "C" {
+            fn sel_registerName(name: *const std::ffi::c_char) -> *const c_void;
+            fn objc_msgSend();
+        }
+        unsafe fn send<A: Copy>(obj: *mut c_void, sel: &CStr, arg: A) {
+            let f: extern "C" fn(*mut c_void, *const c_void, A) = std::mem::transmute(objc_msgSend as *const ());
+            f(obj, sel_registerName(sel.as_ptr()), arg)
+        }
+
+        app.set_activation_policy(tauri::ActivationPolicy::Accessory).map_err(|e| e.to_string())?;
+        // Capture on a Retina display when there is one, so docs crops are 2x.
+        if window.scale_factor().map_err(|e| e.to_string())? < 2.0 {
+            let monitors = window.available_monitors().map_err(|e| e.to_string())?;
+            if let Some(m) = monitors.iter().find(|m| m.scale_factor() >= 2.0) {
+                window.set_position(*m.position()).map_err(|e| e.to_string())?;
+            }
+        }
+        let ns = window.ns_window().map_err(|e| e.to_string())? as usize;
+        let reveal = match mode.as_str() {
+            "staged" => false,
+            "revealed" => true,
+            _ => return Err(format!("unknown mode {mode}")),
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        window
+            .run_on_main_thread(move || unsafe {
+                let ns = ns as *mut c_void;
+                send(ns, c"setIgnoresMouseEvents:", true);
+                if reveal {
+                    send(ns, c"setLevel:", 0isize); // NSNormalWindowLevel
+                    send(ns, c"orderBack:", std::ptr::null_mut::<c_void>());
+                    send(ns, c"setAlphaValue:", 1.0f64);
+                } else {
+                    send(ns, c"setAlphaValue:", 0.0f64);
+                    send(ns, c"setLevel:", 3isize); // NSFloatingWindowLevel
+                    send(ns, c"orderFrontRegardless", std::ptr::null_mut::<c_void>());
+                }
+                let _ = tx.send(());
+            })
+            .map_err(|e| e.to_string())?;
+        rx.recv().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(all(target_os = "macos", debug_assertions)))]
+    {
+        let _ = (app, window, mode);
+        Err("capture_window_mode is only available in macOS dev builds".into())
+    }
+}
+
+/// Dev-only, for screenshot scenes (requires SELEKT_SCREENSHOTS): run an AI tool such as
+/// create_report directly, so a scene gets real results without an agent. Returns the tool result.
+#[tauri::command]
+async fn dev_run_tool(
+    app: tauri::AppHandle,
+    connection_id: String,
+    name: String,
+    input: serde_json::Value,
+) -> Result<String, String> {
+    if std::env::var_os("SELEKT_SCREENSHOTS").is_none() {
+        return Err("dev_run_tool requires SELEKT_SCREENSHOTS".into());
+    }
+    ai::tools::execute(&app, &connection_id, ai::tools::Toolset::Full, &name, &input, None).await
+}
+
 /// When set, the binary acts as ssh's `SSH_ASKPASS` helper: print the password and exit.
 pub const ASKPASS_ENV: &str = "SELEKT_SSH_ASKPASS_PASSWORD";
 
@@ -46,13 +123,18 @@ pub const ASKPASS_ENV: &str = "SELEKT_SSH_ASKPASS_PASSWORD";
 pub fn run() {
     let db_manager = create_db_manager();
 
-    tauri::Builder::default()
+    let screenshots = std::env::var_os("SELEKT_SCREENSHOTS").is_some();
+    let mut window_state = tauri_plugin_window_state::Builder::new()
+        .with_state_flags(tauri_plugin_window_state::StateFlags::all());
+    if screenshots {
+        // Keep the user's saved window geometry out of screenshot runs.
+        window_state = window_state.with_denylist(&["main"]);
+    }
+
+    #[allow(unused_mut)]
+    let mut app = tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::default().build())
-        .plugin(
-            tauri_plugin_window_state::Builder::new()
-                .with_state_flags(tauri_plugin_window_state::StateFlags::all())
-                .build(),
-        )
+        .plugin(window_state.build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .setup(move |app| {
@@ -173,6 +255,8 @@ pub fn run() {
         .manage(db_manager)
         .manage(SshTunnels::default())
         .invoke_handler(tauri::generate_handler![
+            capture_window_mode,
+            dev_run_tool,
             commands::connection::test_connection,
             commands::connection::connect_db,
             commands::connection::disconnect_db,
@@ -264,10 +348,18 @@ pub fn run() {
             commands::ops::stop_ssh_tunnel,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building tauri application")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                app.state::<SshTunnels>().0.lock().unwrap().clear();
-            }
-        });
+        .expect("error while building tauri application");
+
+    // scripts/screenshots.sh: a Prohibited app never activates, so launching doesn't steal focus.
+    // capture_window_mode then shows the window without activating. Must be set before launch.
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    if screenshots {
+        app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+    }
+
+    app.run(|app, event| {
+        if let tauri::RunEvent::Exit = event {
+            app.state::<SshTunnels>().0.lock().unwrap().clear();
+        }
+    });
 }

@@ -7,6 +7,7 @@ CREATE TABLE customers (
     email VARCHAR(150) UNIQUE NOT NULL,
     plan VARCHAR(20) DEFAULT 'free' CHECK (plan IN ('free', 'pro', 'enterprise')),
     company VARCHAR(120),
+    country VARCHAR(60),
     created_at TIMESTAMP DEFAULT now(),
     last_login TIMESTAMP
 );
@@ -55,27 +56,27 @@ CREATE INDEX idx_events_customer ON events(customer_id);
 CREATE INDEX idx_events_type ON events(event_type);
 
 -- Customers
-INSERT INTO customers (name, email, plan, company, created_at, last_login) VALUES
-('Alice Nakamura',   'alice@synthwave.io',      'enterprise', 'Synthwave Labs',     '2024-09-12 10:30:00', '2026-04-29 14:22:00'),
-('Ben Torres',       'ben.torres@hypermail.co',  'pro',        'Hypermail',          '2024-11-03 09:15:00', '2026-04-28 09:44:00'),
-('Clara Engström',   'clara@nordicstack.dev',    'pro',        'Nordic Stack',       '2025-01-20 14:00:00', '2026-04-27 18:33:00'),
-('David Okonkwo',    'david@axondata.com',       'enterprise', 'Axon Data',          '2025-02-14 08:45:00', '2026-04-29 11:05:00'),
-('Elena Vasquez',    'elena@cloudpeak.io',       'free',       NULL,                 '2025-03-01 16:20:00', '2026-04-20 07:12:00'),
-('Finn Johansson',   'finn@nordicstack.dev',     'pro',        'Nordic Stack',       '2025-03-18 11:30:00', '2026-04-26 15:48:00'),
-('Grace Liu',        'grace.liu@tensor.ai',      'enterprise', 'Tensor AI',          '2025-04-02 09:00:00', '2026-04-29 16:30:00'),
-('Hassan Demir',     'hassan@paystream.co',      'pro',        'PayStream',          '2025-05-10 13:45:00', '2026-04-25 10:22:00'),
-('Isla Martinez',    'isla@greenlane.org',        'free',       'Greenlane Nonprofit','2025-06-22 10:10:00', '2026-04-18 12:00:00'),
-('James Whitfield',  'james@whitfield.dev',      'free',       NULL,                 '2025-07-08 15:30:00', '2026-04-24 08:55:00'),
-('Keiko Tanaka',     'keiko@synthwave.io',       'enterprise', 'Synthwave Labs',     '2025-08-01 07:20:00', '2026-04-29 13:10:00'),
-('Liam O''Brien',    'liam@codeforge.io',        'pro',        'CodeForge',          '2025-09-15 12:00:00', '2026-04-28 17:40:00'),
-('Maya Patel',       'maya@axondata.com',        'enterprise', 'Axon Data',          '2025-10-03 08:30:00', '2026-04-29 09:15:00'),
-('Noah Kim',         'noah.kim@stackwise.co',    'pro',        'Stackwise',          '2025-11-20 14:50:00', '2026-04-27 11:30:00'),
-('Olivia Chen',      'olivia@tensor.ai',         'enterprise', 'Tensor AI',          '2025-12-05 10:00:00', '2026-04-29 15:45:00'),
-('Priya Sharma',     'priya@cloudpeak.io',       'free',       NULL,                 '2026-01-12 09:30:00', '2026-04-22 14:20:00'),
-('Quinn Harper',     'quinn@codeforge.io',       'pro',        'CodeForge',          '2026-02-01 11:15:00', '2026-04-28 16:05:00'),
-('Rosa Fernández',   'rosa@greenlane.org',       'free',       'Greenlane Nonprofit','2026-02-28 13:40:00', '2026-04-19 10:30:00'),
-('Sam Njoku',        'sam@paystream.co',         'pro',        'PayStream',          '2026-03-10 08:00:00', '2026-04-27 09:50:00'),
-('Tara Williams',    'tara@whitfield.dev',       'free',       NULL,                 '2026-04-01 16:00:00', '2026-04-23 13:15:00');
+INSERT INTO customers (name, email, plan, company, country, created_at, last_login) VALUES
+('Alice Nakamura',   'alice@synthwave.io',      'enterprise', 'Synthwave Labs',     'United States',   '2024-09-12 10:30:00', '2026-04-29 14:22:00'),
+('Ben Torres',       'ben.torres@hypermail.co',  'pro',        'Hypermail',          'United States',   '2024-11-03 09:15:00', '2026-04-28 09:44:00'),
+('Clara Engström',   'clara@nordicstack.dev',    'pro',        'Nordic Stack',       'Sweden',          '2025-01-20 14:00:00', '2026-04-27 18:33:00'),
+('David Okonkwo',    'david@axondata.com',       'enterprise', 'Axon Data',          'Nigeria',         '2025-02-14 08:45:00', '2026-04-29 11:05:00'),
+('Elena Vasquez',    'elena@cloudpeak.io',       'free',       NULL,                 'Spain',           '2025-03-01 16:20:00', '2026-04-20 07:12:00'),
+('Finn Johansson',   'finn@nordicstack.dev',     'pro',        'Nordic Stack',       'Norway',          '2025-03-18 11:30:00', '2026-04-26 15:48:00'),
+('Grace Liu',        'grace.liu@tensor.ai',      'enterprise', 'Tensor AI',          'United States',   '2025-04-02 09:00:00', '2026-04-29 16:30:00'),
+('Hassan Demir',     'hassan@paystream.co',      'pro',        'PayStream',          'Germany',         '2025-05-10 13:45:00', '2026-04-25 10:22:00'),
+('Isla Martinez',    'isla@greenlane.org',        'free',       'Greenlane Nonprofit','Mexico',          '2025-06-22 10:10:00', '2026-04-18 12:00:00'),
+('James Whitfield',  'james@whitfield.dev',      'free',       NULL,                 'United Kingdom',  '2025-07-08 15:30:00', '2026-04-24 08:55:00'),
+('Keiko Tanaka',     'keiko@synthwave.io',       'enterprise', 'Synthwave Labs',     'Japan',           '2025-08-01 07:20:00', '2026-04-29 13:10:00'),
+('Liam O''Brien',    'liam@codeforge.io',        'pro',        'CodeForge',          'Ireland',         '2025-09-15 12:00:00', '2026-04-28 17:40:00'),
+('Maya Patel',       'maya@axondata.com',        'enterprise', 'Axon Data',          'United Kingdom',  '2025-10-03 08:30:00', '2026-04-29 09:15:00'),
+('Noah Kim',         'noah.kim@stackwise.co',    'pro',        'Stackwise',          'South Korea',     '2025-11-20 14:50:00', '2026-04-27 11:30:00'),
+('Olivia Chen',      'olivia@tensor.ai',         'enterprise', 'Tensor AI',          'Canada',          '2025-12-05 10:00:00', '2026-04-29 15:45:00'),
+('Priya Sharma',     'priya@cloudpeak.io',       'free',       NULL,                 'India',           '2026-01-12 09:30:00', '2026-04-22 14:20:00'),
+('Quinn Harper',     'quinn@codeforge.io',       'pro',        'CodeForge',          'Australia',       '2026-02-01 11:15:00', '2026-04-28 16:05:00'),
+('Rosa Fernández',   'rosa@greenlane.org',       'free',       'Greenlane Nonprofit','Spain',           '2026-02-28 13:40:00', '2026-04-19 10:30:00'),
+('Sam Njoku',        'sam@paystream.co',         'pro',        'PayStream',          'Nigeria',         '2026-03-10 08:00:00', '2026-04-27 09:50:00'),
+('Tara Williams',    'tara@whitfield.dev',       'free',       NULL,                 'Canada',          '2026-04-01 16:00:00', '2026-04-23 13:15:00');
 
 -- Products
 INSERT INTO products (name, sku, category, price, stock, active) VALUES
@@ -135,6 +136,34 @@ INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES
 (16, 1, 1, 189.00),
 (17, 11, 1, 69.00);
 
+-- A year of order history (May 2025 to April 2026) with growing volume, for reports.
+-- Seeded, so every rebuild gets the same rows. Customers 16, 17, 18, and 20 keep zero orders.
+SELECT setseed(0.7);
+
+INSERT INTO orders (customer_id, status, total, created_at, shipped_at)
+SELECT
+    (SELECT id FROM customers c WHERE c.created_at < o.d AND c.id NOT IN (16, 17, 18, 20) ORDER BY random() LIMIT 1),
+    CASE WHEN o.r < 0.06 THEN 'cancelled' WHEN o.d < '2026-04-10' THEN 'delivered' ELSE 'shipped' END,
+    0,
+    o.d,
+    CASE WHEN o.r >= 0.06 THEN o.d + interval '2 days' END
+FROM (
+    SELECT timestamp '2025-05-01 09:00' + make_interval(months => m, days => (random() * 27)::int, hours => (random() * 9)::int) AS d,
+           random() AS r
+    FROM generate_series(0, 11) AS m, generate_series(1, 6 + m) AS n
+) o
+ORDER BY o.d;
+
+INSERT INTO order_items (order_id, product_id, quantity, unit_price)
+SELECT o.id, p.id, CASE WHEN random() < 0.15 THEN 2 ELSE 1 END, p.price
+FROM orders o
+CROSS JOIN LATERAL (SELECT id, price FROM products WHERE o.id > 0 ORDER BY random() LIMIT 1 + o.id % 3) p
+WHERE o.total = 0;
+
+UPDATE orders o SET total = i.total
+FROM (SELECT order_id, SUM(quantity * unit_price) AS total FROM order_items GROUP BY order_id) i
+WHERE i.order_id = o.id AND o.total = 0;
+
 -- Events
 INSERT INTO events (customer_id, event_type, metadata, created_at) VALUES
 (1,  'page_view',    '{"page": "/pricing", "source": "google"}',           '2026-04-29 14:00:00'),
@@ -168,3 +197,14 @@ RETURNS NUMERIC AS $$
     FROM orders
     WHERE customer_id = cust_id AND status != 'cancelled';
 $$ LANGUAGE sql STABLE;
+
+-- A materialized view
+CREATE MATERIALIZED VIEW monthly_revenue AS
+SELECT
+    date_trunc('month', created_at)::date AS month,
+    COUNT(*) AS orders,
+    SUM(total) AS revenue
+FROM orders
+WHERE status != 'cancelled'
+GROUP BY 1
+ORDER BY 1;
