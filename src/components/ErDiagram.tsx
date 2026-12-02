@@ -169,7 +169,7 @@ export function ErDiagram({ schema }: { schema: string }) {
 
   return (
     <div className="h-full flex flex-col bg-inset">
-      <div className="shrink-0 flex items-center gap-3 px-4 h-9 border-b border-line-soft">
+      <div className="shrink-0 flex items-center gap-3 px-4 h-9 border-b border-line-soft bg-panel">
         <span className="text-body text-text-2 font-medium">ER Diagram</span>
         <span className="text-small text-text-4">{schema} · {tables.length} tables</span>
         <div className="ml-auto flex items-center gap-0.5">

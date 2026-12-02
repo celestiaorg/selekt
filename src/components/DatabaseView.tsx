@@ -112,7 +112,7 @@ export function DatabaseView() {
       case "chart":
         return activeTab.chartData ? (
           <div className="h-full flex flex-col bg-inset">
-            <div className="shrink-0 flex items-center px-4 h-9 border-b border-line-soft">
+            <div className="shrink-0 flex items-center px-4 h-9 border-b border-line-soft bg-panel">
               <span className="text-body text-text-2 font-medium">{activeTab.title}</span>
             </div>
             <div className="flex-1 min-h-0 p-4">
@@ -133,7 +133,6 @@ export function DatabaseView() {
     <div className="h-full flex flex-col bg-bg">
       <Toolbar />
       <div className="flex-1 min-h-0 flex flex-col">
-        <TabBar />
         <div className="flex-1 min-h-0">
           <PanelGroup
             orientation="horizontal"
@@ -171,13 +170,16 @@ export function DatabaseView() {
               </>
             )}
             <Panel id="content" minSize={300}>
-              <div className="h-full bg-inset">
-                {renderContent()}
-                {hasNotifyTab && (
-                  <div hidden={activeTab?.type !== "notify"} className="h-full">
-                    <NotifyMonitor key={connKey} />
-                  </div>
-                )}
+              <div className="h-full flex flex-col bg-inset">
+                <TabBar />
+                <div className="flex-1 min-h-0">
+                  {renderContent()}
+                  {hasNotifyTab && (
+                    <div hidden={activeTab?.type !== "notify"} className="h-full">
+                      <NotifyMonitor key={connKey} />
+                    </div>
+                  )}
+                </div>
               </div>
             </Panel>
             {!sidebarsSwapped && aiPanelOpen && (

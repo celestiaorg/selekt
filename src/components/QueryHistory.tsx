@@ -16,6 +16,7 @@ import {
   Plus,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
+import { SubTab } from "./TabBar";
 import {
   historyList,
   historyClear,
@@ -217,15 +218,15 @@ export function QueryHistory() {
         </div>
 
         {/* Tab strip */}
-        <div className="shrink-0 flex items-center gap-0 px-5 h-10 border-b border-line-soft bg-panel">
-          <TabBtn
+        <div className="shrink-0 flex items-center gap-1 px-3 h-10 border-b border-line-soft bg-panel">
+          <SubTab
             label="History"
             icon={<ClockCounterClockwise size={12} weight="bold" />}
             active={tab === "history"}
             onClick={() => setTab("history")}
             count={history.length}
           />
-          <TabBtn
+          <SubTab
             label="Saved"
             icon={<FloppyDisk size={12} weight="bold" />}
             active={tab === "saved"}
@@ -338,41 +339,6 @@ export function QueryHistory() {
       </aside>
     </div>,
     document.body,
-  );
-}
-
-function TabBtn({
-  label,
-  icon,
-  active,
-  onClick,
-  count,
-}: {
-  label: string;
-  icon: React.ReactNode;
-  active: boolean;
-  onClick: () => void;
-  count: number;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`flex items-center gap-2 h-10 px-4 text-small tracking-wider uppercase font-semibold border-b-2 transition-colors ${
-        active
-          ? "text-accent border-accent"
-          : "text-text-3 border-transparent hover:text-text-2"
-      }`}
-    >
-      {icon}
-      {label}
-      <span
-        className={`ml-1 tabular text-tiny font-normal ${
-          active ? "text-accent/70" : "text-text-4"
-        }`}
-      >
-        {count}
-      </span>
-    </button>
   );
 }
 

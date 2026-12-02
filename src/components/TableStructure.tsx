@@ -12,6 +12,7 @@ import {
   Sparkle,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
+import { SubTab } from "./TabBar";
 import {
   getColumns,
   getIndexes,
@@ -317,34 +318,34 @@ export function TableStructure({
       )}
 
       {/* Tab strip */}
-      <div className="shrink-0 flex items-center gap-0 px-5 h-10 border-b border-line-soft bg-panel">
-        <TabBtn
+      <div className="shrink-0 flex items-center gap-1 px-3 h-10 border-b border-line-soft bg-panel">
+        <SubTab
           label="Columns"
           count={cols.length}
           active={tab === "columns"}
           onClick={() => setTab("columns")}
         />
-        <TabBtn
+        <SubTab
           label="Indexes"
           count={idxs.length}
           active={tab === "indexes"}
           onClick={() => setTab("indexes")}
         />
-        <TabBtn
+        <SubTab
           label="Constraints"
           count={cons.length}
           active={tab === "constraints"}
           onClick={() => setTab("constraints")}
         />
         {!isSqlite && (
-          <TabBtn
+          <SubTab
             label="Stats"
             active={tab === "stats"}
             onClick={() => setTab("stats")}
           />
         )}
         {!isSqlite && (
-          <TabBtn
+          <SubTab
             label="Policies"
             active={tab === "policies"}
             onClick={() => setTab("policies")}
@@ -1500,41 +1501,6 @@ function FieldGroup({
       </label>
       {children}
     </div>
-  );
-}
-
-function TabBtn({
-  label,
-  count,
-  active,
-  onClick,
-}: {
-  label: string;
-  count?: number;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`relative h-10 px-4 flex items-center gap-2 text-body transition-colors ${
-        active ? "text-text" : "text-text-3 hover:text-text-2"
-      }`}
-    >
-      {active && (
-        <span className="absolute bottom-0 left-3 right-3 h-[2px] bg-accent" />
-      )}
-      <span>{label}</span>
-      {count !== undefined && (
-      <span
-        className={`tabular text-tiny ${
-          active ? "text-accent" : "text-text-4"
-        }`}
-      >
-        {count}
-      </span>
-      )}
-    </button>
   );
 }
 

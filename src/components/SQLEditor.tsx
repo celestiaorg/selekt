@@ -27,6 +27,7 @@ import {
   CaretDown,
 } from "@phosphor-icons/react";
 import { useStore } from "@/lib/store";
+import { highlightSql } from "@/lib/sql-highlight";
 import {
   executeQuery,
   explainQuery,
@@ -226,7 +227,6 @@ export function SQLEditor() {
     setSuggestedFix(null);
     setInspecting(null);
     fixAbortRef.current?.abort();
-    toast.dismiss("ai-quick-fix");
     try {
       const sets = countStatements(sqlToRun) > 1 ? await executeMulti(connId, sqlToRun) : null;
       const queryResult = sets?.length
@@ -314,25 +314,13 @@ export function SQLEditor() {
           .then((fix) => {
             if (abort.signal.aborted) return;
             setSuggestedFix({ original: sqlToRun, fixed: fix.fixed_sql, explanation: fix.explanation });
-            toast("AI suggested a fix", {
-              id: "ai-quick-fix",
-              description: fix.explanation,
-              duration: 15000,
-              action: {
-                label: "Apply fix & re-run",
-                onClick: () => {
-                  setText(fix.fixed_sql);
-                  runRef.current(fix.fixed_sql);
-                },
-              },
-            });
           })
           .catch((e) => console.warn("[Selekt] auto-fix failed:", e));
       }
     } finally {
       setBusy(false);
     }
-  }, [connId, conn, text, setText, setBusy, setError, setResult, setSuggestedFix, settings, schemaContext, activeTabId, updateTab]);
+  }, [connId, conn, text, setBusy, setError, setResult, setSuggestedFix, settings, schemaContext, activeTabId, updateTab]);
 
   const runExplain = useCallback(async (analyze: boolean = true) => {
     if (!connId || !text.trim()) return;
@@ -803,32 +791,56 @@ export function SQLEditor() {
                     </pre>
                   </div>
                   {suggestedFix && (
-                    <div className="flex items-start gap-3 px-4 py-3 rounded border border-accent/20 bg-accent-faint animate-fade-in">
-                      <Sparkle size={14} weight="fill" className="text-accent shrink-0 mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-body text-text-2 leading-relaxed">
+                    <div className="max-w-3xl rounded-md border border-accent/20 bg-accent-faint animate-fade-in overflow-hidden">
+                      <div className="flex items-center gap-2 px-4 h-9 border-b border-accent/15">
+                        <Sparkle size={13} weight="fill" className="text-accent" />
+                        <span className="text-body font-medium text-text">Suggested fix</span>
+                        <button
+                          type="button"
+                          aria-label="Dismiss suggested fix"
+                          onClick={() => setSuggestedFix(null)}
+                          className="ml-auto p-1 rounded text-text-4 hover:text-text hover:bg-hover transition-colors"
+                        >
+                          <X size={11} weight="bold" />
+                        </button>
+                      </div>
+                      <div className="px-4 py-3 space-y-3">
+                        <p className="font-sans text-body text-text-2 leading-relaxed">
                           {suggestedFix.explanation}
                         </p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          onClick={() => {
-                            setAiPanelOpen(true);
-                          }}
-                          className="text-tiny tracking-wider uppercase text-text-3 hover:text-accent transition-colors px-2 h-6 rounded hover:bg-accent-soft"
-                        >
-                          Ask AI
-                        </button>
-                        <button
-                          onClick={() => {
-                            setText(suggestedFix.fixed);
-                            setSuggestedFix(null);
-                            setError(null);
-                          }}
-                          className="text-tiny tracking-wider uppercase font-semibold text-bg bg-accent hover:bg-accent-bright transition-colors px-3 h-6 rounded"
-                        >
-                          Apply fix
-                        </button>
+                        <pre className="selectable max-h-48 overflow-auto px-3 py-2 rounded bg-inset border border-line-soft font-mono text-body leading-relaxed whitespace-pre-wrap">
+                          {highlightSql(suggestedFix.fixed)}
+                        </pre>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setText(suggestedFix.fixed);
+                              runRef.current(suggestedFix.fixed);
+                            }}
+                            className="flex items-center gap-1.5 h-7 px-3 rounded text-small font-semibold text-bg bg-accent hover:bg-accent-bright transition-colors"
+                          >
+                            <Play size={11} weight="fill" /> Apply & run
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setText(suggestedFix.fixed);
+                              setSuggestedFix(null);
+                              setError(null);
+                            }}
+                            className="h-7 px-3 rounded text-small text-text-2 hover:text-text bg-panel-2 hover:bg-hover border border-line-soft transition-colors"
+                          >
+                            Apply
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAiPanelOpen(true)}
+                            className="ml-auto h-7 px-2 rounded text-small text-text-3 hover:text-accent hover:bg-accent-soft transition-colors"
+                          >
+                            Ask AI
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}

@@ -92,7 +92,7 @@ export function TabBar() {
   if (tabs.length === 0) return null;
 
   return (
-    <div className="h-9 shrink-0 flex items-stretch bg-panel border-b border-line-soft overflow-x-auto scrollbar-none pl-2">
+    <div className="h-10 shrink-0 flex items-stretch gap-1 px-2 pt-2 bg-inset shadow-[inset_0_-1px_0_var(--color-line-soft)] overflow-x-auto scrollbar-none">
       {tabs.map((tab) => {
         const IconCmp = tab.type === "object_detail" && tab.objectKind
           ? OBJECT_ICONS[tab.objectKind] || Terminal
@@ -101,16 +101,17 @@ export function TabBar() {
         return (
           <div
             key={tab.id}
-            className={`group relative flex items-center gap-2.5 pl-4 pr-3 shrink-0 transition-colors cursor-pointer ${
+            ref={active ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+            className={`group flex items-center gap-2 pl-3 pr-1.5 shrink-0 rounded-t-lg transition-colors cursor-pointer ${
               active
-                ? "bg-inset text-text"
-                : "text-text-3 hover:text-text-2 hover:bg-panel-2"
+                ? "tab-active bg-panel text-text"
+                : "text-text-4 hover:text-text-2 hover:bg-panel/40"
             }`}
             onClick={() => setActiveTab(tab.id)}
+            onAuxClick={(e) => {
+              if (e.button === 1) removeTab(tab.id);
+            }}
           >
-            {active && (
-              <span className="absolute top-0 left-0 right-0 h-[2px] bg-accent" />
-            )}
             <IconCmp
               size={12}
               weight={active ? "fill" : "regular"}
@@ -126,7 +127,7 @@ export function TabBar() {
                 e.stopPropagation();
                 removeTab(tab.id);
               }}
-              className={`ml-1.5 p-1 rounded transition-all ${
+              className={`ml-0.5 p-1 rounded transition-all ${
                 active
                   ? "text-text-3 hover:text-text hover:bg-active"
                   : "opacity-0 group-hover:opacity-100 text-text-3 hover:text-text hover:bg-active"
@@ -134,9 +135,6 @@ export function TabBar() {
             >
               <X size={10} weight="bold" />
             </button>
-            {!active && (
-              <span className="absolute top-2 bottom-2 right-0 w-px bg-line-soft" />
-            )}
           </div>
         );
       })}
@@ -146,10 +144,47 @@ export function TabBar() {
         onClick={() =>
           addTab({ id: `query-${Date.now()}`, type: "query", title: "SQL Query" })
         }
-        className="flex items-center justify-center w-10 text-text-3 hover:text-accent hover:bg-panel-2 transition-colors"
+        className="self-center ml-1 p-1.5 rounded text-text-4 hover:text-accent hover:bg-panel/50 transition-colors"
       >
         <Plus size={12} weight="bold" />
       </button>
     </div>
+  );
+}
+
+export function SubTab({
+  label,
+  icon,
+  count,
+  active,
+  onClick,
+}: {
+  label: string;
+  icon?: React.ReactNode;
+  count?: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`relative h-full px-3 flex items-center gap-2 text-body font-medium transition-colors ${
+        active ? "text-text" : "text-text-4 hover:text-text-2"
+      }`}
+    >
+      {active && <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-accent" />}
+      {icon && <span className={active ? "text-accent" : ""}>{icon}</span>}
+      {label}
+      {count !== undefined && (
+        <span
+          className={`tabular text-tiny px-1.5 rounded-sm ${
+            active ? "text-accent bg-accent-soft" : "text-text-4 bg-panel-2"
+          }`}
+        >
+          {count}
+        </span>
+      )}
+    </button>
   );
 }
