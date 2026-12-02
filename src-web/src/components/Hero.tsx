@@ -3,7 +3,7 @@ import { DownloadIcon, GitHubIcon } from "./icons";
 
 const GITHUB_URL = "https://github.com/celestiaorg/selekt";
 
-const ROTATING_WORDS = ["SQL", "English", "queries", "charts", "data"];
+const ROTATING_WORDS = ["SQL", "English", "queries", "charts", "reports", "data"];
 
 export function Hero() {
   return (

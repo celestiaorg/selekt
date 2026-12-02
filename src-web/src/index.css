@@ -235,7 +235,7 @@ body::before {
   white-space: nowrap;
   opacity: 0;
   transform: translateY(0.3em);
-  animation: wordCycle 10s infinite;
+  animation: wordCycle 12s infinite;
 }
 
 .hero-rotate-word:nth-child(1) {
@@ -253,21 +253,24 @@ body::before {
 .hero-rotate-word:nth-child(5) {
   animation-delay: 8s;
 }
+.hero-rotate-word:nth-child(6) {
+  animation-delay: 10s;
+}
 
 @keyframes wordCycle {
   0% {
     opacity: 0;
     transform: translateY(0.3em);
   }
-  3% {
+  2.5% {
     opacity: 1;
     transform: translateY(0);
   }
-  18% {
+  15% {
     opacity: 1;
     transform: translateY(0);
   }
-  21% {
+  17.5% {
     opacity: 0;
     transform: translateY(-0.3em);
   }

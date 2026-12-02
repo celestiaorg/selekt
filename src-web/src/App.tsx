@@ -24,7 +24,9 @@ export default function App() {
         <div className="container">
           <Reveal>
             <div className="section-label">What sets Selekt apart</div>
-            <h2 className="section-title">AI-native, Rust-fast, actually free</h2>
+            <h2 className="section-title" style={{ maxWidth: "none" }}>
+              AI-native, Rust-fast, free
+            </h2>
           </Reveal>
           <FeatureShowcase
             label="Agentic AI"
