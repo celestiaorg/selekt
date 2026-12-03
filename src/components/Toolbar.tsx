@@ -216,7 +216,7 @@ function BackupMenu({ conn }: { conn: import("@/lib/types").ConnectionConfig }) 
         <Database size={14} />
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 z-50 min-w-52 whitespace-nowrap rounded border border-line bg-panel-2 shadow-[0_12px_36px_rgba(0,0,0,0.5)] overflow-hidden animate-scale-in">
+        <div className="absolute right-0 top-full mt-1 z-50 min-w-52 whitespace-nowrap will-change-transform rounded border border-line bg-panel-2 shadow-[0_12px_36px_rgba(0,0,0,0.5)] overflow-hidden animate-scale-in">
           <div className="px-3 py-2 border-b border-line-soft">
             <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">Backup</span>
           </div>
