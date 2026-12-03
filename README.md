@@ -75,7 +75,7 @@ git commit -am "chore: release v0.2.0"
 git tag v0.2.0 && git push origin main v0.2.0
 ```
 
-`.github/workflows/release.yml` builds the macOS and Linux packages and opens a draft release. It fails if the tag doesn't match the version. Run it by hand to get build artifacts without a release. Its header lists the secrets that turn on macOS signing and notarization.
+`.github/workflows/release.yml` builds the macOS and Linux packages and opens a draft release. It fails if the tag doesn't match the version. Run it by hand to get build artifacts without a release. Its header lists the secrets that turn on macOS signing and notarization, and the required `TAURI_SIGNING_PRIVATE_KEY` that signs updates. The macOS app and the AppImages update themselves from the release's `latest.json`; the distro packages update through their package manager.
 
 ## AI Setup
 

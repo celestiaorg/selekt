@@ -93,6 +93,24 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    type Progress = { version: string; percent: number | null; done: boolean };
+    const unlisten = listen<Progress>("update-progress", ({ payload: p }) => {
+      if (p.done) {
+        toast.dismiss("update-progress");
+        return;
+      }
+      toast.loading(`Downloading Selekt ${p.version}`, {
+        id: "update-progress",
+        description: p.percent === null ? undefined : `${p.percent}%`,
+        duration: Infinity,
+      });
+    });
+    return () => {
+      unlisten.then((f) => f());
+    };
+  }, []);
+
   // Persist workspace state per connection (debounced)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {

@@ -27,7 +27,12 @@
       "csp": null
     }
   },
-  "plugins": {},
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAwMkI3MkFGQzVGRjkwMDEKUldRQmtQL0ZyM0lyQUoyaVR1MEhyb2pDQTZnNUxBY1dPRFRUWklXZjFBU2dTY0JoOVNHbFgvcUgK",
+      "endpoints": ["https://github.com/celestiaorg/selekt/releases/latest/download/latest.json"]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

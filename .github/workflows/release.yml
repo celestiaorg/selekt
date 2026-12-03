@@ -15,6 +15,13 @@ name: Release
 # With the MACOS_* ones the app is signed; with all of them it is also
 # notarized. With none it ships ad-hoc signed and users clear quarantine
 # (README "macOS").
+#
+# Self-update (tauri-plugin-updater) needs, for every run (scoped to the tauri build steps):
+#   TAURI_SIGNING_PRIVATE_KEY           `pnpm tauri signer generate`; its public key is in tauri.conf.json
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  that key's password, if it has one
+# The macOS .app.tar.gz and the AppImages are signed with it and listed in
+# latest.json. deb/rpm/Arch installs have no entry there and update through
+# their package manager.
 
 on:
   push:
@@ -26,6 +33,7 @@ permissions:
 
 env:
   NFPM_VERSION: 2.49.0
+  UPDATER_CONFIG: '{"bundle":{"createUpdaterArtifacts":true}}'
 
 jobs:
   version:
@@ -42,6 +50,7 @@ jobs:
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
+  # No build cache here: the AppImages are signed update payloads.
   build-linux:
     needs: version
     strategy:
@@ -71,18 +80,16 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
 
       - run: pnpm install --frozen-lockfile
 
       # linuxdeploy is itself an AppImage; runners have no FUSE to mount it.
-      - run: pnpm tauri build --bundles deb,rpm,appimage
+      - run: pnpm tauri build --bundles deb,rpm,appimage --config "$UPDATER_CONFIG"
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       # No Secret Service runs here, so this also covers the secrets.json fallback.
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
@@ -112,6 +119,7 @@ jobs:
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/rpm/*.rpm
             src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*.AppImage.sig
             src-tauri/target/release/bundle/arch/*.pkg.tar.zst
 
   # No build cache here: a poisoned entry could end up in the signed app.
@@ -161,10 +169,13 @@ jobs:
       - run: scripts/pg-tools.sh
       # Ad-hoc signatures have no Team ID, so under the hardened runtime the bundled
       # pg_dump/psql can't load their dylibs. Only signed builds keep the runtime.
-      - run: |
+      - env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
           if [ "$HAS_SIGNING" != true ]; then ADHOC='{"bundle":{"macOS":{"hardenedRuntime":false}}}'; fi
           pnpm tauri build --target universal-apple-darwin --bundles app \
-            --config src-tauri/tauri.pg-tools.conf.json ${ADHOC:+--config "$ADHOC"}
+            --config src-tauri/tauri.pg-tools.conf.json --config "$UPDATER_CONFIG" ${ADHOC:+--config "$ADHOC"}
 
       # dmgbuild writes the window layout itself; Tauri's DMG step scripts Finder, which drops it.
       - name: DMG
@@ -190,7 +201,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: selekt-macos-universal
-          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          path: |
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/Selekt.app.tar.gz
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/Selekt.app.tar.gz.sig
           if-no-files-found: error
 
   release:
@@ -214,14 +228,30 @@ jobs:
           # Unversioned names give the landing page stable releases/latest/download/<name> links.
           V="${GITHUB_REF_NAME#v}"
           mv "Selekt_${V}_universal.dmg" Selekt-macos-universal.dmg
+          mv Selekt.app.tar.gz Selekt-macos-universal.app.tar.gz
+          mv Selekt.app.tar.gz.sig Selekt-macos-universal.app.tar.gz.sig
           mv "Selekt_${V}_amd64.deb" Selekt-linux-amd64.deb
           mv "Selekt_${V}_arm64.deb" Selekt-linux-arm64.deb
           mv "Selekt-${V}-1.x86_64.rpm" Selekt-linux-amd64.rpm
           mv "Selekt-${V}-1.aarch64.rpm" Selekt-linux-arm64.rpm
           mv "Selekt_${V}_amd64.AppImage" Selekt-linux-amd64.AppImage
           mv "Selekt_${V}_aarch64.AppImage" Selekt-linux-arm64.AppImage
+          mv "Selekt_${V}_amd64.AppImage.sig" Selekt-linux-amd64.AppImage.sig
+          mv "Selekt_${V}_aarch64.AppImage.sig" Selekt-linux-arm64.AppImage.sig
           mv "selekt-${V}-1-x86_64.pkg.tar.zst" Selekt-linux-amd64.pkg.tar.zst
           mv "selekt-${V}-1-aarch64.pkg.tar.zst" Selekt-linux-arm64.pkg.tar.zst
+          # The updater polls releases/latest/download/latest.json. The universal app serves both Mac
+          # arches; Linux entries are AppImage-only so deb/rpm/Arch installs don't match them.
+          jq -n --arg v "$V" --arg u "https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME" \
+            --rawfile mac Selekt-macos-universal.app.tar.gz.sig \
+            --rawfile amd64 Selekt-linux-amd64.AppImage.sig \
+            --rawfile arm64 Selekt-linux-arm64.AppImage.sig '
+            {url: "\($u)/Selekt-macos-universal.app.tar.gz", signature: $mac} as $m |
+            {version: $v, pub_date: (now | todate), platforms: {
+              "darwin-aarch64": $m, "darwin-x86_64": $m,
+              "linux-x86_64-appimage": {url: "\($u)/Selekt-linux-amd64.AppImage", signature: $amd64},
+              "linux-aarch64-appimage": {url: "\($u)/Selekt-linux-arm64.AppImage", signature: $arm64}
+            }}' > latest.json
           sha256sum * > SHA256SUMS
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --generate-notes --verify-tag --title "Selekt $GITHUB_REF_NAME"
           gh release upload "$GITHUB_REF_NAME" * --clobber

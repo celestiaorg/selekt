@@ -40,6 +40,7 @@ tauri-plugin-shell = "2.6"
 keyring = "4"
 csv = "1"
 include_dir = "0.7.4"
+tauri-plugin-updater = "2.14"
 
 # Static OpenSSL on Linux: distros are moving from libssl.so.3 to .so.4 (Arch already has),
 # so a dynamically linked build only runs where its build host's major version exists.

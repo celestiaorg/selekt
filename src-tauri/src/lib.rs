@@ -6,6 +6,7 @@ pub mod mcp_server;
 mod recorder;
 mod report;
 mod types;
+mod update;
 
 use app_db::AppDb;
 use db::create_db_manager;
@@ -158,6 +159,7 @@ pub fn run() {
         .plugin(window_state.build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -194,6 +196,10 @@ pub fn run() {
                 conversations,
             });
 
+            if !cfg!(debug_assertions) {
+                tauri::async_runtime::spawn(update::check(app.handle().clone(), false));
+            }
+
             // Native menu bar is macOS-only; elsewhere the frontend handles these shortcuts.
             #[cfg(target_os = "macos")]
             {
@@ -203,6 +209,10 @@ pub fn run() {
                 let new_window = MenuItemBuilder::new("New Window")
                     .id("new-window")
                     .accelerator("CmdOrCtrl+N")
+                    .build(app)?;
+
+                let check_updates = MenuItemBuilder::new("Check for Updates...")
+                    .id("check-updates")
                     .build(app)?;
 
                 let settings = MenuItemBuilder::new("Settings...")
@@ -219,6 +229,7 @@ pub fn run() {
                         icon: app.default_window_icon().cloned(),
                         ..Default::default()
                     }))
+                    .item(&check_updates)
                     .separator()
                     .item(&settings)
                     .separator()
@@ -263,6 +274,9 @@ pub fn run() {
 
                 app.on_menu_event(move |app, event| match event.id().0.as_ref() {
                     "new-window" => create_new_window(app),
+                    "check-updates" => {
+                        tauri::async_runtime::spawn(update::check(app.clone(), true));
+                    }
                     "settings" => {
                         for (label, w) in app.webview_windows() {
                             if w.is_focused().unwrap_or(false) {
