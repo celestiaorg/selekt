@@ -222,6 +222,7 @@ export default function App() {
             padding: "10px 12px",
             boxShadow: "0 12px 32px rgba(0, 0, 0, 0.45)",
           },
+          classNames: { content: "min-w-0", description: "!text-text-2" },
         }}
       />
       {view === "connections" ? <ConnectionManager /> : <DatabaseView />}

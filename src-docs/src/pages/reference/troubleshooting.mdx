@@ -22,7 +22,7 @@ Start in **Settings → Providers**, which shows each provider's status. Click *
 
 ## Backup & restore
 
-**Failed to run pg_dump**: `pg_dump` and `pg_restore` aren't on your `PATH`. On macOS, `brew install libpq` and add `$(brew --prefix libpq)/bin` to your `PATH`. Use a version at least as new as the server.
+**Failed to run pg_dump**: Selekt couldn't find `pg_dump` and `pg_restore`. The macOS app ships them, but they need macOS 15 or later. On older macOS, `brew install libpq`. On Linux, install your distribution's PostgreSQL client package. Use a version at least as new as the server.
 
 ## Report a bug
 

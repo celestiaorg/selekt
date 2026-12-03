@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "externalBin": ["pg-tools/pg_dump", "pg-tools/pg_restore", "pg-tools/psql"],
+    "resources": { "pg-tools/licenses/": "pg-tools-licenses/" },
+    "macOS": {
+      "frameworks": [
+        "pg-tools/lib/libpq.5.dylib",
+        "pg-tools/lib/libssl.3.dylib",
+        "pg-tools/lib/libcrypto.3.dylib",
+        "pg-tools/lib/libzstd.1.dylib",
+        "pg-tools/lib/liblz4.1.dylib",
+        "pg-tools/lib/libreadline.8.dylib"
+      ]
+    }
+  }
+}

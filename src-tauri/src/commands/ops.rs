@@ -197,7 +197,7 @@ pub async fn pg_dump_backup(
         None => return Ok("Backup cancelled".to_string()),
     };
 
-    let mut cmd = tokio::process::Command::new("pg_dump");
+    let mut cmd = tokio::process::Command::new(pg_bin("pg_dump"));
     cmd.arg("--host")
         .arg(&host)
         .arg("--port")
@@ -210,6 +210,10 @@ pub async fn pg_dump_backup(
         .arg(&path)
         .arg("--no-password");
 
+    // Verbose plain dumps embed timestamps and OIDs, so they would stop being diffable.
+    if fmt_flag != "plain" {
+        cmd.arg("--verbose");
+    }
     if schema_only {
         cmd.arg("--schema-only");
     }
@@ -217,18 +221,9 @@ pub async fn pg_dump_backup(
     cmd.arg(&database);
     cmd.env("PGPASSWORD", &password);
 
-    let output = cmd
-        .output()
-        .await
-        .map_err(|e| format!("Failed to run pg_dump: {}. Is pg_dump installed?", e))?;
-
-    if output.status.success() {
-        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        Ok(format!("Backup saved ({} bytes)", size))
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(format!("pg_dump failed: {}", stderr.trim()))
-    }
+    run_with_progress(&app, cmd, "pg_dump").await?;
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    Ok(format!("Backup saved ({} bytes)", size))
 }
 
 #[tauri::command]
@@ -255,71 +250,83 @@ pub async fn pg_restore_backup(
         None => return Ok("Restore cancelled".to_string()),
     };
 
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    if ext == "sql" {
-        let sql =
-            std::fs::read_to_string(&path).map_err(|e| format!("Failed to read file: {}", e))?;
-        let mut cmd = tokio::process::Command::new("psql");
-        cmd.arg("--host")
-            .arg(&host)
-            .arg("--port")
-            .arg(port.to_string())
-            .arg("--username")
-            .arg(&user)
-            .arg("--dbname")
-            .arg(&database)
-            .arg("--no-password");
-        cmd.env("PGPASSWORD", &password);
-        cmd.stdin(std::process::Stdio::piped());
-
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("Failed to run psql: {}. Is psql installed?", e))?;
-
-        if let Some(mut stdin) = child.stdin.take() {
-            use tokio::io::AsyncWriteExt;
-            stdin
-                .write_all(sql.as_bytes())
-                .await
-                .map_err(|e| format!("Failed to write to psql: {}", e))?;
-        }
-
-        let output = child
-            .wait_with_output()
-            .await
-            .map_err(|e| format!("psql error: {}", e))?;
-
-        if output.status.success() {
-            Ok("Restore completed successfully".to_string())
-        } else {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            Err(format!("psql failed: {}", stderr.trim()))
-        }
+    let is_sql = path.extension().is_some_and(|e| e == "sql");
+    let name = if is_sql { "psql" } else { "pg_restore" };
+    let mut cmd = tokio::process::Command::new(pg_bin(name));
+    cmd.arg("--host")
+        .arg(&host)
+        .arg("--port")
+        .arg(port.to_string())
+        .arg("--username")
+        .arg(&user)
+        .arg("--dbname")
+        .arg(&database)
+        .arg("--no-password");
+    if is_sql {
+        cmd.arg("--file").arg(&path);
     } else {
-        let mut cmd = tokio::process::Command::new("pg_restore");
-        cmd.arg("--host")
-            .arg(&host)
-            .arg("--port")
-            .arg(port.to_string())
-            .arg("--username")
-            .arg(&user)
-            .arg("--dbname")
-            .arg(&database)
-            .arg("--no-password")
-            .arg(&path);
-        cmd.env("PGPASSWORD", &password);
+        cmd.arg("--verbose").arg(&path);
+    }
+    cmd.env("PGPASSWORD", &password);
 
-        let output = cmd
-            .output()
-            .await
-            .map_err(|e| format!("Failed to run pg_restore: {}. Is pg_restore installed?", e))?;
+    run_with_progress(&app, cmd, name).await?;
+    Ok("Restore completed successfully".to_string())
+}
 
-        if output.status.success() {
-            Ok("Restore completed successfully".to_string())
-        } else {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            Err(format!("pg_restore failed: {}", stderr.trim()))
+/// Runs a pg tool, sending each stderr line (its `--verbose` progress) to the frontend as
+/// `pg-tool-progress`. On failure, returns the error, detail and hint lines, or else the last few
+/// stderr lines. `LC_ALL=C` keeps those tags untranslated.
+async fn run_with_progress(
+    app: &AppHandle,
+    mut cmd: tokio::process::Command,
+    name: &str,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    use tokio::io::AsyncBufReadExt;
+
+    let _ = app.emit("pg-tool-progress", "Starting…");
+    let mut child = cmd
+        .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to run {name}: {e}. Is {name} installed?"))?;
+
+    let prefix = format!("{name}: ");
+    let mut problems = Vec::new();
+    let mut tail = std::collections::VecDeque::new();
+    let mut lines = tokio::io::BufReader::new(child.stderr.take().unwrap()).split(b'\n');
+    while let Ok(Some(raw)) = lines.next_segment().await {
+        let line = String::from_utf8_lossy(&raw).trim_end().to_string();
+        if tail.len() == 5 {
+            tail.pop_front();
         }
+        tail.push_back(line.clone());
+        match line.strip_prefix(&prefix) {
+            Some(msg)
+                if !["error:", "detail:", "hint:", "warning:"]
+                    .iter()
+                    .any(|l| msg.starts_with(l)) =>
+            {
+                let _ = app.emit("pg-tool-progress", msg);
+            }
+            _ => problems.push(line),
+        }
+    }
+    drop(lines);
+
+    let status = child
+        .wait()
+        .await
+        .map_err(|e| format!("{name} error: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        if problems.is_empty() {
+            problems = tail.into();
+        }
+        Err(format!("{name} failed: {}", problems.join("\n").trim()))
     }
 }
 
@@ -637,4 +644,28 @@ pub async fn save_text_file(
         }
         None => Ok(false),
     }
+}
+
+/// The copy bundled beside the app binary (macOS release builds, see scripts/pg-tools.sh)
+/// wins, unless it can't run here (it needs macOS 15); then a local install.
+fn pg_bin(name: &str) -> std::path::PathBuf {
+    let bundled = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join(name)));
+    let runs = |p: &std::path::PathBuf| {
+        std::process::Command::new(p)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    bundled
+        .filter(|p| p.is_file() && runs(p))
+        .or_else(|| crate::ai::find_binary(name).map(Into::into))
+        .or_else(|| {
+            ["/opt/homebrew/opt/libpq/bin", "/usr/local/opt/libpq/bin"]
+                .map(|d| std::path::Path::new(d).join(name))
+                .into_iter()
+                .find(|p| p.is_file())
+        })
+        .unwrap_or_else(|| name.into())
 }

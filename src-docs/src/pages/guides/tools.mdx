@@ -49,6 +49,6 @@ Type channel names separated by spaces or commas and click **Listen**. Click a c
 
 ## Backup & restore
 
-**Backup / Restore** in the toolbar runs `pg_dump` and `pg_restore` for the current PostgreSQL connection. **Export as SQL** writes a plain SQL dump, **Export as Custom** writes `pg_dump`'s compressed custom format, and **Schema Only (SQL)** skips the data. **Restore from File** loads a dump back into the current database. Both tools must be installed and on your `PATH`.
+**Backup / Restore** in the toolbar runs `pg_dump` and `pg_restore` for the current PostgreSQL connection. **Export as SQL** writes a plain SQL dump, **Export Compressed (.dump)** writes `pg_dump`'s compressed custom format, and **Schema Only (SQL)** skips the data. **Restore from File** loads a dump back into the current database. The macOS app ships both tools (macOS 15 and later). Otherwise they must be installed; see [Install](/getting-started/install#optional-tools).
 
-<img src={backupMenu} alt="The Backup / Restore menu" width={193} className="shot" />
+<img src={backupMenu} alt="The Backup / Restore menu" width={229} className="shot" />

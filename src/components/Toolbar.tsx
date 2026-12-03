@@ -15,6 +15,7 @@ import { useStore } from "@/lib/store";
 import { disconnectDb, getConnectionPassword, isMac, pgDumpBackup, pgRestoreBackup } from "@/lib/commands";
 import { saveWorkspace } from "@/lib/workspace";
 import { toast } from "sonner";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import wordmarkSvg from "@/assets/selekt-wordmark.svg";
 
@@ -143,6 +144,16 @@ export function Toolbar() {
   );
 }
 
+// `dumping contents of table "public.orders"` → `Dumping orders`
+function shortProgress(line: string) {
+  const s = line
+    .replace(/^dumping contents of table /, "Dumping ")
+    .replace(/^processing data for table /, "Loading ")
+    .replace("user-defined ", "")
+    .replace(/"(?:public\.)?([^"]*)"/g, "$1");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 function BackupMenu({ conn }: { conn: import("@/lib/types").ConnectionConfig }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -165,33 +176,32 @@ function BackupMenu({ conn }: { conn: import("@/lib/types").ConnectionConfig }) 
     }
   }
 
-  async function handleBackup(format: string, schemaOnly: boolean) {
+  async function withProgress(label: string, task: (pw: string) => Promise<string>) {
     setOpen(false);
     setBusy(true);
+    const id = `pg-tool-${Date.now()}`;
+    const unlisten = await listen<string>("pg-tool-progress", ({ payload }) =>
+      toast.loading(label, { id, description: shortProgress(payload), classNames: { description: "truncate" } }),
+    );
     try {
-      const pw = await getPassword();
-      const result = await pgDumpBackup(conn.host, conn.port, conn.database, conn.user, pw, format, schemaOnly);
-      toast.success(result);
+      toast.success(await task(await getPassword()), { id, description: undefined });
     } catch (e) {
-      toast.error(String(e));
+      toast.error(String(e), { id, description: undefined });
     } finally {
+      unlisten();
       setBusy(false);
     }
   }
 
-  async function handleRestore() {
-    setOpen(false);
-    setBusy(true);
-    try {
-      const pw = await getPassword();
-      const result = await pgRestoreBackup(conn.host, conn.port, conn.database, conn.user, pw);
-      toast.success(result);
-    } catch (e) {
-      toast.error(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const handleBackup = (format: string, schemaOnly: boolean) =>
+    withProgress(`Backing up ${conn.database}…`, (pw) =>
+      pgDumpBackup(conn.host, conn.port, conn.database, conn.user, pw, format, schemaOnly),
+    );
+
+  const handleRestore = () =>
+    withProgress(`Restoring into ${conn.database}…`, (pw) =>
+      pgRestoreBackup(conn.host, conn.port, conn.database, conn.user, pw),
+    );
 
   return (
     <div ref={ref} className="relative">
@@ -206,7 +216,7 @@ function BackupMenu({ conn }: { conn: import("@/lib/types").ConnectionConfig }) 
         <Database size={14} />
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 z-50 w-52 rounded border border-line bg-panel-2 shadow-[0_12px_36px_rgba(0,0,0,0.5)] overflow-hidden animate-scale-in">
+        <div className="absolute right-0 top-full mt-1 z-50 min-w-52 whitespace-nowrap rounded border border-line bg-panel-2 shadow-[0_12px_36px_rgba(0,0,0,0.5)] overflow-hidden animate-scale-in">
           <div className="px-3 py-2 border-b border-line-soft">
             <span className="text-tiny tracking-wider uppercase text-text-3 font-semibold">Backup</span>
           </div>
@@ -220,7 +230,7 @@ function BackupMenu({ conn }: { conn: import("@/lib/types").ConnectionConfig }) 
             onClick={() => handleBackup("custom", false)}
             className="w-full flex items-center gap-2.5 px-3 py-2 text-small text-text-2 hover:bg-hover hover:text-text transition-colors"
           >
-            <DownloadSimple size={12} /> Export as Custom
+            <DownloadSimple size={12} /> Export Compressed (.dump)
           </button>
           <button
             onClick={() => handleBackup("plain", true)}

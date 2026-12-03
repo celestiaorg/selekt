@@ -158,7 +158,13 @@ jobs:
             fi
           } >> "$GITHUB_ENV"
 
-      - run: pnpm tauri build --target universal-apple-darwin --bundles app
+      - run: scripts/pg-tools.sh
+      # Ad-hoc signatures have no Team ID, so under the hardened runtime the bundled
+      # pg_dump/psql can't load their dylibs. Only signed builds keep the runtime.
+      - run: |
+          if [ "$HAS_SIGNING" != true ]; then ADHOC='{"bundle":{"macOS":{"hardenedRuntime":false}}}'; fi
+          pnpm tauri build --target universal-apple-darwin --bundles app \
+            --config src-tauri/tauri.pg-tools.conf.json ${ADHOC:+--config "$ADHOC"}
 
       # dmgbuild writes the window layout itself; Tauri's DMG step scripts Finder, which drops it.
       - name: DMG
@@ -176,6 +182,7 @@ jobs:
           APP="$B/macos/Selekt.app"
           codesign --verify --deep --strict "$APP"
           lipo "$APP/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")" -verify_arch arm64 x86_64
+          for b in pg_dump pg_restore psql; do "$APP/Contents/MacOS/$b" --version; done
           test "$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")" = "${{ needs.version.outputs.version }}"
           if [ "$HAS_NOTARY" = true ]; then spctl --assess --type execute "$APP"; xcrun stapler validate "$APP"; fi
           hdiutil verify "$B"/dmg/*.dmg
