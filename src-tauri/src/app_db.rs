@@ -928,22 +928,31 @@ impl AppDb {
 
     // ── Workspaces ──────────────────────────────────────────────────────
 
-    pub fn get_workspace(&self, connection_id: &str) -> Result<Option<String>, rusqlite::Error> {
+    pub fn get_workspace(
+        &self,
+        connection_id: &str,
+        database: &str,
+    ) -> Result<Option<String>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.query_row(
-            "SELECT state FROM workspace WHERE connection_uid = ?1",
-            params![connection_id],
+            "SELECT state FROM workspace WHERE connection_uid = ?1 AND database = ?2",
+            params![connection_id, database],
             |row| row.get(0),
         )
         .optional()
     }
 
-    pub fn save_workspace(&self, connection_id: &str, state: &str) -> Result<(), rusqlite::Error> {
+    pub fn save_workspace(
+        &self,
+        connection_id: &str,
+        database: &str,
+        state: &str,
+    ) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT OR REPLACE INTO workspace (connection_uid, state, updated_at)
-             VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
-            params![connection_id, state],
+            "INSERT OR REPLACE INTO workspace (connection_uid, database, state, updated_at)
+             VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+            params![connection_id, database, state],
         )?;
         Ok(())
     }
@@ -1023,7 +1032,13 @@ mod tests {
             .unwrap();
         assert_eq!(groups, 0, "empty groups are pruned");
 
-        db.save_workspace("c1", "{}").unwrap();
+        db.save_workspace("c1", "app", "{}").unwrap();
+        db.save_workspace("c1", "other", "[]").unwrap();
+        assert_eq!(
+            db.get_workspace("c1", "app").unwrap().as_deref(),
+            Some("{}")
+        );
+        assert_eq!(db.get_workspace("c1", "new").unwrap(), None);
         db.record_history("h", "c1", "", "x", 0, 0, false, None)
             .unwrap();
         db.save_query("q", "c1", "n", "x", None).unwrap();
@@ -1036,7 +1051,7 @@ mod tests {
         );
 
         db.delete_connection("c1").unwrap();
-        assert_eq!(db.get_workspace("c1").unwrap(), None);
+        assert_eq!(db.get_workspace("c1", "app").unwrap(), None);
         let left: i64 = db
             .conn
             .lock()
@@ -1213,7 +1228,7 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         run_migrations(&mut conn, 6).unwrap();
         conn.execute_batch(
-            "INSERT INTO connections (id, name) VALUES ('c', 'n');
+            "INSERT INTO connections (id, name, database) VALUES ('c', 'n', 'app');
              INSERT INTO connections (id, name) VALUES ('d', 'n'), ('e', 'n');
              INSERT INTO workspaces (connection_id, state) VALUES ('c', '{}');
              INSERT INTO app_settings (key, value) VALUES ('connection_groups', '{\"c\":\"Prod\",\"d\":\"Prod\",\"e\":\"\",\"gone\":\"Old\"}'), ('theme', 'dark');
@@ -1267,6 +1282,14 @@ mod tests {
             [], |r| r.get(0),
         ).unwrap();
         assert_eq!(uids, "cchcqcsc");
+        let ws: String = conn
+            .query_row(
+                "SELECT database FROM workspace WHERE connection_uid = 'c'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(ws, "app", "existing tabs belong to the saved database");
 
         conn.execute_batch("UPDATE chat_session SET title = 't' WHERE uid = 's'; DELETE FROM chat_session WHERE uid = 's';").unwrap();
         let left: i64 = conn

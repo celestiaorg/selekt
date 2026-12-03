@@ -30,7 +30,7 @@ pub async fn ai_assist_stream(
             .unwrap_or_else(|| "public".to_string());
         let active_table = request.active_table.clone();
         if let Ok((ctx, focused)) = async {
-            let conn = db.lock().await.get_conn(conn_id)?;
+            let conn = crate::db::get_conn(&db, conn_id).await?;
             let listing = conn.table_listing(&active_schema).await?;
             let focused = if let Some(ref tbl) = active_table {
                 conn.focused_schema_context(&active_schema, tbl).await.ok()
@@ -383,7 +383,7 @@ pub async fn ai_generate_sql(
 ) -> Result<AiGenerateSqlResponse, String> {
     let conn_id = &request.connection_id;
 
-    let conn = db.lock().await.get_conn(conn_id)?;
+    let conn = crate::db::get_conn(&db, conn_id).await?;
     let kind = conn.kind();
     let table_listing = conn.table_overview().await?;
 
@@ -523,7 +523,7 @@ pub async fn ai_resolve_filter(
     let conn_id = &request.connection_id;
 
     // Build focused context: just this table + FK neighbors (not the full DB schema)
-    let conn = db.lock().await.get_conn(conn_id)?;
+    let conn = crate::db::get_conn(&db, conn_id).await?;
     let focused_context = conn
         .focused_schema_context(&request.schema, &request.table)
         .await?;

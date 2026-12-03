@@ -68,17 +68,7 @@ export function CommandPalette() {
 
   const handleDisconnect = useCallback(async () => {
     if (conn) {
-      const s = useStore.getState();
-      const tabs = s.tabs.map(({ queryResult, queryError, suggestedFix, ...rest }) =>
-        rest.id === s.activeTabId && rest.type === "query" ? { ...rest, query: s.queryText } : rest,
-      );
-      saveWorkspace(conn.id, {
-        tabs,
-        activeTabId: s.activeTabId,
-        queryText: s.queryText,
-        selectedSchema: s.selectedSchema,
-        aiPanelOpen: s.aiPanelOpen,
-      });
+      saveWorkspace(useStore.getState());
       try {
         await disconnectDb(conn.id);
       } catch {

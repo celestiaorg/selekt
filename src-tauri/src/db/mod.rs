@@ -3,7 +3,7 @@ pub mod sql;
 mod sqlite;
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::Mutex;
@@ -494,6 +494,12 @@ pub struct DbManager {
     /// Separate session per connection for report queries, so their read-only transactions
     /// never share a session with editor statements.
     report_clients: HashMap<String, (Arc<Mutex<Client>>, JoinHandle<()>)>,
+    /// In-flight reconnects by connection id, each with a unique attempt number so an attempt
+    /// superseded by `connect`/`disconnect` (or a later attempt) never installs its session.
+    reconnecting: HashMap<String, u64>,
+    reconnect_attempts: u64,
+    /// Connections reconnected after a drop whose editor has not yet been told.
+    session_reset: HashSet<String>,
 }
 
 impl DbManager {
@@ -504,19 +510,21 @@ impl DbManager {
             configs: HashMap::new(),
             listeners: HashMap::new(),
             report_clients: HashMap::new(),
+            reconnecting: HashMap::new(),
+            reconnect_attempts: 0,
+            session_reset: HashSet::new(),
         }
     }
 
     pub async fn connect(&mut self, config: &ConnectionConfig) -> Result<(), String> {
-        if self.conns.contains_key(&config.id) {
-            self.disconnect(&config.id);
-        }
-
         let (client, task_handle) = match config.db_type {
-            DbKind::Sqlite => return self.connect_sqlite(config),
+            DbKind::Sqlite => {
+                self.disconnect(&config.id);
+                return self.connect_sqlite(config);
+            }
             DbKind::Postgres => pg_connect(config, |_| {}).await?,
         };
-
+        self.disconnect(&config.id);
         self.conns
             .insert(config.id.clone(), DbConn::Postgres(Arc::new(client)));
         self.tasks.insert(config.id.clone(), task_handle);
@@ -547,13 +555,6 @@ impl DbManager {
         Ok(())
     }
 
-    pub fn get_conn(&self, id: &str) -> Result<DbConn, String> {
-        self.conns
-            .get(id)
-            .cloned()
-            .ok_or_else(|| format!("No active connection: {}", id))
-    }
-
     pub fn get_config(&self, id: &str) -> Result<ConnectionConfig, String> {
         self.configs
             .get(id)
@@ -570,8 +571,80 @@ impl DbManager {
         if let Some((_, handle)) = self.report_clients.remove(id) {
             handle.abort();
         }
+        self.reconnecting.remove(id);
+        self.session_reset.remove(id);
         log::info!("Disconnected: {}", id);
     }
+}
+
+/// The connection's session. When the server has dropped a Postgres session, this makes one
+/// reconnect attempt (outside the manager lock) and flags the connection so `get_session`
+/// reports the lost transaction. Calls during the attempt are told to retry; after a failed
+/// attempt they error without connecting again, so a failing login is never repeated.
+pub async fn get_conn(db: &SharedDbManager, id: &str) -> Result<DbConn, String> {
+    let (config, attempt) = {
+        let mut m = db.lock().await;
+        match m.conns.get(id) {
+            Some(DbConn::Postgres(c)) if c.is_closed() => {}
+            Some(c) => return Ok(c.clone()),
+            None if m.reconnecting.contains_key(id) => {
+                return Err("Reconnecting to the server; try again in a moment.".into())
+            }
+            None if m.configs.contains_key(id) => {
+                return Err("The connection to the server was lost. Reconnect to continue.".into())
+            }
+            None => return Err(format!("No active connection: {}", id)),
+        }
+        log::warn!("Connection {} dropped; reconnecting once", id);
+        m.conns.remove(id);
+        if let Some(handle) = m.tasks.remove(id) {
+            handle.abort();
+        }
+        m.reconnect_attempts += 1;
+        let attempt = m.reconnect_attempts;
+        m.reconnecting.insert(id.to_string(), attempt);
+        (m.get_config(id)?, attempt)
+    };
+    // Spawned so the `reconnecting` entry is always resolved, even if the caller is dropped.
+    let (db, id) = (db.clone(), id.to_string());
+    tokio::spawn(async move {
+        let connected = pg_connect(&config, |_| {}).await;
+        let mut m = db.lock().await;
+        if m.reconnecting.get(&id) != Some(&attempt) {
+            if let Ok((_, handle)) = connected {
+                handle.abort();
+            }
+            return Err("The connection changed while reconnecting; run again.".into());
+        }
+        m.reconnecting.remove(&id);
+        let (client, handle) = connected.map_err(|e| {
+            format!(
+                "The server closed the connection and reconnecting failed: {e}. Reconnect to continue."
+            )
+        })?;
+        let conn = DbConn::Postgres(Arc::new(client));
+        m.conns.insert(id.clone(), conn.clone());
+        m.tasks.insert(id.clone(), handle);
+        m.session_reset.insert(id);
+        Ok(conn)
+    })
+    .await
+    .map_err(|e| format!("Reconnect task failed: {e}"))?
+}
+
+/// The session for running the user's SQL. Fails once after a reconnect so the user learns
+/// that their open transaction and session state are gone before running more statements.
+pub async fn get_session(db: &SharedDbManager, id: &str) -> Result<DbConn, String> {
+    let conn = get_conn(db, id).await?;
+    if db.lock().await.session_reset.remove(id) {
+        return Err(
+            "The server closed the connection, so any open transaction was rolled back and \
+             session settings (SET, temp tables, locks) were lost. Reconnected; run again to \
+             continue."
+                .into(),
+        );
+    }
+    Ok(conn)
 }
 
 /// The connection's report session, opened on first use and reopened if it has dropped.
@@ -616,7 +689,7 @@ pub async fn query_readonly(
     sql: &str,
     max_rows: usize,
 ) -> Result<Grid, String> {
-    match db.lock().await.get_conn(connection_id)? {
+    match get_conn(db, connection_id).await? {
         DbConn::Sqlite(c) => {
             let sql = sql.to_owned();
             blocking(&c, move |c| sqlite::query_readonly(c, &sql, max_rows)).await
@@ -637,7 +710,7 @@ where
     F: FnMut(AsyncMessage) + Send + 'static,
 {
     let conn_str = format!(
-        "host={} port={} dbname={} user={} password={} connect_timeout=10",
+        "host={} port={} dbname={} user={} password={} connect_timeout=10 keepalives_idle=30 application_name=Selekt",
         escape_conn_value(&config.host),
         config.port,
         escape_conn_value(&config.database),
@@ -726,5 +799,70 @@ mod tests {
             .query_row("SELECT ?1", [DbKind::Sqlite], |r| r.get(0))
             .unwrap();
         assert_eq!(back, "sqlite");
+    }
+
+    /// Needs a local Postgres: `cargo test -- --ignored reconnects`.
+    #[tokio::test]
+    #[ignore]
+    async fn reconnects_after_server_drops_session() {
+        let config: crate::types::ConnectionConfig = serde_json::from_value(serde_json::json!({
+            "id": "t", "name": "t", "host": "localhost", "port": 5432, "database": "postgres",
+            "user": std::env::var("USER").unwrap(), "password": "", "ssl_mode": "disable",
+            "color": null, "file_path": null,
+        }))
+        .unwrap();
+        let db = std::sync::Arc::new(super::Mutex::new(super::DbManager::new()));
+        db.lock().await.connect(&config).await.unwrap();
+        let conn = super::get_conn(&db, "t").await.unwrap();
+        conn.execute_multi("SELECT pg_terminate_backend(pg_backend_pid())")
+            .await
+            .ok();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(conn.execute_query("SELECT 1").await.is_err());
+        super::get_conn(&db, "t").await.unwrap();
+        let reset = super::get_session(&db, "t").await.err().unwrap();
+        assert!(reset.contains("transaction was rolled back"), "{reset}");
+        let r = super::get_session(&db, "t")
+            .await
+            .unwrap()
+            .execute_query("SELECT 1")
+            .await;
+        assert_eq!(r.unwrap().rows, vec![vec![Some("1".to_string())]]);
+    }
+
+    #[tokio::test]
+    async fn session_reset_is_reported_once_to_user_sql() {
+        let db = std::sync::Arc::new(super::Mutex::new(super::DbManager::new()));
+        {
+            let mut m = db.lock().await;
+            m.conns.insert(
+                "t".into(),
+                super::DbConn::Sqlite(std::sync::Arc::new(std::sync::Mutex::new(
+                    rusqlite::Connection::open_in_memory().unwrap(),
+                ))),
+            );
+            m.session_reset.insert("t".into());
+        }
+        assert!(super::get_conn(&db, "t").await.is_ok());
+        let err = super::get_session(&db, "t").await.err().unwrap();
+        assert!(err.contains("transaction was rolled back"), "{err}");
+        assert!(super::get_session(&db, "t").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn lost_connection_errors_without_connecting() {
+        let config: crate::types::ConnectionConfig = serde_json::from_value(serde_json::json!({
+            "id": "t", "name": "t", "host": "127.0.0.1", "port": 1, "database": "postgres",
+            "user": "u", "password": "", "ssl_mode": "disable",
+            "color": null, "file_path": null,
+        }))
+        .unwrap();
+        let db = std::sync::Arc::new(super::Mutex::new(super::DbManager::new()));
+        db.lock().await.configs.insert("t".into(), config);
+        let err = super::get_conn(&db, "t").await.err().unwrap();
+        assert_eq!(
+            err,
+            "The connection to the server was lost. Reconnect to continue."
+        );
     }
 }

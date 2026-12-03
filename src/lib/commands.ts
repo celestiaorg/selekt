@@ -66,8 +66,8 @@ export async function getDatabases(connectionId: string): Promise<string[]> {
   return invoke("get_databases", { connectionId });
 }
 
-export async function switchDatabase(config: ConnectionConfig): Promise<boolean> {
-  return invoke("switch_database", { config });
+export async function switchDatabase(connectionId: string, database: string): Promise<boolean> {
+  return invoke("switch_database", { connectionId, database });
 }
 
 export async function getSchemas(connectionId: string): Promise<SchemaInfo[]> {
@@ -468,12 +468,12 @@ export async function setAppSetting(key: string, value: string): Promise<void> {
   return invoke("set_app_setting", { key, value });
 }
 
-export async function getWorkspaceState(connectionId: string): Promise<string | null> {
-  return invoke("get_workspace_state", { connectionId });
+export async function getWorkspaceState(connectionId: string, database: string): Promise<string | null> {
+  return invoke("get_workspace_state", { connectionId, database });
 }
 
-export async function saveWorkspaceState(connectionId: string, state: string): Promise<void> {
-  return invoke("save_workspace_state", { connectionId, state });
+export async function saveWorkspaceState(connectionId: string, database: string, state: string): Promise<void> {
+  return invoke("save_workspace_state", { connectionId, database, state });
 }
 
 export async function setSecret(key: string, value: string): Promise<void> {

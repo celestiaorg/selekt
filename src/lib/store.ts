@@ -18,7 +18,7 @@ import type {
 } from "./types";
 import { PROVIDERS, type ModelRef } from "./ai-providers";
 import { providerStatus } from "./commands";
-import { loadWorkspace } from "./workspace";
+import { loadWorkspace, workspaceTabs } from "./workspace";
 import { applyTheme, DEFAULT_THEME } from "./themes";
 
 export interface Chat {
@@ -221,14 +221,11 @@ export const useStore = create<AppState>((set, get) => ({
       .catch(() => {});
     applyTheme(config.color || DEFAULT_THEME);
 
-    const defaultTabs = [{ id: "query-default", type: "query" as const, title: "SQL Query", query: "" }];
     set({
       activeConnection: config,
       activeConnectionId: config.id,
       view: "database",
-      tabs: defaultTabs,
-      activeTabId: defaultTabs[0].id,
-      queryText: "",
+      ...workspaceTabs(null),
       queryResult: null,
       queryError: null,
       chats: {},
@@ -239,15 +236,10 @@ export const useStore = create<AppState>((set, get) => ({
       selectedSchema: "public",
     });
 
-    loadWorkspace(config.id).then((saved) => {
+    loadWorkspace(config.id, config.database).then((saved) => {
       if (!saved) return;
-      const tabs = saved.tabs?.length ? saved.tabs : defaultTabs;
-      const activeTabId = saved.activeTabId ?? tabs[0]?.id ?? null;
-      const activeQueryTab = tabs.find((t) => t.id === activeTabId && t.type === "query");
       set({
-        tabs,
-        activeTabId,
-        queryText: activeQueryTab?.query ?? saved.queryText ?? "",
+        ...workspaceTabs(saved),
         aiPanelOpen: saved.aiPanelOpen ?? false,
         sidebarsSwapped: saved.sidebarsSwapped ?? false,
         selectedSchema: saved.selectedSchema ?? "public",

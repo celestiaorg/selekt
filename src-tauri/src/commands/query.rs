@@ -1,7 +1,7 @@
 use tauri::State;
 
 use super::conn;
-use crate::db::SharedDbManager;
+use crate::db::{get_session, SharedDbManager};
 use crate::types::*;
 
 #[tauri::command]
@@ -10,7 +10,10 @@ pub async fn execute_query(
     connection_id: String,
     sql: String,
 ) -> Result<QueryResult, String> {
-    conn(&db, &connection_id).await?.execute_query(&sql).await
+    get_session(&db, &connection_id)
+        .await?
+        .execute_query(&sql)
+        .await
 }
 
 #[tauri::command]
@@ -19,7 +22,10 @@ pub async fn execute_multi(
     connection_id: String,
     sql: String,
 ) -> Result<Vec<QueryResult>, String> {
-    conn(&db, &connection_id).await?.execute_multi(&sql).await
+    get_session(&db, &connection_id)
+        .await?
+        .execute_multi(&sql)
+        .await
 }
 
 #[tauri::command]

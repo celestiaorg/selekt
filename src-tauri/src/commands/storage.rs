@@ -237,7 +237,7 @@ pub async fn report_run(
             .get_report(&id)
             .map_err(|e| e.to_string())?
             .ok_or("Report not found")?;
-        db.lock().await.get_conn(&report.connection_id)?;
+        crate::db::get_conn(&db, &report.connection_id).await?;
         let (result, _) =
             crate::report::run_report(&db, &report.connection_id, &report.spec, &filter_values)
                 .await;
@@ -480,9 +480,10 @@ pub async fn set_app_setting(
 pub async fn get_workspace_state(
     app_db: State<'_, AppDb>,
     connection_id: String,
+    database: String,
 ) -> Result<Option<String>, String> {
     app_db
-        .get_workspace(&connection_id)
+        .get_workspace(&connection_id, &database)
         .map_err(|e| e.to_string())
 }
 
@@ -490,10 +491,11 @@ pub async fn get_workspace_state(
 pub async fn save_workspace_state(
     app_db: State<'_, AppDb>,
     connection_id: String,
+    database: String,
     state: String,
 ) -> Result<(), String> {
     app_db
-        .save_workspace(&connection_id, &state)
+        .save_workspace(&connection_id, &database, &state)
         .map_err(|e| e.to_string())
 }
 

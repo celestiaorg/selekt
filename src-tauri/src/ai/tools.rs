@@ -225,7 +225,7 @@ pub(crate) async fn execute(
         return Err(format!("Unknown tool: {}", tool_name));
     }
     let db = app.state::<SharedDbManager>().inner().clone();
-    let conn = db.lock().await.get_conn(connection_id)?;
+    let conn = crate::db::get_conn(&db, connection_id).await?;
 
     match tool_name {
         "open_table"
@@ -253,6 +253,7 @@ pub(crate) async fn execute(
 
         "run_sql" => {
             let sql = tool_input["sql"].as_str().ok_or("Missing sql parameter")?;
+            let session = crate::db::get_session(&db, connection_id).await?;
             send(
                 on_event,
                 AiStreamEvent::UiAction {
@@ -260,7 +261,7 @@ pub(crate) async fn execute(
                     params: tool_input.to_string(),
                 },
             );
-            conn.run_sql_text(sql).await
+            session.run_sql_text(sql).await
         }
 
         "show_widget" => {

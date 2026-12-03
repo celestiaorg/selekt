@@ -4,7 +4,12 @@ import { useStore } from "./store";
 import { PromptDialog } from "@/components/PromptDialog";
 
 /** Imperative text prompt (window.prompt is unavailable in the macOS webview). Resolves null on cancel. */
-export function promptText(title: string, placeholder = "", initial = ""): Promise<string | null> {
+export function promptText(
+  title: string,
+  placeholder = "",
+  initial = "",
+  submitLabel = "Ask AI",
+): Promise<string | null> {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -14,7 +19,7 @@ export function promptText(title: string, placeholder = "", initial = ""): Promi
       host.remove();
       resolve(v);
     };
-    root.render(createElement(PromptDialog, { title, placeholder, initial, onDone }));
+    root.render(createElement(PromptDialog, { title, placeholder, initial, submitLabel, onDone }));
   });
 }
 

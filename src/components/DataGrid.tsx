@@ -511,7 +511,7 @@ export function DataGrid({ schema, table }: { schema: string; table: string }) {
       setTotal(result.row_count);
     } catch (e) {
       try {
-        if (crossTable) throw e;
+        if (crossTable || String(e).includes("transaction was rolled back")) throw e;
         await openNlQueryTab(input);
       } catch (err) {
         setNlError(String(err));

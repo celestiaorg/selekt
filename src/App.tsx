@@ -108,24 +108,7 @@ export default function App() {
       if (!changed) return;
 
       if (saveTimer.current) clearTimeout(saveTimer.current);
-      saveTimer.current = setTimeout(() => {
-        const s = useStore.getState();
-        if (!s.activeConnectionId) return;
-        const tabs = s.tabs
-          .filter((t) => t.type !== "chart" && t.type !== "activity" && t.type !== "notify")
-          .map((t) => {
-            const { queryResult, queryError, suggestedFix, widget, ...rest } = t;
-            return t.id === s.activeTabId && t.type === "query" ? { ...rest, query: s.queryText } : rest;
-          });
-        saveWorkspace(s.activeConnectionId, {
-          tabs,
-          activeTabId: s.activeTabId,
-          queryText: s.queryText,
-          selectedSchema: s.selectedSchema,
-          aiPanelOpen: s.aiPanelOpen,
-          sidebarsSwapped: s.sidebarsSwapped,
-        });
-      }, 500);
+      saveTimer.current = setTimeout(() => saveWorkspace(useStore.getState()), 500);
     });
     return () => {
       unsub();

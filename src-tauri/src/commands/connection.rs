@@ -2,7 +2,7 @@ use tauri::State;
 
 use super::conn;
 use crate::db::SharedDbManager;
-use crate::types::{ConnectionConfig, DbKind};
+use crate::types::ConnectionConfig;
 
 #[tauri::command]
 pub async fn test_connection(config: ConnectionConfig) -> Result<String, String> {
@@ -42,14 +42,14 @@ pub async fn get_databases(
 #[tauri::command]
 pub async fn switch_database(
     db: State<'_, SharedDbManager>,
-    config: ConnectionConfig,
+    connection_id: String,
+    database: String,
 ) -> Result<bool, String> {
-    match config.db_type {
-        DbKind::Sqlite => return Err("Database switching is not supported for SQLite".to_string()),
-        DbKind::Postgres => {}
-    }
     let mut manager = db.lock().await;
-    manager.disconnect(&config.id);
+    let config = ConnectionConfig {
+        database,
+        ..manager.get_config(&connection_id)?
+    };
     manager.connect(&config).await?;
     Ok(true)
 }

@@ -4,11 +4,13 @@ export function PromptDialog({
   title,
   placeholder,
   initial,
+  submitLabel,
   onDone,
 }: {
   title: string;
   placeholder: string;
   initial: string;
+  submitLabel: string;
   onDone: (v: string | null) => void;
 }) {
   const [value, setValue] = useState(initial);
@@ -48,7 +50,7 @@ export function PromptDialog({
             disabled={!value.trim()}
             className="h-8 px-4 rounded bg-accent text-bg text-body font-semibold disabled:opacity-30"
           >
-            Ask AI
+            {submitLabel}
           </button>
         </div>
       </form>

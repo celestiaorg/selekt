@@ -58,6 +58,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { ImportDialog } from "./ImportDialog";
 import { ExportDialog } from "./ExportDialog";
 import { aiActions, promptText } from "@/lib/ai-actions";
+import { loadWorkspace, saveWorkspace, workspaceTabs } from "@/lib/workspace";
 
 export function Sidebar({ onCreateTable }: { onCreateTable?: () => void }) {
   const connId = useStore((s) => s.activeConnectionId);
@@ -210,21 +211,26 @@ export function Sidebar({ onCreateTable }: { onCreateTable?: () => void }) {
     setSwitchingDb(true);
     setLoading(true);
     try {
-      const updatedConfig = { ...conn, database: dbName };
-      await switchDatabase(updatedConfig);
+      saveWorkspace(useStore.getState());
+      await switchDatabase(conn.id, dbName);
+      const [saved, newSchemas] = await Promise.all([loadWorkspace(conn.id, dbName), getSchemas(conn.id)]);
+      const defaultSchema = newSchemas.some((s) => s.name === saved?.selectedSchema)
+        ? saved!.selectedSchema
+        : newSchemas.find((s) => s.name === "public")
+          ? "public"
+          : newSchemas.filter((s) => !s.is_system)[0]?.name || newSchemas[0]?.name || "public";
+      useStore.setState({
+        ...workspaceTabs(saved),
+        queryResult: null,
+        queryError: null,
+        schemas: newSchemas,
+        selectedSchema: defaultSchema,
+      });
       updateActiveConnectionDatabase(dbName);
 
       getDatabases(conn.id)
         .then(setDatabases)
         .catch(() => {});
-
-      const newSchemas = await getSchemas(conn.id);
-      setSchemas(newSchemas);
-
-      const defaultSchema = newSchemas.find((s) => s.name === "public")
-        ? "public"
-        : newSchemas.filter((s) => !s.is_system)[0]?.name || newSchemas[0]?.name || "public";
-      setSchema(defaultSchema);
 
       const [t, f, cs] = await Promise.all([
         getTables(conn.id, defaultSchema),
@@ -249,6 +255,31 @@ export function Sidebar({ onCreateTable }: { onCreateTable?: () => void }) {
 
   function qi(identifier: string) {
     return `"${identifier.replace(/"/g, '""')}"`;
+  }
+
+  async function handleCreateDatabase() {
+    const name = await promptText("New database", "database name", "", "Create");
+    if (!connId || !name) return;
+    try {
+      await executeQuery(connId, `CREATE DATABASE ${qi(name)}`);
+      setDatabases(await getDatabases(connId));
+      await handleSwitchDatabase(name);
+    } catch (e) {
+      toast.error(String(e));
+    }
+  }
+
+  async function handleCreateSchema() {
+    const name = await promptText("New schema", "schema name", "", "Create");
+    if (!connId || !name) return;
+    try {
+      await executeQuery(connId, `CREATE SCHEMA ${qi(name)}`);
+      setSchemas(await getSchemas(connId));
+      setSchema(name);
+      toast.success(`Schema "${name}" created`);
+    } catch (e) {
+      toast.error(String(e));
+    }
   }
 
   const isSqlite = conn?.db_type === "sqlite";
@@ -632,11 +663,12 @@ export function Sidebar({ onCreateTable }: { onCreateTable?: () => void }) {
     <div className="h-full flex flex-col bg-panel border-r border-line-soft">
       {/* Header strip — database + schema picker + filter */}
       <div className="px-4 pt-3.5 pb-3 space-y-2.5">
-        {conn?.db_type !== "sqlite" && databases.length > 1 && (
+        {conn?.db_type !== "sqlite" && (
           <DatabasePicker
             databases={databases}
             value={conn?.database ?? ""}
             onChange={handleSwitchDatabase}
+            onCreate={handleCreateDatabase}
             disabled={switchingDb}
           />
         )}
@@ -645,6 +677,7 @@ export function Sidebar({ onCreateTable }: { onCreateTable?: () => void }) {
             schemas={schemas.filter((s) => !s.is_system).map((s) => s.name)}
             value={schema}
             onChange={setSchema}
+            onCreate={handleCreateSchema}
           />
         )}
         <div className="relative">
@@ -1453,11 +1486,13 @@ function DatabasePicker({
   databases,
   value,
   onChange,
+  onCreate,
   disabled,
 }: {
   databases: string[];
   value: string;
   onChange: (v: string) => void;
+  onCreate: () => void;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -1508,6 +1543,16 @@ function DatabasePicker({
               </button>
             ))}
           </div>
+          <button
+            onClick={() => {
+              setOpen(false);
+              onCreate();
+            }}
+            className="w-full flex items-center gap-2 px-3.5 h-7 border-t border-line-soft text-body text-text-2 hover:bg-hover hover:text-text transition-colors"
+          >
+            <Plus size={11} weight="bold" className="shrink-0" />
+            New database…
+          </button>
         </div>
       )}
     </div>
@@ -1518,10 +1563,12 @@ function SchemaPicker({
   schemas,
   value,
   onChange,
+  onCreate,
 }: {
   schemas: string[];
   value: string;
   onChange: (v: string) => void;
+  onCreate: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
@@ -1606,6 +1653,16 @@ function SchemaPicker({
               </button>
             ))}
           </div>
+          <button
+            onClick={() => {
+              setOpen(false);
+              onCreate();
+            }}
+            className="w-full flex items-center gap-2 px-3.5 h-7 border-t border-line-soft text-body text-text-2 hover:bg-hover hover:text-text transition-colors"
+          >
+            <Plus size={11} weight="bold" className="shrink-0" />
+            New schema…
+          </button>
         </div>
       )}
     </div>

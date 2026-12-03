@@ -753,7 +753,7 @@ function TableStats({ schema, table }: { schema: string; table: string }) {
           })),
         );
       })
-      .catch(() => {})
+      .catch((e) => toast.error(String(e)))
       .finally(() => setLoading(false));
   }, [connId, schema, table]);
 
