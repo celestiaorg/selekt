@@ -1,6 +1,6 @@
 [package]
 name = "selekt"
-version = "0.1.0"
+version = "0.2.0"
 description = "A beautiful PostgreSQL client with AI assistance"
 authors = ["you"]
 license = "Apache-2.0"
