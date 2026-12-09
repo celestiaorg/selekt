@@ -15,16 +15,12 @@ use crate::app_db::{AppDb, LegacyChat, LegacyMessage};
 
 const MARKER: &str = "saddler_chats_migrated";
 
-/// Copies legacy chats into `ai`'s store. Only Claude Code sessions are resumed: its
-/// handle check finds the session file. Codex now runs in its own `CODEX_HOME` and
-/// Antigravity in its own settings dir, where the old sessions are not, and a resume
-/// that misses starts over without the transcript.
+/// Copies legacy chats into `ai`'s store, keeping each provider session its provider
+/// can still resume. A resume that misses anyway sends the transcript instead.
 pub async fn migrate_chats(app_db: &AppDb, ai: &super::Ai) -> Result<(), String> {
     let keep = |provider: &str, handle: &str| {
-        provider == "claude-code"
-            && ai
-                .agent(provider)
-                .is_some_and(|p| p.resume_handle_fits(handle))
+        ai.agent(provider)
+            .is_some_and(|p| p.resume_handle_fits(handle))
     };
     migrate(app_db, &**ai.sessions.store(), keep).await
 }
@@ -305,8 +301,8 @@ mod tests {
         (db, store)
     }
 
-    fn keep(provider: &str, _: &str) -> bool {
-        provider == "claude-code"
+    fn keep(_: &str, handle: &str) -> bool {
+        handle != "thread-1"
     }
 
     async fn texts(store: &SqliteStore, id: &str) -> Vec<(String, Vec<String>)> {
@@ -367,7 +363,7 @@ mod tests {
         let t_session = store.get_session(&"t".into()).await.unwrap().unwrap();
         assert_eq!(
             t_session.provider_ref, None,
-            "Codex threads from ~/.codex are dropped"
+            "a handle that no longer fits is dropped"
         );
         let tool = store.transcript(&"t".into()).await.unwrap();
         let call = tool[1].content[1].as_tool_use().unwrap();
@@ -445,9 +441,7 @@ async fn migrate_a_real_database() {
         .await
         .unwrap();
     let chats = db.legacy_chats().unwrap();
-    migrate(&db, &store, |p, _| p == "claude-code")
-        .await
-        .unwrap();
+    migrate(&db, &store, |_, _| true).await.unwrap();
     let (mut messages, mut blocks) = (0, 0);
     for chat in &chats {
         let t = store.transcript(&chat.id.as_str().into()).await.unwrap();

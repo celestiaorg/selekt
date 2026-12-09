@@ -101,6 +101,7 @@ impl Ai {
         let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
         let claude = ClaudeProvider::new(ClaudeConfig {
             projects_dir: home.join(".claude/projects"),
+            replace_system_prompt: true,
             turn_pid_dir: data_dir.join("claude-turns"),
             ..Default::default()
         });
@@ -184,18 +185,12 @@ fn compatible(api_key: &str, base_url: Option<&str>) -> CompatibleHarness {
         provider: CompatibleProvider {
             id: COMPATIBLE.into(),
             name: "OpenAI-compatible".into(),
-            base_url: server_root(base_url.unwrap_or("https://api.openai.com")),
+            base_url: base_url.unwrap_or("https://api.openai.com").trim().into(),
             api_key: api_key.trim().into(),
             api: CompatibleApi::ChatCompletions,
             ..Default::default()
         },
     })
-}
-
-/// Selekt's base URLs end in `/v1`; saddler wants the server root and adds `/v1/...`.
-fn server_root(base_url: &str) -> String {
-    let base = base_url.trim().trim_end_matches('/');
-    base.strip_suffix("/v1").unwrap_or(base).into()
 }
 
 /// Empty scratch dir the agents run in, so they never see a real project.
@@ -369,19 +364,13 @@ mod tests {
     use saddler::testing::ScriptedProvider;
 
     #[test]
-    fn compatible_base_urls_become_server_roots() {
-        for (url, root) in [
-            ("https://api.openai.com/v1", "https://api.openai.com"),
-            ("http://localhost:11434/v1/", "http://localhost:11434"),
-            ("https://openrouter.ai/api/v1", "https://openrouter.ai/api"),
-            ("http://localhost:1234", "http://localhost:1234"),
-        ] {
-            assert_eq!(server_root(url), root);
-        }
+    fn compatible_endpoints_take_the_base_url_as_given() {
         let p = compatible(" sk ", None);
         assert_eq!(p.id(), "openai");
         assert_eq!(p.config().base_url, "https://api.openai.com");
         assert_eq!(p.config().api_key, "sk");
+        let gemini = "https://generativelanguage.googleapis.com/v1beta/openai";
+        assert_eq!(compatible("", Some(gemini)).config().base_url, gemini);
     }
 
     fn cfg<'a>() -> ProviderConfig<'a> {
