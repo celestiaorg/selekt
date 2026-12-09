@@ -132,14 +132,20 @@ pub async fn ai_explain_plan(
 
 // ─── AI Tab Naming (non-streaming) ───
 
-pub async fn ai_chat_title(app: AppHandle, request: AiChatTitleRequest) -> Result<String, String> {
-    let system_prompt = "You title chat conversations about a database. Given the user's first \
-         message, return ONLY a short title (2-6 words, no quotes, no trailing punctuation). \
-         Examples: 'Sales dashboard from report_demo', 'Slow orders query', 'Add index on users email'.";
-    let user_message = format!(
+pub(crate) const CHAT_TITLE_SYSTEM: &str = "You title chat conversations about a database. Given the user's first \
+     message, return ONLY a short title (2-6 words, no quotes, no trailing punctuation). \
+     Examples: 'Sales dashboard from report_demo', 'Slow orders query', 'Add index on users email'.";
+
+pub(crate) fn chat_title_prompt(message: &str) -> String {
+    format!(
         "Title this message:\n{}",
-        super::tools::truncate_utf8(&request.message, 4000)
-    );
+        super::tools::truncate_utf8(message, 4000)
+    )
+}
+
+pub async fn ai_chat_title(app: AppHandle, request: AiChatTitleRequest) -> Result<String, String> {
+    let system_prompt = CHAT_TITLE_SYSTEM;
+    let user_message = chat_title_prompt(&request.message);
     let name = call_ai_simple(
         &app,
         &ProviderConfig::new(

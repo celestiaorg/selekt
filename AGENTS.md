@@ -33,15 +33,15 @@ Backend commands are thin wrappers in `src-tauri/src/commands/` (grouped by area
 
 ## AI Providers
 
-Features in `src-tauri/src/ai/features.rs` build a `Turn` and call `ai::run`; they never branch on the provider. Each provider is a row in `PROVIDERS` (`ai/mod.rs`) with a `Protocol`, and unknown ids fall back to OpenAI-compatible. To add a provider that speaks an existing protocol, add a row. For a new protocol, add a variant plus one file (like `ai/codex.rs`) with `run` and a status check, and handle the variant in `run` and `provider_status`.
+The agent layer is [saddler](https://docs.rs/saddler). `ai::Ai` (managed state) builds the agent providers once (Claude Code, Codex, and the ACP agents OpenCode, Antigravity, Grok); any other provider id is an OpenAI-compatible endpoint built per request from the user's key and base URL. One-off features in `ai/features.rs` call `one_shot` (an ephemeral turn, structured output where `caps().structured_output`, else the toolset's JSON `text_hint`). Branch on `provider.caps()`, never on provider ids. Don't edit saddler from here: missing pieces get fixed upstream.
 
-DB tools are defined once in `ai/tools.rs` (MCP shape, with the OpenAI form derived from it) and run by `tools::execute`. CLI agents reach them through `mcp_server.rs`, limited to the turn's `Toolset`.
+DB tools are defined once in `ai/tools.rs` and run by `tools::execute`. `SelektTools` serves them as a saddler `ToolHost`: over saddler's MCP server for agents (`mcp__selekt__<tool>`), in process for OpenAI-compatible endpoints, limited to the turn's `Toolset` through `allowed_tools`.
 
 ## Local Persistence
 
 App-level data (chat history, query history, saved queries) uses SQLite via `src-tauri/src/app_db.rs`. Connection details live in the `connection` table; passwords live in the OS keychain (service `com.selekt.desktop`, key `conn:<id>`). On Linux without a Secret Service they fall back to a `0600` `secrets.json` beside the app database; go through `keychain_store` / `keychain_get` / `keychain_delete` in `commands/storage.rs` rather than calling `keyring` directly. On startup, any passwords left in the old `connection.password` column are moved to the keychain and the column is dropped. Workspace state (open tabs, editor text) persists per-connection via `src/lib/workspace.ts`.
 
-AI chat turns are recorded for every provider through `src-tauri/src/recorder.rs` (prompt + `<context>`, thinking, text, tool calls, full tool results, in stream order) so any chat can be rebuilt from `llm_message` / `llm_message_content`. New providers feed the recorder; they don't write messages themselves. Replays choose what to send: `history_to_openai` rebuilds messages as sent, `with_transcript` (fresh provider sessions) drops thinking and stale context.
+Chat transcripts live in saddler's session store, in Selekt's database (tables `saddler_*`, sharing `AppDb`'s connection). Each `chat_session` row (title, connection, archived, model) has a saddler session with the same id, scoped to the connection. `ai/chat.rs` runs turns through `Sessions::run_turn`, which records every event and decides whether the provider resumes, gets the transcript injected (provider switch, fork) or rebuilds history (OpenAI-compatible). `chat_get_messages` maps the transcript back to the rows the chat UI reads. `ai/legacy.rs` copied pre-saddler chats (`llm_message`, `llm_message_content`, `chat_session_message`) once; those tables stay for one release.
 
 ## Component Patterns
 

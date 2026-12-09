@@ -5,6 +5,8 @@
 pub mod chat;
 mod features;
 pub mod legacy;
+#[cfg(test)]
+mod live;
 mod prompts;
 pub mod tools;
 
@@ -60,6 +62,25 @@ impl<'a> ProviderConfig<'a> {
             base_url: set(base_url),
         }
     }
+}
+
+/// A turn's tools: what it may call, and who runs the calls.
+pub type Tools = (Toolset, Arc<dyn ToolHost>);
+
+/// Selekt's tools on `connection_id`; UI actions go to `ui`.
+pub fn selekt_tools(
+    app: &AppHandle,
+    connection_id: &str,
+    toolset: Toolset,
+    ui: Option<tauri::ipc::Channel<crate::types::AiStreamEvent>>,
+) -> Tools {
+    let host = SelektTools {
+        app: app.clone(),
+        connection_id: connection_id.into(),
+        toolset,
+        ui,
+    };
+    (toolset, Arc::new(host))
 }
 
 /// The agent providers, the MCP server their turns reach Selekt's tools on, and the
@@ -132,7 +153,7 @@ impl Ai {
         &self,
         provider: &dyn Provider,
         mut req: TurnRequest,
-        tools: Option<SelektTools>,
+        tools: Option<Tools>,
         cx: &mut TurnContext,
     ) -> (TurnRequest, Option<Registration>) {
         let in_process = provider.caps().tool_transport == ToolTransport::InProcess;
@@ -141,15 +162,10 @@ impl Ai {
             // No built-in tools (Bash, Read, ...): only Selekt's.
             req.tools = Some(String::new());
         }
-        req.allowed_tools = Some(
-            tools
-                .as_ref()
-                .map_or_else(Vec::new, |t| t.toolset.allowed()),
-        );
-        let Some(t) = tools else {
+        req.allowed_tools = Some(tools.as_ref().map_or_else(Vec::new, |(t, _)| t.allowed()));
+        let Some((_, host)) = tools else {
             return (req, None);
         };
-        let host: Arc<dyn ToolHost> = Arc::new(t);
         if in_process {
             cx.tools = Some(host);
             return (req, None);
@@ -208,21 +224,28 @@ pub async fn one_shot(
     prompt: &str,
     tools: Option<(&str, Toolset)>,
 ) -> Result<String, String> {
-    let ai = app.state::<Ai>();
-    let provider = ai.provider(cfg);
-    let host = tools.map(|(connection_id, toolset)| SelektTools {
-        app: app.clone(),
-        connection_id: connection_id.into(),
-        toolset,
-        ui: None,
-    });
-    let finish = tools.and_then(|(_, t)| t.finish());
-    let req = one_shot_request(&*provider, cfg, system, prompt, finish);
-    let mut cx = TurnContext::new(CancellationToken::new(), Arc::new(|_| {}));
-    let (req, _reg) = ai.prepare(&*provider, req, host, &mut cx);
-    log::info!("[AI] one-shot {} model={:?}", provider.id(), req.model);
-    let r = outcome(provider.run_turn(req, cx).await)?;
-    one_shot_answer(r, finish)
+    let tools =
+        tools.map(|(connection_id, toolset)| selekt_tools(app, connection_id, toolset, None));
+    app.state::<Ai>().one_shot(cfg, system, prompt, tools).await
+}
+
+impl Ai {
+    pub async fn one_shot(
+        &self,
+        cfg: &ProviderConfig<'_>,
+        system: &str,
+        prompt: &str,
+        tools: Option<Tools>,
+    ) -> Result<String, String> {
+        let provider = self.provider(cfg);
+        let finish = tools.as_ref().and_then(|(t, _)| t.finish());
+        let req = one_shot_request(&*provider, cfg, system, prompt, finish);
+        let mut cx = TurnContext::new(CancellationToken::new(), Arc::new(|_| {}));
+        let (req, _registration) = self.prepare(&*provider, req, tools, &mut cx);
+        log::info!("[AI] one-shot {} model={:?}", provider.id(), req.model);
+        let r = outcome(provider.run_turn(req, cx).await)?;
+        one_shot_answer(r, finish)
+    }
 }
 
 /// Asks for the answer as structured output where the provider has it, else as JSON

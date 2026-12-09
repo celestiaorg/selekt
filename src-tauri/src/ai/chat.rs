@@ -16,8 +16,8 @@ use tauri::{AppHandle, Manager, State};
 use tokio_util::sync::CancellationToken;
 
 use super::prompts::*;
-use super::tools::{truncate_utf8, SelektTools, Toolset};
-use super::{extract_sql_from_response, outcome, Ai, ProviderConfig};
+use super::tools::{truncate_utf8, Toolset};
+use super::{extract_sql_from_response, outcome, selekt_tools, Ai, ProviderConfig, Tools};
 use crate::app_db::{AppDb, ChatSession, LlmMessageContent, LlmMessageWithContents};
 use crate::db::SharedDbManager;
 use crate::types::*;
@@ -66,39 +66,44 @@ pub async fn ai_assist_stream(
         &request.model,
         &request.base_url,
     );
-    let ai = app.state::<Ai>();
-    let provider = ai.provider(&cfg);
     let session_id = request.session_id.as_deref().filter(|s| !s.is_empty());
     if let Some(id) = session_id {
         let model_id = format!("{}/{}", request.provider, cfg.model.unwrap_or_default());
         let _ = app.state::<AppDb>().set_session_model(id, &model_id);
     }
     let req = TurnRequest {
-        model: cfg.model.unwrap_or_default().into(),
         system_prompt,
         prompt: with_context(&request.prompt, turn_context.as_deref()),
         display_text: request.prompt.clone(),
-        include_partials: true,
-        max_turns: MAX_TURNS,
         ..Default::default()
     };
     let tools = request
         .connection_id
-        .clone()
-        .map(|connection_id| SelektTools {
-            app: app.clone(),
-            connection_id,
-            toolset: Toolset::Full,
-            ui: Some(on_event.clone()),
-        });
+        .as_deref()
+        .map(|c| selekt_tools(&app, c, Toolset::Full, Some(on_event.clone())));
+    chat_turn(&app.state::<Ai>(), &cfg, session_id, req, tools, &on_event).await
+}
+
+/// Runs one chat turn on `session_id` (unrecorded without one), streaming to `on_event`.
+pub async fn chat_turn(
+    ai: &Ai,
+    cfg: &ProviderConfig<'_>,
+    session_id: Option<&str>,
+    mut req: TurnRequest,
+    tools: Option<Tools>,
+    on_event: &Channel<AiStreamEvent>,
+) -> Result<(), String> {
+    let provider = ai.provider(cfg);
+    req.model = cfg.model.unwrap_or_default().into();
+    req.include_partials = true;
+    req.max_turns = MAX_TURNS;
     let cancel = CancellationToken::new();
     let mut cx = TurnContext::new(cancel.clone(), ui_sink(on_event.clone(), cancel));
     let (req, _registration) = ai.prepare(&*provider, req, tools, &mut cx);
     log::info!(
-        "[AI] Chat turn: provider={} session={:?} tools={}",
+        "[AI] Chat turn: provider={} session={:?}",
         provider.id(),
-        session_id,
-        request.connection_id.is_some()
+        session_id
     );
     let result = match session_id {
         Some(id) => {

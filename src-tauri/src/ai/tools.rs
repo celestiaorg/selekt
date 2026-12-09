@@ -226,8 +226,9 @@ const RESOLVE_QUERY: Finish = Finish {
         description: "Return the final generated SQL query. MUST be called exactly once to deliver the result.",
         input_schema: ANSWER_SCHEMA,
     },
-    text_hint: "Use the available tools to investigate the database schema, then respond with ONLY a JSON object \
-        containing \"sql\" and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
+    text_hint: "Use the available tools to investigate the database schema, then reply with ONLY a JSON object \
+        containing \"sql\" and \"explanation\" fields as your final message text (not through a tool). \
+        No markdown, no code fences, just raw JSON.",
     exhausted: "Query generation exceeded maximum rounds",
 };
 
@@ -238,8 +239,9 @@ const RESOLVE_FILTER: Finish = Finish {
             "Return the final filter query. MUST be called exactly once to deliver the result.",
         input_schema: r#"{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"],"additionalProperties":false}"#,
     },
-    text_hint: "Respond with ONLY a JSON object containing \"sql\" (the full SELECT query) \
-        and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
+    text_hint: "Reply with ONLY a JSON object containing \"sql\" (the full SELECT query) \
+        and \"explanation\" fields as your final message text (not through a tool). \
+        No markdown, no code fences, just raw JSON.",
     exhausted: "Filter resolution exceeded maximum rounds",
 };
 
@@ -561,6 +563,17 @@ pub(crate) async fn execute(
             }
         }
 
+        _ => read_tool(&conn, tool_name, tool_input).await,
+    }
+}
+
+/// The tools that only read the database.
+pub(crate) async fn read_tool(
+    conn: &crate::db::DbConn,
+    tool_name: &str,
+    tool_input: &Value,
+) -> Result<String, String> {
+    match tool_name {
         "list_databases" => {
             let mut out = String::from("Databases:\n");
             for name in conn.get_databases().await? {
