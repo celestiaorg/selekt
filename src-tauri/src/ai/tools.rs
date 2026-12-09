@@ -1,3 +1,4 @@
+use saddler::{ToolCallMeta, ToolHost, ToolOutcome, ToolSpec};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
@@ -26,8 +27,93 @@ impl Tool {
         }})
     }
 
-    pub fn to_mcp(&self) -> Value {
-        json!({"name": self.name, "description": self.description, "inputSchema": self.schema()})
+    pub fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: self.name.into(),
+            description: self.description.into(),
+            schema: self.schema(),
+        }
+    }
+}
+
+/// The MCP server name the tools are served under (`mcp__selekt__<tool>`).
+pub const SERVER: &str = "selekt";
+
+fn qualified(name: &str) -> String {
+    format!("mcp__{SERVER}__{name}")
+}
+
+/// Selekt's tools for one turn on one connection. UI actions go to `ui`.
+pub struct SelektTools {
+    pub app: AppHandle,
+    pub connection_id: String,
+    pub toolset: Toolset,
+    pub ui: Option<Channel<AiStreamEvent>>,
+    pub recorder: Option<crate::recorder::SharedRecorder>,
+}
+
+#[async_trait::async_trait]
+impl ToolHost for SelektTools {
+    fn tools(&self, allowed: Option<&[String]>) -> Vec<ToolSpec> {
+        self.toolset
+            .tools()
+            .filter(|t| allowed.is_none_or(|a| a.contains(&qualified(t.name))))
+            .map(Tool::spec)
+            .collect()
+    }
+
+    async fn call(&self, name: &str, args: &str, meta: ToolCallMeta) -> ToolOutcome {
+        let name = name.rsplit("__").next().unwrap_or(name);
+        let input: Value = serde_json::from_str(args).unwrap_or_else(|_| json!({}));
+        let call_id = if meta.call_id.is_empty() {
+            format!("mcp-{}", uuid::Uuid::now_v7())
+        } else {
+            meta.call_id.clone()
+        };
+        send(
+            self.ui.as_ref(),
+            AiStreamEvent::ToolCall {
+                name: name.to_string(),
+                input: input.to_string(),
+            },
+        );
+        if let Some(r) = &self.recorder {
+            r.lock().unwrap().tool_use(&call_id, name, input.clone());
+        }
+        let result = execute(
+            &self.app,
+            &self.connection_id,
+            self.toolset,
+            name,
+            &input,
+            self.ui.as_ref(),
+        )
+        .await;
+        let (summary, full, is_err) = match &result {
+            Ok(text) => (truncate_utf8(text, 200), text.clone(), false),
+            Err(e) => (format!("Error: {e}"), format!("Error: {e}"), true),
+        };
+        send(
+            self.ui.as_ref(),
+            AiStreamEvent::ToolResult {
+                name: name.to_string(),
+                summary,
+            },
+        );
+        if let Some(r) = &self.recorder {
+            r.lock().unwrap().tool_result(&call_id, &full, is_err);
+        }
+        match result {
+            Ok(text) => ToolOutcome {
+                text,
+                ..Default::default()
+            },
+            Err(e) => ToolOutcome {
+                text: format!("Error: {e}"),
+                is_error: true,
+                ..Default::default()
+            },
+        }
     }
 }
 
@@ -200,6 +286,11 @@ impl Toolset {
 
     pub fn tools(self) -> impl Iterator<Item = &'static Tool> {
         TOOLS.iter().filter(move |t| self.allows(t.name))
+    }
+
+    /// The `allowed_tools` entries for this toolset.
+    pub fn allowed(self) -> Vec<String> {
+        self.tools().map(|t| qualified(t.name)).collect()
     }
 
     pub fn finish(self) -> Option<&'static Finish> {
@@ -567,8 +658,7 @@ mod tests {
             assert_eq!(t.to_openai()["type"], "function");
             assert_eq!(t.to_openai()["function"]["name"], t.name);
             assert_eq!(t.to_openai()["function"]["parameters"], t.schema());
-            assert_eq!(t.to_mcp()["name"], t.name);
-            assert_eq!(t.to_mcp()["inputSchema"], t.schema());
+            assert_eq!(t.spec().name, t.name);
         }
         assert_eq!(TOOLS.len(), 22);
         let names = |s: Toolset| s.tools().map(|t| t.name).collect::<Vec<_>>();
@@ -584,5 +674,9 @@ mod tests {
         );
         assert_eq!(names(Toolset::Generate), names(Toolset::Filter));
         assert!(!Toolset::Filter.allows("run_sql"));
+        assert_eq!(
+            Toolset::Filter.allowed()[0],
+            "mcp__selekt__run_readonly_query"
+        );
     }
 }

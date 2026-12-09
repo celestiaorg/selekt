@@ -2,7 +2,6 @@ mod ai;
 mod app_db;
 mod commands;
 mod db;
-pub mod mcp_server;
 mod recorder;
 mod report;
 mod types;
@@ -18,12 +17,6 @@ use tauri::Manager;
 pub struct SshTunnels(
     pub std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
 );
-
-/// Shared state for the MCP server address and conversation registry.
-pub struct McpServerState {
-    pub addr: std::net::SocketAddr,
-    pub conversations: mcp_server::ConversationMapHandle,
-}
 
 #[cfg(target_os = "macos")]
 fn create_new_window(app: &tauri::AppHandle) {
@@ -187,14 +180,10 @@ pub fn run() {
             commands::storage::move_passwords_to_keychain(&app_db);
             app.manage(app_db);
 
-            let (addr, conversations) =
-                tauri::async_runtime::block_on(mcp_server::start_mcp_server())
-                    .expect("Failed to start MCP server");
-            log::info!("[MCP] Server listening on {}", addr);
-            app.manage(McpServerState {
-                addr,
-                conversations,
-            });
+            let mcp = saddler::mcp::Server::new();
+            tauri::async_runtime::block_on(mcp.start()).expect("Failed to start MCP server");
+            log::info!("[MCP] Server listening on port {}", mcp.port());
+            app.manage(mcp);
 
             if !cfg!(debug_assertions) {
                 tauri::async_runtime::spawn(update::check(app.handle().clone(), false));

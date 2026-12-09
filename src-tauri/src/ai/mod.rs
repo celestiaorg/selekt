@@ -11,11 +11,10 @@ pub mod tools;
 
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio::process::{Child, Command};
 
 use crate::app_db::{AppDb, LlmMessage, LlmMessageContent, LlmMessageWithContents};
-use crate::mcp_server::McpSession;
 use crate::recorder::SharedRecorder;
 use crate::types::{AiStreamEvent, TokenUsage};
 
@@ -177,25 +176,25 @@ pub async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<Reply, Str
         Protocol::ClaudeStreamJson => None,
         _ => turn.recorder.cloned(),
     };
-    let mcp = match &turn.tools {
-        Some(s) => Some(
-            McpSession::open(
-                s.app,
-                s.connection_id,
-                s.toolset,
-                turn.on_event,
-                mcp_recorder,
-            )
-            .await,
-        ),
-        None => None,
-    };
-    let url = mcp.as_ref().map(|m| m.url.as_str());
+    let mcp = turn.tools.as_ref().map(|s| {
+        let host = std::sync::Arc::new(tools::SelektTools {
+            app: s.app.clone(),
+            connection_id: s.connection_id.to_string(),
+            toolset: s.toolset,
+            ui: turn.on_event.cloned(),
+            recorder: mcp_recorder,
+        });
+        s.app.state::<saddler::mcp::Server>().register(
+            tools::SERVER,
+            host,
+            Some(s.toolset.allowed()),
+            None,
+        )
+    });
+    let url = mcp.as_ref().map(|(m, _)| m.url.as_str());
     let prompt = agent_prompt(turn);
     let result = match p.protocol {
-        Protocol::ClaudeStreamJson => {
-            claude::run(&path, cfg.model, turn, &prompt, mcp.as_ref()).await
-        }
+        Protocol::ClaudeStreamJson => claude::run(&path, cfg.model, turn, &prompt, url).await,
         Protocol::Codex => {
             codex::run(
                 &path,
@@ -226,9 +225,7 @@ pub async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<Reply, Str
         }
         Protocol::OpenAi => unreachable!("handled above"),
     };
-    if let Some(m) = mcp {
-        m.close().await;
-    }
+    drop(mcp);
     result
 }
 

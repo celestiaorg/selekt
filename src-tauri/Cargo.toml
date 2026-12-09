@@ -34,8 +34,6 @@ tauri-plugin-window-state = "2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 tauri-plugin-dialog = "2"
 sqlparser = "0.64"
-axum = { version = "0.8.9", features = ["json"] }
-async-stream = "0.3.6"
 tauri-plugin-shell = "2.6"
 keyring = "4"
 csv = "1"

@@ -8,23 +8,22 @@ use tokio::process::Command;
 
 use super::tools::{self, truncate_utf8};
 use super::{drain_stderr, output, send, spawn, AgentModel, Reply, Session, Turn};
-use crate::mcp_server::McpSession;
 use crate::types::{AiStreamEvent, TokenUsage};
 
 /// Write a temporary MCP config file for this session.
-fn write_mcp_config(mcp: &McpSession) -> Result<std::path::PathBuf, String> {
+fn write_mcp_config(url: &str) -> Result<std::path::PathBuf, String> {
     let config = json!({
         "mcpServers": {
             "selekt": {
                 "type": "http",
-                "url": mcp.url,
+                "url": url,
             }
         }
     });
 
     let tmp_dir = std::env::temp_dir().join("selekt-mcp");
     std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("Failed to create temp dir: {}", e))?;
-    let config_path = tmp_dir.join(format!("mcp-{}.json", mcp.key));
+    let config_path = tmp_dir.join(format!("mcp-{}.json", uuid::Uuid::new_v4()));
     std::fs::write(&config_path, serde_json::to_string_pretty(&config).unwrap())
         .map_err(|e| format!("Failed to write MCP config: {}", e))?;
     Ok(config_path)
@@ -180,7 +179,7 @@ pub(super) async fn run(
     model: Option<&str>,
     turn: &Turn<'_>,
     prompt: &str,
-    mcp: Option<&McpSession>,
+    mcp: Option<&str>,
 ) -> Result<Reply, String> {
     let record = |f: &dyn Fn(&mut crate::recorder::TurnRecorder)| {
         if let Some(r) = turn.recorder {
