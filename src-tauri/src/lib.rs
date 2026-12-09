@@ -180,10 +180,9 @@ pub fn run() {
             commands::storage::move_passwords_to_keychain(&app_db);
             app.manage(app_db);
 
-            let mcp = saddler::mcp::Server::new();
-            tauri::async_runtime::block_on(mcp.start()).expect("Failed to start MCP server");
-            log::info!("[MCP] Server listening on port {}", mcp.port());
-            app.manage(mcp);
+            let ai = tauri::async_runtime::block_on(ai::Ai::start(&app.path().app_data_dir()?))
+                .expect("Failed to start the AI layer");
+            app.manage(ai);
 
             if !cfg!(debug_assertions) {
                 tauri::async_runtime::spawn(update::check(app.handle().clone(), false));

@@ -6,7 +6,9 @@ use tauri::{AppHandle, Manager, State};
 
 use super::prompts::*;
 use super::tools::Toolset;
-use super::{keeps_session, persist_llm_message, run, ProviderConfig, Session, ToolScope, Turn};
+use super::{
+    keeps_session, one_shot, persist_llm_message, run, ProviderConfig, Session, ToolScope, Turn,
+};
 use crate::app_db::AppDb;
 use crate::db::SharedDbManager;
 use crate::types::*;
@@ -190,7 +192,10 @@ pub async fn ai_assist_stream(
 
 // ─── AI Quick Fix (non-streaming) ───
 
-pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixResponse, String> {
+pub async fn ai_quick_fix(
+    app: AppHandle,
+    request: AiQuickFixRequest,
+) -> Result<AiQuickFixResponse, String> {
     let db_name = request.db_type.label();
     let extra_rule = if request.db_type == DbKind::Sqlite {
         " Write valid SQLite SQL only — no ::type casts, no ILIKE, no INTERVAL, no schema-qualified table names."
@@ -211,6 +216,7 @@ pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixRespon
     );
 
     let response_text = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -250,6 +256,7 @@ pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixRespon
 // ─── AI Explain Plan ───
 
 pub async fn ai_explain_plan(
+    app: AppHandle,
     request: crate::types::AiExplainPlanRequest,
 ) -> Result<crate::types::AiExplainPlanResponse, String> {
     let system_prompt = format!(
@@ -275,6 +282,7 @@ pub async fn ai_explain_plan(
     );
 
     let response_text = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -305,7 +313,7 @@ pub async fn ai_explain_plan(
 
 // ─── AI Tab Naming (non-streaming) ───
 
-pub async fn ai_chat_title(request: AiChatTitleRequest) -> Result<String, String> {
+pub async fn ai_chat_title(app: AppHandle, request: AiChatTitleRequest) -> Result<String, String> {
     let system_prompt = "You title chat conversations about a database. Given the user's first \
          message, return ONLY a short title (2-6 words, no quotes, no trailing punctuation). \
          Examples: 'Sales dashboard from report_demo', 'Slow orders query', 'Add index on users email'.";
@@ -314,6 +322,7 @@ pub async fn ai_chat_title(request: AiChatTitleRequest) -> Result<String, String
         super::tools::truncate_utf8(&request.message, 4000)
     );
     let name = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -332,7 +341,7 @@ pub async fn ai_chat_title(request: AiChatTitleRequest) -> Result<String, String
         .to_string())
 }
 
-pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
+pub async fn ai_tab_name(app: AppHandle, request: AiTabNameRequest) -> Result<String, String> {
     let system_prompt = "You name SQL queries. Given a SQL query, return ONLY a short title \
          (3-5 words, no quotes, no punctuation except spaces). Examples: \
          'Users by order count', 'Recent transactions', 'Product inventory summary'.";
@@ -340,6 +349,7 @@ pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
     let user_message = format!("Name this query:\n{}", request.sql);
 
     let name = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -408,25 +418,16 @@ pub async fn ai_generate_sql(
         &request.model,
         &request.base_url,
     );
-    let turn = Turn {
-        system: &system_prompt,
-        prompt: &user_message,
-        history: &[],
-        tools: Some(ToolScope {
-            app: &app,
-            connection_id: conn_id,
-            toolset: Toolset::Generate,
-        }),
-        on_event: None,
-        recorder: None,
-        session: Session::Ephemeral,
-    };
-    parse_generate_fallback(&run(&cfg, &turn).await?.text)
+    let tools = Some((conn_id.as_str(), Toolset::Generate));
+    parse_generate_fallback(&one_shot(&app, &cfg, &system_prompt, &user_message, tools).await?)
 }
 
 // ─── AI Inline Edit (for codemirror-ai) ───
 
-pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, String> {
+pub async fn ai_inline_edit(
+    app: AppHandle,
+    request: AiInlineEditRequest,
+) -> Result<String, String> {
     let db_name = request.db_type.label();
     let extra_rule = if request.db_type == DbKind::Sqlite {
         " Write valid SQLite SQL only — no ::type casts, no ILIKE, no INTERVAL, no schema-qualified table names."
@@ -452,6 +453,7 @@ pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, Stri
     );
 
     let result = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -475,20 +477,12 @@ pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, Stri
 
 /// Simple non-streaming AI call shared by quick-fix and tab-naming.
 pub(crate) async fn call_ai_simple(
+    app: &AppHandle,
     cfg: &ProviderConfig<'_>,
     system_prompt: &str,
     user_message: &str,
 ) -> Result<String, String> {
-    let turn = Turn {
-        system: system_prompt,
-        prompt: user_message,
-        history: &[],
-        tools: None,
-        on_event: None,
-        recorder: None,
-        session: Session::Ephemeral,
-    };
-    run(cfg, &turn).await.map(|r| r.text)
+    one_shot(app, cfg, system_prompt, user_message, None).await
 }
 
 pub(crate) fn extract_sql_from_response(text: &str) -> Option<String> {
@@ -547,20 +541,8 @@ pub async fn ai_resolve_filter(
         &request.model,
         &request.base_url,
     );
-    let turn = Turn {
-        system: &system_prompt,
-        prompt: &user_message,
-        history: &[],
-        tools: Some(ToolScope {
-            app: &app,
-            connection_id: conn_id,
-            toolset: Toolset::Filter,
-        }),
-        on_event: None,
-        recorder: None,
-        session: Session::Ephemeral,
-    };
-    parse_filter_fallback(&run(&cfg, &turn).await?.text)
+    let tools = Some((conn_id.as_str(), Toolset::Filter));
+    parse_filter_fallback(&one_shot(&app, &cfg, &system_prompt, &user_message, tools).await?)
 }
 
 pub(crate) fn parse_filter_fallback(text: &str) -> Result<AiFilterResponse, String> {
@@ -587,7 +569,10 @@ pub(crate) fn parse_filter_fallback(text: &str) -> Result<AiFilterResponse, Stri
 
 // ─── AI Ghost-Text Completion ───
 
-pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, String> {
+pub async fn ai_complete_sql(
+    app: AppHandle,
+    request: AiCompleteSqlRequest,
+) -> Result<String, String> {
     let db_name = request.db_type.label();
     let system_prompt = format!(
         "You are a {db_name} autocomplete engine. The user's cursor is at <CURSOR>. Return ONLY the \
@@ -600,6 +585,7 @@ pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, St
     let user_message = format!("{}<CURSOR>{}", request.prefix, request.suffix);
 
     let result = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -625,6 +611,7 @@ pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, St
 // ─── AI Connection Troubleshooter ───
 
 pub async fn ai_troubleshoot_connection(
+    app: AppHandle,
     error: String,
     details: String,
     provider: String,
@@ -641,6 +628,7 @@ pub async fn ai_troubleshoot_connection(
         error, details
     );
     call_ai_simple(
+        &app,
         &ProviderConfig::new(&provider, &api_key, &model, &base_url),
         system_prompt,
         &user_message,

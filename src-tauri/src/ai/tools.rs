@@ -254,7 +254,7 @@ pub struct Finish {
     pub exhausted: &'static str,
 }
 
-const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"sql":{"type":"string","description":"The complete SQL query"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}"#;
+const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"sql":{"type":"string","description":"The complete SQL query"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"],"additionalProperties":false}"#;
 
 const RESOLVE_QUERY: Finish = Finish {
     tool: Tool {
@@ -272,7 +272,7 @@ const RESOLVE_FILTER: Finish = Finish {
         name: "resolve_filter",
         description:
             "Return the final filter query. MUST be called exactly once to deliver the result.",
-        input_schema: r#"{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}"#,
+        input_schema: r#"{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"],"additionalProperties":false}"#,
     },
     text_hint: "Respond with ONLY a JSON object containing \"sql\" (the full SELECT query) \
         and \"explanation\" fields. No markdown, no code fences, just raw JSON.",

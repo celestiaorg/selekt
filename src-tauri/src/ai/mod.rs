@@ -19,7 +19,190 @@ use crate::recorder::SharedRecorder;
 use crate::types::{AiStreamEvent, TokenUsage};
 
 pub use features::*;
-use tools::{truncate_utf8, Toolset};
+use tools::{truncate_utf8, SelektTools, Toolset};
+
+use std::sync::Arc;
+
+use saddler::error::classify;
+use saddler::mcp::Registration;
+use saddler::providers::acp::{builtin_agent, AcpConfig, AcpProvider};
+use saddler::providers::claude::{ClaudeConfig, ClaudeProvider};
+use saddler::providers::codex::{CodexConfig, CodexProvider};
+use saddler::providers::compatible::{
+    CompatibleApi, CompatibleConfig, CompatibleHarness, CompatibleProvider,
+};
+use saddler::{
+    EventSink, OutputSchema, ProviderError, ToolHost, ToolTransport, TurnContext, TurnRequest,
+    TurnResult,
+};
+use tokio_util::sync::CancellationToken;
+
+/// The provider id of OpenAI-compatible endpoints; their config comes with each request.
+pub const COMPATIBLE: &str = "openai";
+
+/// The agent providers (built once) and the MCP server their turns reach Selekt's tools on.
+pub struct Ai {
+    agents: Vec<Arc<dyn saddler::Provider>>,
+    mcp: saddler::mcp::Server,
+}
+
+impl Ai {
+    /// `data_dir` holds Codex's home and the ACP agents' caches.
+    pub async fn start(data_dir: &std::path::Path) -> Result<Self, String> {
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let claude = ClaudeProvider::new(ClaudeConfig {
+            projects_dir: home.join(".claude/projects"),
+            turn_pid_dir: data_dir.join("claude-turns"),
+            ..Default::default()
+        });
+        claude.reap_stale_turns().await;
+        let mut agents: Vec<Arc<dyn saddler::Provider>> = vec![
+            Arc::new(claude),
+            Arc::new(CodexProvider::new(CodexConfig {
+                home: data_dir.join("codex-home"),
+                ..Default::default()
+            })),
+        ];
+        for id in ["opencode", "antigravity", "grok"] {
+            agents.push(Arc::new(AcpProvider::new(AcpConfig {
+                agent: builtin_agent(id).ok_or_else(|| format!("unknown ACP agent {id}"))?,
+                cache_dir: Some(data_dir.join("acp")),
+                ..Default::default()
+            })));
+        }
+        let mcp = saddler::mcp::Server::new();
+        mcp.start().await.map_err(|e| e.to_string())?;
+        log::info!("[MCP] Server listening on port {}", mcp.port());
+        Ok(Self { agents, mcp })
+    }
+
+    /// The provider for `cfg`. Unknown ids are OpenAI-compatible endpoints.
+    pub fn provider(&self, cfg: &ProviderConfig) -> Arc<dyn saddler::Provider> {
+        let id = match cfg.provider {
+            "claude-cli" => "claude-code",
+            id => id,
+        };
+        self.agents
+            .iter()
+            .find(|p| p.id() == id)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(compatible(cfg.api_key, cfg.base_url)))
+    }
+
+    /// The request and context for a turn of `provider` in Selekt's agent dir, limited
+    /// to `tools` (none when unset). Keep the registration until the turn ends.
+    pub fn prepare(
+        &self,
+        provider: &dyn saddler::Provider,
+        mut req: TurnRequest,
+        tools: Option<SelektTools>,
+        sink: Arc<dyn EventSink>,
+    ) -> (TurnRequest, TurnContext, Option<Registration>) {
+        let mut cx = TurnContext::new(CancellationToken::new(), sink);
+        let in_process = provider.caps().tool_transport == ToolTransport::InProcess;
+        req.cwd = work_dir();
+        if !in_process {
+            // No built-in tools (Bash, Read, ...): only Selekt's.
+            req.tools = Some(String::new());
+        }
+        req.allowed_tools = Some(
+            tools
+                .as_ref()
+                .map_or_else(Vec::new, |t| t.toolset.allowed()),
+        );
+        let mut reg = None;
+        if let Some(t) = tools {
+            let host: Arc<dyn ToolHost> = Arc::new(t);
+            if in_process {
+                cx.tools = Some(host);
+            } else {
+                let (mcp, r) =
+                    self.mcp
+                        .register(tools::SERVER, host, req.allowed_tools.clone(), None);
+                req.host_mcp = Some(mcp);
+                reg = Some(r);
+            }
+        }
+        (req, cx, reg)
+    }
+}
+
+/// An OpenAI-compatible `/chat/completions` endpoint. Selekt's base URLs end in `/v1`.
+fn compatible(api_key: &str, base_url: Option<&str>) -> CompatibleHarness {
+    let base = base_url
+        .unwrap_or("https://api.openai.com")
+        .trim()
+        .trim_end_matches('/');
+    CompatibleHarness::new(CompatibleConfig {
+        provider: CompatibleProvider {
+            id: COMPATIBLE.into(),
+            name: "OpenAI-compatible".into(),
+            base_url: base.strip_suffix("/v1").unwrap_or(base).into(),
+            api_key: api_key.into(),
+            api: CompatibleApi::ChatCompletions,
+            ..Default::default()
+        },
+    })
+}
+
+/// A turn's outcome as the message to show when it failed.
+pub fn outcome(r: Result<TurnResult, ProviderError>) -> Result<TurnResult, String> {
+    match r {
+        Ok(r) if !r.is_error || r.subtype == "error_max_turns" => Ok(r),
+        Ok(r) => Err(classify(None, &r).0),
+        Err(e) => Err(classify(Some(&e), &e.partial).0),
+    }
+}
+
+/// One turn nothing resumes (titles, fixes, SQL generation). With `tools`, Selekt's
+/// tools on that connection; a toolset with a [`tools::Finish`] answers as JSON text.
+pub async fn one_shot(
+    app: &AppHandle,
+    cfg: &ProviderConfig<'_>,
+    system: &str,
+    prompt: &str,
+    tools: Option<(&str, Toolset)>,
+) -> Result<String, String> {
+    let ai = app.state::<Ai>();
+    let provider = ai.provider(cfg);
+    let finish = tools.and_then(|(_, t)| t.finish());
+    let structured = provider.caps().structured_output;
+    let mut req = TurnRequest {
+        model: cfg.model.unwrap_or_default().into(),
+        system_prompt: system.into(),
+        prompt: prompt.into(),
+        ephemeral: true,
+        skip_thinking: tools.is_none(),
+        max_turns: if finish.is_some() { 10 } else { 0 },
+        ..Default::default()
+    };
+    req.flags = provider.oneshot_flags(&req.model);
+    match finish {
+        Some(f) if structured => {
+            req.output_schema = Some(OutputSchema {
+                name: f.tool.name.into(),
+                schema: f.tool.schema(),
+            })
+        }
+        Some(f) => req.prompt = format!("{prompt}\n\n{}", f.text_hint),
+        None => {}
+    }
+    let host = tools.map(|(connection_id, toolset)| SelektTools {
+        app: app.clone(),
+        connection_id: connection_id.into(),
+        toolset,
+        ui: None,
+        recorder: None,
+    });
+    let (req, cx, _reg) = ai.prepare(&*provider, req, host, Arc::new(|_| {}));
+    log::info!("[AI] one-shot {} model={:?}", provider.id(), req.model);
+    let r = outcome(provider.run_turn(req, cx).await)?;
+    match (r.subtype.as_str(), finish, r.structured_output) {
+        ("error_max_turns", Some(f), _) => Err(f.exhausted.into()),
+        (_, _, Some(answer)) => Ok(answer.to_string()),
+        _ => Ok(r.text),
+    }
+}
 
 pub enum Protocol {
     /// Claude Code's `-p --output-format stream-json`.
@@ -121,6 +304,7 @@ pub struct ToolScope<'a> {
 /// Which provider-side session a turn runs in. Only agents keep one;
 /// OpenAI-compatible endpoints get the full history every turn.
 #[derive(Debug, Clone, Copy)]
+#[allow(dead_code)]
 pub enum Session<'a> {
     /// A one-off call nothing will resume (titles, SQL generation).
     Ephemeral,
@@ -184,12 +368,10 @@ pub async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<Reply, Str
             ui: turn.on_event.cloned(),
             recorder: mcp_recorder,
         });
-        s.app.state::<saddler::mcp::Server>().register(
-            tools::SERVER,
-            host,
-            Some(s.toolset.allowed()),
-            None,
-        )
+        s.app
+            .state::<Ai>()
+            .mcp
+            .register(tools::SERVER, host, Some(s.toolset.allowed()), None)
     });
     let url = mcp.as_ref().map(|(m, _)| m.url.as_str());
     let prompt = agent_prompt(turn);
