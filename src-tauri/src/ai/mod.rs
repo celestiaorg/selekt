@@ -4,6 +4,7 @@
 
 pub mod chat;
 mod features;
+pub mod legacy;
 mod prompts;
 pub mod tools;
 

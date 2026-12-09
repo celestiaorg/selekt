@@ -345,7 +345,7 @@ fn ui_message(idx: i64, m: Message) -> Option<LlmMessageWithContents> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use saddler::session::Sessions;
     use saddler::store::sqlite::SqliteStore;
@@ -353,7 +353,11 @@ mod tests {
     use saddler::testing::ScriptedProvider;
     use saddler::{ErrorKind, Provider, ToolResultEvent, ToolStep, TurnResult};
 
-    pub(crate) async fn store() -> Arc<SqliteStore> {
+    pub(crate) async fn ui_rows(store: &SqliteStore, id: &str) -> Vec<LlmMessageWithContents> {
+        ui_messages(store.transcript(&id.into()).await.unwrap())
+    }
+
+    async fn store() -> Arc<SqliteStore> {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         let store = SqliteStore::open(Arc::new(Mutex::new(conn)), crate::ai::STORE_PREFIX);
         Arc::new(store.await.unwrap())

@@ -182,6 +182,10 @@ pub fn run() {
                 app_db.shared_conn(),
             ))
             .expect("Failed to start the AI layer");
+            if let Err(e) = tauri::async_runtime::block_on(ai::legacy::migrate_chats(&app_db, &ai))
+            {
+                log::error!("[AI] Copying chats into saddler's store failed: {}", e);
+            }
             app.manage(app_db);
             app.manage(ai);
 

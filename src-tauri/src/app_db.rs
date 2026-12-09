@@ -134,6 +134,35 @@ pub struct LlmMessageWithContents {
     pub duration_ms: Option<i64>,
 }
 
+/// A chat as stored before saddler (`chat_session_message`, `llm_message`,
+/// `llm_message_content`), for the one-time copy into saddler's store.
+#[derive(Debug, Clone)]
+pub struct LegacyChat {
+    pub id: String,
+    pub connection_id: String,
+    pub model_id: Option<String>,
+    pub parent_id: Option<String>,
+    pub fork_message_uid: Option<String>,
+    /// `<provider>:<id>`
+    pub provider_session_ref: Option<String>,
+    pub messages: Vec<LegacyMessage>,
+}
+
+#[derive(Debug, Clone)]
+pub struct LegacyMessage {
+    pub uid: String,
+    pub role: String,
+    pub model_id: String,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_creation_input_tokens: i64,
+    pub cache_read_input_tokens: i64,
+    pub duration_ms: Option<i64>,
+    pub created_at: String,
+    /// `(uid, type, content JSON)` in order.
+    pub contents: Vec<(String, String, String)>,
+}
+
 // ── Other Models (unchanged) ────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -318,10 +347,65 @@ impl AppDb {
     ) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE chat_session SET model_id = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE uid = ?1",
+            "UPDATE chat_session SET model_id = ?2 WHERE uid = ?1",
             params![session_id, model_id],
         )?;
         Ok(())
+    }
+
+    /// Every chat in the pre-saddler tables, messages in order.
+    pub fn legacy_chats(&self) -> Result<Vec<LegacyChat>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut chats: Vec<LegacyChat> = conn
+            .prepare(
+                "SELECT uid, connection_uid, model_id, parent_session_uid, fork_message_uid, provider_session_ref
+                 FROM chat_session ORDER BY created_at, uid",
+            )?
+            .query_map([], |r| {
+                Ok(LegacyChat {
+                    id: r.get(0)?,
+                    connection_id: r.get(1)?,
+                    model_id: r.get(2)?,
+                    parent_id: r.get(3)?,
+                    fork_message_uid: r.get(4)?,
+                    provider_session_ref: r.get(5)?,
+                    messages: Vec::new(),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut messages = conn.prepare(
+            "SELECT m.uid, m.role, COALESCE(m.model_id, ''), COALESCE(m.input_tokens, 0), COALESCE(m.output_tokens, 0),
+                    COALESCE(m.cache_creation_input_tokens, 0), COALESCE(m.cache_read_input_tokens, 0), m.duration_ms, m.created_at
+             FROM chat_session_message sm JOIN llm_message m ON m.uid = sm.message_uid
+             WHERE sm.session_uid = ?1 ORDER BY sm.idx",
+        )?;
+        let mut contents = conn.prepare(
+            "SELECT uid, type, COALESCE(content, '{}') FROM llm_message_content WHERE message_uid = ?1 ORDER BY idx",
+        )?;
+        for chat in &mut chats {
+            chat.messages = messages
+                .query_map(params![chat.id], |r| {
+                    Ok(LegacyMessage {
+                        uid: r.get(0)?,
+                        role: r.get(1)?,
+                        model_id: r.get(2)?,
+                        input_tokens: r.get(3)?,
+                        output_tokens: r.get(4)?,
+                        cache_creation_input_tokens: r.get(5)?,
+                        cache_read_input_tokens: r.get(6)?,
+                        duration_ms: r.get(7)?,
+                        created_at: r.get(8)?,
+                        contents: Vec::new(),
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            for m in &mut chat.messages {
+                m.contents = contents
+                    .query_map(params![m.uid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<Result<_, _>>()?;
+            }
+        }
+        Ok(chats)
     }
 
     pub fn archive_session(&self, session_id: &str, archived: bool) -> Result<(), rusqlite::Error> {
@@ -1047,6 +1131,40 @@ mod tests {
             "SELECT (SELECT COUNT(*) FROM connection_group) || group_concat(key) FROM app_setting", [], |r| r.get(0),
         ).unwrap();
         assert_eq!(rest, "1theme", "legacy setting removed, one group created");
+    }
+
+    #[test]
+    fn claude_code_provider_id_keeps_chat_order() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_migrations(&mut conn, 12).unwrap();
+        conn.execute_batch(
+            "INSERT INTO connection (uid, name) VALUES ('c', 'n');
+             INSERT INTO chat_session (uid, connection_uid, model_id, updated_at) VALUES
+                 ('a', 'c', 'claude-cli/opus', '2026-01-01T00:00:00Z'), ('b', 'c', 'codex/gpt-5.5', '2026-01-02T00:00:00Z');",
+        )
+        .unwrap();
+        run_migrations(&mut conn, u32::MAX).unwrap();
+        let rows: String = conn
+            .query_row(
+                "SELECT group_concat(model_id || ' ' || updated_at, ', ') FROM (SELECT * FROM chat_session ORDER BY uid)",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            rows,
+            "claude-code/opus 2026-01-01T00:00:00Z, codex/gpt-5.5 2026-01-02T00:00:00Z"
+        );
+        conn.execute("UPDATE chat_session SET title = 't' WHERE uid = 'a'", [])
+            .unwrap();
+        let touched: String = conn
+            .query_row(
+                "SELECT updated_at FROM chat_session WHERE uid = 'a'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_ne!(touched, "2026-01-01T00:00:00Z", "the trigger is back");
     }
 
     #[test]
