@@ -32,7 +32,7 @@ export function parseModelRef(key: string): ModelRef {
 
 /** Coding-agent CLIs (the user's own sign-in), then the OpenAI-compatible API. */
 export const PROVIDERS: ProviderOption[] = [
-  { id: "claude-cli", label: "Claude Code", install: "https://code.claude.com/docs/en/quickstart", icon: claudeIcon },
+  { id: "claude-code", label: "Claude Code", install: "https://code.claude.com/docs/en/quickstart", icon: claudeIcon },
   { id: "codex", label: "Codex", install: "https://developers.openai.com/codex/cli", icon: codexIcon },
   { id: "opencode", label: "OpenCode", install: "https://opencode.ai/docs", icon: opencodeIcon },
   { id: "antigravity", label: "Antigravity", install: "https://antigravity.google", icon: antigravityIcon },
@@ -80,6 +80,8 @@ export function migrateAiSettings(s: AiSettings): AiSettings {
       };
     case "cursor":
       return { ...s, provider: "grok" };
+    case "claude-cli":
+      return { ...s, provider: "claude-code" };
     default:
       return s;
   }

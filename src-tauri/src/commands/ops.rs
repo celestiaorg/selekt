@@ -660,7 +660,7 @@ fn pg_bin(name: &str) -> std::path::PathBuf {
     };
     bundled
         .filter(|p| p.is_file() && runs(p))
-        .or_else(|| crate::ai::find_binary(name).map(Into::into))
+        .or_else(|| saddler::providers::discover::find_binary(name))
         .or_else(|| {
             ["/opt/homebrew/opt/libpq/bin", "/usr/local/opt/libpq/bin"]
                 .map(|d| std::path::Path::new(d).join(name))

@@ -3,13 +3,12 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
-use super::send;
 use crate::app_db::AppDb;
 use crate::db::SharedDbManager;
 use crate::report::{self, REPORT_BUSY, REPORT_ROW_LIMIT, REPORT_SAVE_ATTEMPTS};
 use crate::types::AiStreamEvent;
 
-/// A tool definition in MCP shape; the OpenAI and MCP wire forms derive from it.
+/// A tool definition; served to every provider through [`SelektTools`].
 pub struct Tool {
     pub name: &'static str,
     description: &'static str,
@@ -19,12 +18,6 @@ pub struct Tool {
 impl Tool {
     pub fn schema(&self) -> Value {
         serde_json::from_str(self.input_schema).expect("tool input_schema is valid JSON")
-    }
-
-    pub fn to_openai(&self) -> Value {
-        json!({"type": "function", "function": {
-            "name": self.name, "description": self.description, "parameters": self.schema(),
-        }})
     }
 
     pub fn spec(&self) -> ToolSpec {
@@ -49,7 +42,6 @@ pub struct SelektTools {
     pub connection_id: String,
     pub toolset: Toolset,
     pub ui: Option<Channel<AiStreamEvent>>,
-    pub recorder: Option<crate::recorder::SharedRecorder>,
 }
 
 #[async_trait::async_trait]
@@ -62,24 +54,9 @@ impl ToolHost for SelektTools {
             .collect()
     }
 
-    async fn call(&self, name: &str, args: &str, meta: ToolCallMeta) -> ToolOutcome {
+    async fn call(&self, name: &str, args: &str, _meta: ToolCallMeta) -> ToolOutcome {
         let name = name.rsplit("__").next().unwrap_or(name);
         let input: Value = serde_json::from_str(args).unwrap_or_else(|_| json!({}));
-        let call_id = if meta.call_id.is_empty() {
-            format!("mcp-{}", uuid::Uuid::now_v7())
-        } else {
-            meta.call_id.clone()
-        };
-        send(
-            self.ui.as_ref(),
-            AiStreamEvent::ToolCall {
-                name: name.to_string(),
-                input: input.to_string(),
-            },
-        );
-        if let Some(r) = &self.recorder {
-            r.lock().unwrap().tool_use(&call_id, name, input.clone());
-        }
         let result = execute(
             &self.app,
             &self.connection_id,
@@ -89,20 +66,6 @@ impl ToolHost for SelektTools {
             self.ui.as_ref(),
         )
         .await;
-        let (summary, full, is_err) = match &result {
-            Ok(text) => (truncate_utf8(text, 200), text.clone(), false),
-            Err(e) => (format!("Error: {e}"), format!("Error: {e}"), true),
-        };
-        send(
-            self.ui.as_ref(),
-            AiStreamEvent::ToolResult {
-                name: name.to_string(),
-                summary,
-            },
-        );
-        if let Some(r) = &self.recorder {
-            r.lock().unwrap().tool_result(&call_id, &full, is_err);
-        }
         match result {
             Ok(text) => ToolOutcome {
                 text,
@@ -246,8 +209,9 @@ const INVESTIGATE: &[&str] = &[
     "list_schemas",
 ];
 
-/// How a structured turn returns its answer: by calling `tool` (OpenAI), or,
-/// for agents without that tool, as JSON text as asked by `text_hint`.
+/// How a structured turn returns its answer: as structured output matching `tool`'s
+/// schema, or, for providers without structured output, as JSON text as asked by
+/// `text_hint`.
 pub struct Finish {
     pub tool: Tool,
     pub text_hint: &'static str,
@@ -302,8 +266,7 @@ impl Toolset {
     }
 }
 
-/// Run one of `toolset`'s tools against `connection_id`. Shared by the
-/// OpenAI tool loop and the MCP server.
+/// Run one of `toolset`'s tools against `connection_id`.
 pub(crate) async fn execute(
     app: &AppHandle,
     connection_id: &str,
@@ -635,6 +598,12 @@ pub(crate) async fn execute(
     }
 }
 
+fn send(on_event: Option<&Channel<AiStreamEvent>>, ev: AiStreamEvent) {
+    if let Some(ch) = on_event {
+        let _ = ch.send(ev);
+    }
+}
+
 pub(crate) fn truncate_utf8(s: &str, max_bytes: usize) -> String {
     if s.len() <= max_bytes {
         return s.to_string();
@@ -655,9 +624,6 @@ mod tests {
         let finish = [Toolset::Generate, Toolset::Filter].map(|t| &t.finish().unwrap().tool);
         for t in TOOLS.iter().chain(finish) {
             assert!(t.schema().is_object(), "{}", t.name);
-            assert_eq!(t.to_openai()["type"], "function");
-            assert_eq!(t.to_openai()["function"]["name"], t.name);
-            assert_eq!(t.to_openai()["function"]["parameters"], t.schema());
             assert_eq!(t.spec().name, t.name);
         }
         assert_eq!(TOOLS.len(), 22);

@@ -2,7 +2,7 @@ use include_dir::{include_dir, Dir};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 static MIGRATIONS_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/migrations");
 
@@ -79,7 +79,7 @@ fn run_migrations(conn: &mut Connection, through: u32) -> Result<(), rusqlite::E
 fn session_by_id(conn: &Connection, id: &str) -> Result<ChatSession, rusqlite::Error> {
     conn.query_row(
         "SELECT uid, connection_uid, title, created_at, updated_at, is_archived,
-                (SELECT COUNT(*) FROM chat_session_message WHERE session_uid = s.uid), model_id
+                (SELECT COUNT(*) FROM saddler_session_message WHERE session_id = s.uid), model_id
          FROM chat_session s WHERE uid = ?1",
         params![id],
         |row| {
@@ -109,21 +109,7 @@ pub struct ChatSession {
     pub model_id: Option<String>,
 }
 
-// ── LLM Messages (houston-style normalized model) ───────────────────────
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LlmMessage {
-    pub uid: String,
-    pub session_id: String,
-    pub idx: i64,
-    pub role: String,
-    pub model_id: String,
-    pub input_tokens: i64,
-    pub output_tokens: i64,
-    pub cache_creation_input_tokens: i64,
-    pub cache_read_input_tokens: i64,
-    pub created_at: String,
-}
+// ── Chat messages, as the frontend reads them ───────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LlmMessageContent {
@@ -216,7 +202,7 @@ pub struct ReportRow {
 // ── AppDb ───────────────────────────────────────────────────────────────
 
 pub struct AppDb {
-    conn: Mutex<Connection>,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl AppDb {
@@ -225,8 +211,13 @@ impl AppDb {
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         run_migrations(&mut conn, u32::MAX)?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            conn: Arc::new(Mutex::new(conn)),
         })
+    }
+
+    /// The connection, shared with saddler's session store (tables `saddler_*`).
+    pub fn shared_conn(&self) -> Arc<Mutex<Connection>> {
+        self.conn.clone()
     }
 
     // ── Chat Sessions ───────────────────────────────────────────────────
@@ -245,33 +236,15 @@ impl AppDb {
         session_by_id(&conn, id)
     }
 
-    /// New session `id` sharing `parent_id`'s messages up to and including `fork_message_uid`.
-    pub fn fork_session(
-        &self,
-        id: &str,
-        parent_id: &str,
-        fork_message_uid: &str,
-    ) -> Result<ChatSession, rusqlite::Error> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
-        let fork_idx: i64 = tx.query_row(
-            "SELECT idx FROM chat_session_message WHERE session_uid = ?1 AND message_uid = ?2",
-            params![parent_id, fork_message_uid],
-            |row| row.get(0),
+    /// The app row of a fork; saddler's session `id` holds its transcript and fork point.
+    pub fn insert_fork(&self, id: &str, parent_id: &str) -> Result<ChatSession, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO chat_session (uid, connection_uid, title, model_id, parent_session_uid)
+             SELECT ?1, connection_uid, title, model_id, uid FROM chat_session WHERE uid = ?2",
+            params![id, parent_id],
         )?;
-        tx.execute(
-            "INSERT INTO chat_session (uid, connection_uid, title, model_id, parent_session_uid, fork_message_uid)
-             SELECT ?1, connection_uid, title, model_id, uid, ?3 FROM chat_session WHERE uid = ?2",
-            params![id, parent_id, fork_message_uid],
-        )?;
-        tx.execute(
-            "INSERT INTO chat_session_message (session_uid, message_uid, idx)
-             SELECT ?1, message_uid, idx FROM chat_session_message WHERE session_uid = ?2 AND idx <= ?3",
-            params![id, parent_id, fork_idx],
-        )?;
-        let session = session_by_id(&tx, id)?;
-        tx.commit()?;
-        Ok(session)
+        session_by_id(&conn, id)
     }
 
     pub fn get_active_session(
@@ -281,7 +254,7 @@ impl AppDb {
         let conn = self.conn.lock().unwrap();
         conn.query_row(
             "SELECT s.uid, s.connection_uid, s.title, s.created_at, s.updated_at, s.is_archived,
-                    (SELECT COUNT(*) FROM chat_session_message WHERE session_uid = s.uid) as msg_count, s.model_id
+                    (SELECT COUNT(*) FROM saddler_session_message WHERE session_id = s.uid) as msg_count, s.model_id
              FROM chat_session s
              WHERE s.connection_uid = ?1 AND s.is_archived = 0
              ORDER BY s.updated_at DESC LIMIT 1",
@@ -307,19 +280,21 @@ impl AppDb {
         let mut stmt = conn.prepare(
             "SELECT s.uid, s.connection_uid,
                     COALESCE(NULLIF(s.title, ''), (
-                        SELECT substr(json_extract(c.content, '$.text'), 1, 200)
-                        FROM chat_session_message sm
-                        JOIN llm_message m ON m.uid = sm.message_uid
-                        JOIN llm_message_content c ON c.message_uid = m.uid
-                        WHERE sm.session_uid = s.uid AND m.role = 'user' AND c.type = 'text'
+                        SELECT substr(COALESCE(NULLIF(json_extract(c.content_json, '$.display_text'), ''),
+                                               json_extract(c.content_json, '$.text')), 1, 200)
+                        FROM saddler_session_message sm
+                        JOIN saddler_message m ON m.id = sm.message_id
+                        JOIN saddler_message_content c ON c.message_id = m.id
+                        WHERE sm.session_id = s.uid AND m.role = 'user' AND c.type = 'text'
                         ORDER BY sm.idx, c.idx LIMIT 1
                     )),
                     s.created_at, s.updated_at, s.is_archived,
-                    (SELECT COUNT(*) FROM chat_session_message WHERE session_uid = s.uid) as msg_count, s.model_id
+                    (SELECT COUNT(*) FROM saddler_session_message WHERE session_id = s.uid) as msg_count, s.model_id
              FROM chat_session s
              WHERE s.connection_uid = ?1
-             ORDER BY COALESCE((SELECT MAX(m.created_at) FROM chat_session_message sm JOIN llm_message m ON m.uid = sm.message_uid
-                               WHERE sm.session_uid = s.uid), s.created_at) DESC",
+             ORDER BY COALESCE((SELECT strftime('%Y-%m-%dT%H:%M:%SZ', MAX(m.created_at) / 1000, 'unixepoch')
+                               FROM saddler_session_message sm JOIN saddler_message m ON m.id = sm.message_id
+                               WHERE sm.session_id = s.uid), s.created_at) DESC",
         )?;
         let rows = stmt.query_map(params![connection_id], |row| {
             Ok(ChatSession {
@@ -343,35 +318,8 @@ impl AppDb {
     ) -> Result<(), rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE chat_session SET model_id = ?2 WHERE uid = ?1",
+            "UPDATE chat_session SET model_id = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE uid = ?1",
             params![session_id, model_id],
-        )?;
-        Ok(())
-    }
-
-    pub fn provider_session_ref(
-        &self,
-        session_id: &str,
-    ) -> Result<Option<String>, rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
-        conn.query_row(
-            "SELECT provider_session_ref FROM chat_session WHERE uid = ?1",
-            params![session_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map(Option::flatten)
-    }
-
-    pub fn set_provider_session_ref(
-        &self,
-        session_id: &str,
-        r: Option<&str>,
-    ) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE chat_session SET provider_session_ref = ?2 WHERE uid = ?1",
-            params![session_id, r],
         )?;
         Ok(())
     }
@@ -405,132 +353,6 @@ impl AppDb {
             params![session_id],
         )?;
         Ok(())
-    }
-
-    // ── LLM Messages ────────────────────────────────────────────────────
-
-    pub fn save_llm_message(
-        &self,
-        msg: &LlmMessage,
-        contents: &[LlmMessageContent],
-    ) -> Result<(), rusqlite::Error> {
-        let mut conn = self.conn.lock().unwrap();
-        let conn = conn.transaction()?;
-        conn.execute(
-            "INSERT INTO llm_message (uid, origin_session_uid, role, model_id, input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                msg.uid,
-                msg.session_id,
-                msg.role,
-                msg.model_id,
-                msg.input_tokens,
-                msg.output_tokens,
-                msg.cache_creation_input_tokens,
-                msg.cache_read_input_tokens,
-            ],
-        )?;
-        conn.execute(
-            "INSERT INTO chat_session_message (session_uid, message_uid, idx) VALUES (?1, ?2, ?3)",
-            params![msg.session_id, msg.uid, msg.idx],
-        )?;
-        for c in contents {
-            conn.execute(
-                "INSERT OR REPLACE INTO llm_message_content (uid, message_uid, idx, type, content)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![c.uid, c.message_uid, c.idx, c.content_type, c.content],
-            )?;
-        }
-        conn.execute(
-            "UPDATE chat_session SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE uid = ?1",
-            params![msg.session_id],
-        )?;
-        conn.commit()
-    }
-
-    pub fn update_message_usage(
-        &self,
-        uid: &str,
-        u: &crate::types::TokenUsage,
-    ) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE llm_message SET input_tokens = ?2, output_tokens = ?3, cache_creation_input_tokens = ?4, cache_read_input_tokens = ?5 WHERE uid = ?1",
-            params![uid, u.input, u.output, u.cache_creation, u.cache_read],
-        )?;
-        Ok(())
-    }
-
-    pub fn set_message_duration(&self, uid: &str, duration_ms: i64) -> Result<(), rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE llm_message SET duration_ms = ?2 WHERE uid = ?1",
-            params![uid, duration_ms],
-        )?;
-        Ok(())
-    }
-
-    /// Load all messages for a session with their content blocks, ordered correctly.
-    pub fn load_thread_messages(
-        &self,
-        session_id: &str,
-    ) -> Result<Vec<LlmMessageWithContents>, rusqlite::Error> {
-        let conn = self.conn.lock().unwrap();
-        let mut msg_stmt = conn.prepare(
-            "SELECT m.uid, sm.idx, m.role, m.model_id, m.input_tokens, m.output_tokens, m.created_at, m.duration_ms
-             FROM chat_session_message sm JOIN llm_message m ON m.uid = sm.message_uid
-             WHERE sm.session_uid = ?1
-             ORDER BY sm.idx",
-        )?;
-        let mut content_stmt = conn.prepare(
-            "SELECT uid, message_uid, idx, type, content
-             FROM llm_message_content
-             WHERE message_uid = ?1
-             ORDER BY idx",
-        )?;
-
-        let msg_rows = msg_stmt.query_map(params![session_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,      // uid
-                row.get::<_, i64>(1)?,         // idx
-                row.get::<_, String>(2)?,      // role
-                row.get::<_, String>(3)?,      // model_id
-                row.get::<_, i64>(4)?,         // input_tokens
-                row.get::<_, i64>(5)?,         // output_tokens
-                row.get::<_, String>(6)?,      // created_at
-                row.get::<_, Option<i64>>(7)?, // duration_ms
-            ))
-        })?;
-
-        let mut messages = Vec::new();
-        for row in msg_rows {
-            let (uid, idx, role, model_id, input_tokens, output_tokens, created_at, duration_ms) =
-                row?;
-            let content_rows = content_stmt.query_map(params![&uid], |crow| {
-                Ok(LlmMessageContent {
-                    uid: crow.get(0)?,
-                    message_uid: crow.get(1)?,
-                    idx: crow.get(2)?,
-                    content_type: crow.get(3)?,
-                    content: crow.get(4)?,
-                })
-            })?;
-            let contents: Vec<LlmMessageContent> = content_rows.collect::<Result<Vec<_>, _>>()?;
-            if !contents.is_empty() {
-                messages.push(LlmMessageWithContents {
-                    uid,
-                    idx,
-                    role,
-                    model_id,
-                    input_tokens,
-                    output_tokens,
-                    contents,
-                    created_at,
-                    duration_ms,
-                });
-            }
-        }
-        Ok(messages)
     }
 
     // ── Query History ───────────────────────────────────────────────────
@@ -962,6 +784,15 @@ impl AppDb {
 mod tests {
     use super::*;
 
+    /// Chat sessions count their messages in saddler's tables.
+    fn with_store(db: &AppDb) -> saddler::store::sqlite::SqliteStore {
+        tauri::async_runtime::block_on(saddler::store::sqlite::SqliteStore::open(
+            db.shared_conn(),
+            crate::ai::STORE_PREFIX,
+        ))
+        .unwrap()
+    }
+
     fn open_with_connection_c() -> AppDb {
         let db = AppDb::open(Path::new(":memory:")).unwrap();
         db.conn
@@ -1042,8 +873,8 @@ mod tests {
         db.record_history("h", "c1", "", "x", 0, 0, false, None)
             .unwrap();
         db.save_query("q", "c1", "n", "x", None).unwrap();
+        with_store(&db);
         db.create_session("s", "c1", None).unwrap();
-        msg(&db, "s", "m", 0, "user");
         assert!(
             db.record_history("h2", "missing", "", "x", 0, 0, false, None)
                 .is_err(),
@@ -1058,7 +889,7 @@ mod tests {
             .unwrap()
             .query_row(
                 "SELECT (SELECT COUNT(*) FROM query_history) + (SELECT COUNT(*) FROM saved_query)
-                  + (SELECT COUNT(*) FROM chat_session) + (SELECT COUNT(*) FROM llm_message)",
+                  + (SELECT COUNT(*) FROM chat_session)",
                 [],
                 |r| r.get(0),
             )
@@ -1066,32 +897,20 @@ mod tests {
         assert_eq!(left, 0, "deleting a connection cascades");
     }
 
-    #[test]
-    fn message_duration_roundtrip() {
+    #[tokio::test]
+    async fn session_model_and_history_order() {
+        use saddler::store::{NewMessage, NewSession, SessionStore};
         let db = open_with_connection_c();
-        db.conn.lock().unwrap().execute_batch(
-            "INSERT INTO chat_session (uid, connection_uid) VALUES ('s', 'c');
-             INSERT INTO llm_message (uid, origin_session_uid, role) VALUES ('m', 's', 'assistant');
-             INSERT INTO chat_session_message (session_uid, message_uid, idx) VALUES ('s', 'm', 0);
-             INSERT INTO llm_message_content (uid, message_uid, type, content) VALUES ('mc', 'm', 'text', '{}');",
-        ).unwrap();
-        assert_eq!(db.load_thread_messages("s").unwrap()[0].duration_ms, None);
-        db.set_message_duration("m", 45_000).unwrap();
+        let store =
+            saddler::store::sqlite::SqliteStore::open(db.shared_conn(), crate::ai::STORE_PREFIX)
+                .await
+                .unwrap();
         assert_eq!(
-            db.load_thread_messages("s").unwrap()[0].duration_ms,
-            Some(45_000)
-        );
-    }
-
-    #[test]
-    fn session_model_and_history_order() {
-        let db = open_with_connection_c();
-        assert_eq!(
-            db.create_session("s", "c", Some("claude-cli/opus"))
+            db.create_session("s", "c", Some("claude-code/opus"))
                 .unwrap()
                 .model_id
                 .as_deref(),
-            Some("claude-cli/opus")
+            Some("claude-code/opus")
         );
         db.set_session_model("s", "opencode/anthropic/claude-sonnet-5-5")
             .unwrap();
@@ -1102,125 +921,46 @@ mod tests {
         );
 
         db.create_session("newer", "c", None).unwrap();
-        db.conn.lock().unwrap().execute_batch(
-            "UPDATE chat_session SET created_at = '2026-01-01T00:00:00Z' WHERE uid = 's';
-             INSERT INTO llm_message (uid, origin_session_uid, role, created_at) VALUES ('m', 's', 'user', '2026-12-31T00:00:00Z');
-             INSERT INTO chat_session_message (session_uid, message_uid, idx) VALUES ('s', 'm', 0);",
-        ).unwrap();
-        let order: Vec<String> = db
-            .list_sessions("c")
+        db.conn
+            .lock()
             .unwrap()
-            .into_iter()
-            .map(|s| s.id)
-            .collect();
+            .execute_batch(
+                "UPDATE chat_session SET created_at = '2026-01-01T00:00:00Z' WHERE uid = 's';",
+            )
+            .unwrap();
+        for id in ["s", "newer"] {
+            store
+                .create_session(NewSession {
+                    id: id.into(),
+                    scope: "c".into(),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        store
+            .append_message(
+                &"s".into(),
+                NewMessage {
+                    created_at: 1_798_675_200_000,
+                    content: vec![saddler::ContentBlock::text_display(
+                        "hi\n\n<context>x</context>",
+                        "hi",
+                    )],
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let sessions = db.list_sessions("c").unwrap();
+        let order: Vec<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(order, ["s", "newer"], "history sorts by latest message");
-    }
-
-    fn msg(db: &AppDb, session: &str, uid: &str, idx: i64, role: &str) {
-        let m = LlmMessage {
-            uid: uid.into(),
-            session_id: session.into(),
-            idx,
-            role: role.into(),
-            model_id: String::new(),
-            input_tokens: 0,
-            output_tokens: 0,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: 0,
-            created_at: String::new(),
-        };
-        let c = LlmMessageContent {
-            uid: format!("{uid}-c"),
-            message_uid: uid.into(),
-            idx: 0,
-            content_type: "text".into(),
-            content: format!(r#"{{"text":"{uid}"}}"#),
-        };
-        db.save_llm_message(&m, &[c]).unwrap();
-    }
-
-    #[test]
-    fn fork_shares_messages_until_last_owner_is_deleted() {
-        let db = open_with_connection_c();
-        db.create_session("s", "c", Some("claude-cli/opus"))
-            .unwrap();
-        msg(&db, "s", "m0", 0, "user");
-        msg(&db, "s", "m1", 1, "assistant");
-        msg(&db, "s", "m2", 2, "user");
-
-        assert!(db.fork_session("x", "s", "nope").is_err());
-        db.set_provider_session_ref("s", Some("claude-cli:abc"))
-            .unwrap();
         assert_eq!(
-            db.provider_session_ref("s").unwrap().as_deref(),
-            Some("claude-cli:abc")
+            sessions[0].title.as_deref(),
+            Some("hi"),
+            "untitled chats show the prompt"
         );
-        let f = db.fork_session("f", "s", "m1").unwrap();
-        assert_eq!(
-            db.provider_session_ref("f").unwrap(),
-            None,
-            "a fork starts a fresh provider session"
-        );
-        assert_eq!(
-            (f.message_count, f.model_id.as_deref()),
-            (2, Some("claude-cli/opus"))
-        );
-        msg(&db, "f", "f2", 2, "user");
-        let uids = |s: &str| {
-            db.load_thread_messages(s)
-                .unwrap()
-                .into_iter()
-                .map(|m| m.uid)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(uids("f"), ["m0", "m1", "f2"]);
-        assert_eq!(uids("s"), ["m0", "m1", "m2"]);
-        assert_eq!(
-            db.list_sessions("c")
-                .unwrap()
-                .iter()
-                .find(|s| s.id == "f")
-                .unwrap()
-                .title
-                .as_deref(),
-            Some("m0")
-        );
-
-        let q = |sql: &str| -> Option<String> {
-            db.conn
-                .lock()
-                .unwrap()
-                .query_row(sql, [], |r| r.get(0))
-                .unwrap()
-        };
-        assert_eq!(
-            q("SELECT parent_session_uid FROM chat_session WHERE uid = 'f'").as_deref(),
-            Some("s")
-        );
-        assert_eq!(
-            q("SELECT origin_session_uid FROM llm_message WHERE uid = 'f2'").as_deref(),
-            Some("f")
-        );
-
-        db.delete_session("s").unwrap();
-        assert_eq!(uids("f"), ["m0", "m1", "f2"]);
-        assert_eq!(
-            q("SELECT parent_session_uid FROM chat_session WHERE uid = 'f'"),
-            None
-        );
-        assert_eq!(
-            q("SELECT origin_session_uid FROM llm_message WHERE uid = 'm0'"),
-            None
-        );
-        assert_eq!(
-            q("SELECT group_concat(uid) FROM (SELECT uid FROM llm_message ORDER BY uid)")
-                .as_deref(),
-            Some("f2,m0,m1")
-        );
-
-        db.delete_session("f").unwrap();
-        assert_eq!(q("SELECT group_concat(uid) FROM llm_message"), None);
-        assert_eq!(q("SELECT group_concat(uid) FROM llm_message_content"), None);
+        assert_eq!(sessions[0].message_count, 1);
     }
 
     #[test]

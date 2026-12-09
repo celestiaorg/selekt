@@ -1,31 +1,28 @@
 use tauri::{AppHandle, State};
 
+use crate::ai::{chat, Ai};
 use crate::app_db::{AppDb, LlmMessageWithContents};
 
 // ── Chat persistence commands ──────────────────────────────────────────
 
 #[tauri::command]
 pub async fn chat_create_session(
+    ai: State<'_, Ai>,
     app_db: State<'_, AppDb>,
     connection_id: String,
     model_id: Option<String>,
 ) -> Result<crate::app_db::ChatSession, String> {
-    let id = uuid::Uuid::now_v7().to_string();
-    app_db
-        .create_session(&id, &connection_id, model_id.as_deref())
-        .map_err(|e| e.to_string())
+    chat::create_session(&ai, &app_db, &connection_id, model_id.as_deref()).await
 }
 
 #[tauri::command]
 pub async fn chat_fork_session(
+    ai: State<'_, Ai>,
     app_db: State<'_, AppDb>,
     session_id: String,
     message_uid: String,
 ) -> Result<crate::app_db::ChatSession, String> {
-    let id = uuid::Uuid::now_v7().to_string();
-    app_db
-        .fork_session(&id, &session_id, &message_uid)
-        .map_err(|e| e.to_string())
+    chat::fork_session(&ai, &app_db, &session_id, &message_uid).await
 }
 
 #[tauri::command]
@@ -72,12 +69,11 @@ pub async fn chat_archive_session(
 
 #[tauri::command]
 pub async fn chat_delete_session(
+    ai: State<'_, Ai>,
     app_db: State<'_, AppDb>,
     session_id: String,
 ) -> Result<(), String> {
-    app_db
-        .delete_session(&session_id)
-        .map_err(|e| e.to_string())
+    chat::delete_session(&ai, &app_db, &session_id).await
 }
 
 #[tauri::command]
@@ -93,12 +89,10 @@ pub async fn chat_update_session_title(
 
 #[tauri::command]
 pub async fn chat_get_messages(
-    app_db: State<'_, AppDb>,
+    ai: State<'_, Ai>,
     session_id: String,
 ) -> Result<Vec<LlmMessageWithContents>, String> {
-    app_db
-        .load_thread_messages(&session_id)
-        .map_err(|e| e.to_string())
+    chat::messages(&ai, &session_id).await
 }
 
 // ── Query History ──────────────────────────────────────────────────────
@@ -427,8 +421,13 @@ pub fn move_passwords_to_keychain(app_db: &AppDb) {
 }
 
 #[tauri::command]
-pub async fn delete_stored_connection(app_db: State<'_, AppDb>, id: String) -> Result<(), String> {
+pub async fn delete_stored_connection(
+    ai: State<'_, Ai>,
+    app_db: State<'_, AppDb>,
+    id: String,
+) -> Result<(), String> {
     app_db.delete_connection(&id).map_err(|e| e.to_string())?;
+    chat::delete_connection_sessions(&ai, &id).await?;
 
     for key in [format!("conn:{id}"), format!("ssh:{id}")] {
         keychain_delete(&key);

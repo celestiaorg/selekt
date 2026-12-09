@@ -92,11 +92,13 @@ pub async fn ai_troubleshoot_connection(
 
 #[tauri::command]
 pub async fn provider_status(
+    ai: State<'_, crate::ai::Ai>,
     provider: String,
     api_key: Option<String>,
     base_url: Option<String>,
 ) -> Result<crate::ai::ProviderStatus, String> {
     Ok(crate::ai::provider_status(
+        &ai,
         &provider,
         api_key.as_deref().unwrap_or(""),
         base_url.as_deref().unwrap_or(""),

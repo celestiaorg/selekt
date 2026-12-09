@@ -2,7 +2,6 @@ mod ai;
 mod app_db;
 mod commands;
 mod db;
-mod recorder;
 mod report;
 mod types;
 mod update;
@@ -178,10 +177,12 @@ pub fn run() {
             );
             let app_db = AppDb::open(&db_path).expect("Failed to open/migrate app database");
             commands::storage::move_passwords_to_keychain(&app_db);
+            let ai = tauri::async_runtime::block_on(ai::Ai::start(
+                &app.path().app_data_dir()?,
+                app_db.shared_conn(),
+            ))
+            .expect("Failed to start the AI layer");
             app.manage(app_db);
-
-            let ai = tauri::async_runtime::block_on(ai::Ai::start(&app.path().app_data_dir()?))
-                .expect("Failed to start the AI layer");
             app.manage(ai);
 
             if !cfg!(debug_assertions) {
