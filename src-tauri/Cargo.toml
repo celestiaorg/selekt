@@ -5,7 +5,7 @@ description = "A beautiful PostgreSQL client with AI assistance"
 authors = ["you"]
 license = "Apache-2.0"
 edition = "2021"
-rust-version = "1.94"
+rust-version = "1.100"
 
 [lib]
 name = "app_lib"
@@ -41,6 +41,9 @@ keyring = "4"
 csv = "1"
 include_dir = "0.7.4"
 tauri-plugin-updater = "2.14"
+saddler = { version = "0.1", default-features = false, features = ["claude", "codex", "acp", "compatible", "sqlite"] }
+async-trait = "0.1.92"
+tokio-util = "0.7.20"
 
 # Static OpenSSL on Linux: distros are moving from libssl.so.3 to .so.4 (Arch already has),
 # so a dynamically linked build only runs where its build host's major version exists.
@@ -51,3 +54,6 @@ openssl = { version = "0.10", features = ["vendored"] }
 [lints.clippy]
 too_many_arguments = "allow"
 type_complexity = "allow"
+
+[dev-dependencies]
+saddler = { version = "0.1", default-features = false, features = ["testing"] }
