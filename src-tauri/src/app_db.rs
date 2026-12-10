@@ -356,11 +356,22 @@ impl AppDb {
     /// Every chat in the pre-saddler tables, messages in order.
     pub fn legacy_chats(&self) -> Result<Vec<LegacyChat>, rusqlite::Error> {
         let conn = self.conn.lock().unwrap();
+        // Databases created before V10 gained this column never got it.
+        let has_ref: bool = conn.query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info('chat_session') WHERE name = 'provider_session_ref'",
+            [],
+            |r| r.get(0),
+        )?;
+        let handle = if has_ref {
+            "provider_session_ref"
+        } else {
+            "NULL"
+        };
         let mut chats: Vec<LegacyChat> = conn
-            .prepare(
-                "SELECT uid, connection_uid, model_id, parent_session_uid, fork_message_uid, provider_session_ref
-                 FROM chat_session ORDER BY created_at, uid",
-            )?
+            .prepare(&format!(
+                "SELECT uid, connection_uid, model_id, parent_session_uid, fork_message_uid, {handle}
+                 FROM chat_session ORDER BY created_at, uid"
+            ))?
             .query_map([], |r| {
                 Ok(LegacyChat {
                     id: r.get(0)?,

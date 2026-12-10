@@ -310,6 +310,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn chats_from_before_the_provider_session_column_copy_too() {
+        let (db, store) = fixture().await;
+        db.shared_conn()
+            .lock()
+            .unwrap()
+            .execute_batch("ALTER TABLE chat_session DROP COLUMN provider_session_ref")
+            .unwrap();
+        migrate(&db, &store, keep).await.unwrap();
+        let p = store.get_session(&"p".into()).await.unwrap().unwrap();
+        assert_eq!(p.provider_ref, None);
+        assert_eq!(store.transcript(&"p".into()).await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
     async fn legacy_chats_copy_into_saddler_once() {
         let (db, store) = fixture().await;
         migrate(&db, &store, keep).await.unwrap();
@@ -431,7 +445,8 @@ async fn migrate_a_real_database() {
     let (mut messages, mut blocks) = (0, 0);
     for chat in &chats {
         let t = store.transcript(&chat.id.as_str().into()).await.unwrap();
-        assert_eq!(t.len(), chat.messages.len(), "chat {}", chat.id);
+        // Chats started after the upgrade already have newer messages.
+        assert!(t.len() >= chat.messages.len(), "chat {}", chat.id);
         for (old, new) in chat.messages.iter().zip(&t) {
             let kept = old
                 .contents
