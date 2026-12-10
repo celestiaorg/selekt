@@ -479,44 +479,46 @@ export function ReportView({ reportId, rev }: { reportId: string; rev?: number }
   };
 
   return (
-    <div className="h-full overflow-auto bg-bg">
-      <div className="max-w-[1400px] mx-auto px-6 py-5 flex flex-col gap-4">
-        <div className="flex items-center gap-3">
-          <h1 className="text-body-lg font-semibold text-text truncate">{report.title}</h1>
-          <span className="text-tiny text-text-4 font-mono shrink-0">
-            {report.result.refreshed_at ? `Updated ${new Date(report.result.refreshed_at).toLocaleString()}` : ""}
-          </span>
-          <button
-            onClick={() => run(values)}
-            disabled={running}
-            className="ml-auto flex items-center gap-1.5 h-7 px-2.5 rounded border border-line text-small text-text-2 hover:text-text hover:bg-hover transition-colors disabled:opacity-50"
-          >
-            {running ? <CircleNotch size={12} className="animate-spin" /> : <ArrowClockwise size={12} weight="bold" />}
-            Refresh
-          </button>
+    <div className="h-full flex flex-col bg-bg overflow-hidden">
+      <div className="shrink-0 flex items-center gap-3 px-5 h-10 border-b border-line-soft bg-panel">
+        <h1 className="text-body font-semibold text-text truncate">{report.title}</h1>
+        <span className="text-tiny text-text-4 font-mono shrink-0">
+          {report.result.refreshed_at ? `Updated ${new Date(report.result.refreshed_at).toLocaleString()}` : ""}
+        </span>
+        <button
+          onClick={() => run(values)}
+          disabled={running}
+          className="ml-auto flex items-center gap-1.5 h-7 px-2.5 rounded border border-line text-small text-text-2 hover:text-text hover:bg-hover transition-colors disabled:opacity-50"
+        >
+          {running ? <CircleNotch size={12} className="animate-spin" /> : <ArrowClockwise size={12} weight="bold" />}
+          Refresh
+        </button>
+      </div>
+      {filters.length > 0 && (
+        <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-1.5 px-5 py-1.5 min-h-10 border-b border-line-soft bg-panel">
+          {filters.map((f) => (
+            <label key={f.name} className="flex items-center gap-2">
+              <span className="label-eyebrow text-text-3">{f.label ?? f.name}</span>
+              <FilterInput
+                filter={f}
+                value={valueOf(f)}
+                onChange={(v) => setValues((s) => ({ ...s, [f.name]: v }))}
+                onCommit={(v) => commit(f, v)}
+              />
+            </label>
+          ))}
         </div>
-        {filters.length > 0 && (
-          <div className="flex flex-wrap items-end gap-3">
-            {filters.map((f) => (
-              <label key={f.name} className="flex flex-col gap-1">
-                <span className="label-eyebrow text-text-3">{f.label ?? f.name}</span>
-                <FilterInput
-                  filter={f}
-                  value={valueOf(f)}
-                  onChange={(v) => setValues((s) => ({ ...s, [f.name]: v }))}
-                  onCommit={(v) => commit(f, v)}
-                />
-              </label>
-            ))}
-          </div>
-        )}
-        <div className={`@container transition-opacity ${running ? "opacity-60" : ""}`}>
-          <div className="grid grid-cols-12 gap-4">
-            {(report.result.blocks ?? []).map((b, i) => (
-              <div key={b.id ?? i} className={SPAN[b.width ?? (b.type === "kpi" ? "quarter" : "full")] ?? SPAN.full}>
-                <Block block={b} />
-              </div>
-            ))}
+      )}
+      <div className="flex-1 min-h-0 overflow-auto">
+        <div className="max-w-[1400px] mx-auto px-6 py-5 flex flex-col gap-4">
+          <div className={`@container transition-opacity ${running ? "opacity-60" : ""}`}>
+            <div className="grid grid-cols-12 gap-4">
+              {(report.result.blocks ?? []).map((b, i) => (
+                <div key={b.id ?? i} className={SPAN[b.width ?? (b.type === "kpi" ? "quarter" : "full")] ?? SPAN.full}>
+                  <Block block={b} />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
