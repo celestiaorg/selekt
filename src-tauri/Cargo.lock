@@ -3966,9 +3966,9 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saddler"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ed05358ac5fd84e00d236a1ae6aca425c5a6db5969b6dbe3d555b1d8ac113d8"
+checksum = "e4fea311f63728818b6974281f39c373231bd6d7c05df30a7e016fb14f72e612"
 dependencies = [
  "saddler-core",
  "saddler-mcp",
@@ -3979,9 +3979,9 @@ dependencies = [
 
 [[package]]
 name = "saddler-core"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0409fbac6398db809e1d118274a6dd43524cddf29115123f14fdbac844a991b9"
+checksum = "b8bfb635a1390fe1ba87a9aa0ea2d473c3cbd713fd32060f3f5862aa55aa8ec6"
 dependencies = [
  "async-trait",
  "serde",
@@ -3993,9 +3993,9 @@ dependencies = [
 
 [[package]]
 name = "saddler-mcp"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc0f6197a3386d8b8be12e77e28b73e2ad4762f67aa5bdd1fe970459edcebe37"
+checksum = "e6e82e7ad29a030abafae4ce4e59a9acc3d89ee30fd3228d2522ef6c3403b5cf"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4014,9 +4014,9 @@ dependencies = [
 
 [[package]]
 name = "saddler-providers"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dabe62ec864f13998fe9aadf18496659806c768d71a9c3862ffb434d8e6e3288"
+checksum = "dc1d1a6494b090345a7d3f224ee4245cc2150f74c8d736dafc81fd350faa3b2e"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4038,9 +4038,9 @@ dependencies = [
 
 [[package]]
 name = "saddler-session"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9dd474319cabe8557e7036066949fcc5468e8e0a689a43b00f31a3ebe61659ab"
+checksum = "c5d84854a550ff488b1306bf3294a7145b371a023c45e8b495fc8aebde718391"
 dependencies = [
  "saddler-core",
  "saddler-store",
@@ -4050,9 +4050,9 @@ dependencies = [
 
 [[package]]
 name = "saddler-store"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "972840c34c22e42e4fb3f6a516d3ef1d0f6494febcc47045c60c858dd090e453"
+checksum = "b3be1b2edd8aa4d4f2ea842bf496055848c9f01febb159322ffd327ea67fb694"
 dependencies = [
  "async-trait",
  "rusqlite",
