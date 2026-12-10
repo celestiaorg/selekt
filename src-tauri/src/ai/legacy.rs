@@ -80,12 +80,15 @@ async fn copy(
 ) -> Result<(), String> {
     let err = |e: saddler::store::StoreError| format!("chat {}: {e}", chat.id);
     let id = chat.id.as_str().into();
-    let handle = chat
-        .provider_session_ref
-        .as_deref()
-        .and_then(|r| r.split_once(':'))
-        .map(|(p, h)| (split_model(p).0, h))
-        .filter(|(p, h)| keep_handle(p, h));
+    let handle = chat.provider_session_ref.as_deref().and_then(|r| {
+        // ACP handles keep the `<agent>:` prefix; Claude Code and Codex ones don't.
+        let (p, h) = r.split_once(':')?;
+        let p = split_model(p).0;
+        [r, h]
+            .into_iter()
+            .find(|h| keep_handle(&p, h))
+            .map(|h| (p, h))
+    });
     let provider = match &handle {
         Some((p, _)) => p.clone(),
         None => split_model(chat.model_id.as_deref().unwrap_or_default()).0,
@@ -244,6 +247,7 @@ mod tests {
         INSERT INTO chat_session (uid, connection_uid, model_id, provider_session_ref, created_at) VALUES
             ('p', 'c', 'claude-cli/sonnet', 'claude-cli:abc', '2026-11-01T00:00:00Z'),
             ('t', 'c', 'codex/gpt-5.5', 'codex:thread-1', '2026-11-02T00:00:00Z'),
+            ('g', 'c', 'opencode/big', 'opencode:ses_abc', '2026-11-03T00:00:00Z'),
             ('o1', 'c', 'openai/gpt-4o', NULL, '2026-11-04T00:00:00Z'),
             ('o2', 'c', 'openai/gpt-4o', NULL, '2026-11-05T00:00:00Z');
         INSERT INTO llm_message (uid, origin_session_uid, role, model_id, input_tokens, output_tokens, cache_read_input_tokens, duration_ms, created_at) VALUES
@@ -291,8 +295,11 @@ mod tests {
         (db, store)
     }
 
-    fn keep(_: &str, handle: &str) -> bool {
-        handle != "thread-1"
+    fn keep(provider: &str, handle: &str) -> bool {
+        match provider {
+            "opencode" => handle.starts_with("opencode:"),
+            _ => !handle.contains(':') && handle != "thread-1",
+        }
     }
 
     async fn texts(store: &SqliteStore, id: &str) -> Vec<(String, Vec<String>)> {
@@ -364,6 +371,12 @@ mod tests {
         assert_eq!(
             t_session.provider_ref, None,
             "a handle that no longer fits is dropped"
+        );
+        let g = store.get_session(&"g".into()).await.unwrap().unwrap();
+        assert_eq!(
+            g.provider_ref.as_deref(),
+            Some("opencode:ses_abc"),
+            "an ACP handle keeps its agent prefix"
         );
         let tool = store.transcript(&"t".into()).await.unwrap();
         let call = tool[1].content[1].as_tool_use().unwrap();

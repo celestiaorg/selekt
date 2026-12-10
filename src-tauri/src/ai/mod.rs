@@ -337,6 +337,14 @@ pub async fn provider_status(ai: &Ai, id: &str, api_key: &str, base_url: &str) -
         models: Vec::new(),
     };
     if !out.connected {
+        if !out.login.is_empty() {
+            let why = out.detail.take().unwrap_or_else(|| "Not signed in".into());
+            out.detail = Some(format!(
+                "{}. Run `{}` in a terminal.",
+                why.trim_end_matches('.'),
+                out.login
+            ));
+        }
         return out;
     }
     match provider.models().await {
