@@ -10,7 +10,6 @@ use saddler::store::{Completion, NewMessage, NewSession, SessionStore};
 use saddler::{ContentBlock, Role, StreamStatus, TokenUsage};
 use serde_json::Value;
 
-use super::prompts::with_context;
 use crate::app_db::{AppDb, LegacyChat, LegacyMessage};
 
 const MARKER: &str = "saddler_chats_migrated";
@@ -166,8 +165,8 @@ fn fresh_ids(mut m: NewMessage) -> NewMessage {
     m
 }
 
-/// One legacy message as saddler blocks. The prompt and its `context` block become one
-/// text block holding what was sent, displayed as typed. `tool_ids` maps provider
+/// One legacy message as saddler blocks. The prompt's `context` block is dropped: like
+/// new turns' context, replays never resend it. `tool_ids` maps provider
 /// tool-use ids to the internal ids their results point at.
 fn message(m: &LegacyMessage, tool_ids: &mut HashMap<String, String>) -> NewMessage {
     let (provider, model) = split_model(&m.model_id);
@@ -179,21 +178,12 @@ fn message(m: &LegacyMessage, tool_ids: &mut HashMap<String, String>) -> NewMess
             other => other.to_string(),
         }
     };
-    let context = m
-        .contents
-        .iter()
-        .find(|(_, t, _)| t == "context")
-        .map(|(_, _, c)| field(c, "text"));
     let content = m
         .contents
         .iter()
         .filter(|(_, t, _)| t != "context")
         .map(|(uid, kind, c)| {
             let mut block = match kind.as_str() {
-                "text" if context.is_some() => {
-                    let text = field(c, "text");
-                    ContentBlock::text_display(&with_context(&text, context.as_deref()), &text)
-                }
                 "text" => ContentBlock::text(&field(c, "text")),
                 "thinking" => {
                     ContentBlock::thinking(&field(c, "thinking"), &field(c, "signature"), 0)
@@ -335,12 +325,8 @@ mod tests {
             "a Claude session that fits resumes"
         );
         let t = store.transcript(&"p".into()).await.unwrap();
-        let prompt = t[0].content[0].as_text().unwrap();
-        assert_eq!(
-            prompt.text,
-            with_context("hi", Some("Selected schema: public"))
-        );
-        assert_eq!(prompt.display_text, "hi");
+        assert_eq!(t[0].content.len(), 1, "the old context block is dropped");
+        assert_eq!(t[0].content[0].as_text().unwrap().text, "hi");
         assert_eq!(
             (t[1].provider.as_str(), t[1].model.as_str()),
             ("claude-code", "sonnet")

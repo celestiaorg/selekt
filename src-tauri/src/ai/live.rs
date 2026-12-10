@@ -153,7 +153,13 @@ fn endpoint(id: &'static str) -> Endpoint {
 }
 
 /// The turn's reply and the tools it called.
-async fn ask(live: &Live, e: &Endpoint, session: &str, prompt: &str) -> (String, Vec<String>) {
+async fn ask(
+    live: &Live,
+    e: &Endpoint,
+    session: &str,
+    prompt: &str,
+    context: Option<&str>,
+) -> (String, Vec<String>) {
     let events: Arc<Mutex<Vec<Value>>> = Arc::default();
     let sink = events.clone();
     let ch: Channel<AiStreamEvent> = Channel::new(move |body| {
@@ -166,7 +172,7 @@ async fn ask(live: &Live, e: &Endpoint, session: &str, prompt: &str) -> (String,
     let req = TurnRequest {
         system_prompt: "You answer questions about the user's SQLite database. Use the tools to look things up; never guess.".into(),
         prompt: prompt.into(),
-        display_text: prompt.into(),
+        turn_append_prompt: super::prompts::context_block(context),
         ..Default::default()
     };
     let r = chat_turn(&live.ai, &e.cfg(), Some(session), req, Some(tools), &ch).await;
@@ -229,6 +235,7 @@ async fn smoke(live: &Live, e: &Endpoint, other: &Endpoint) -> Vec<(&'static str
         e,
         &chat.id,
         "What is the name of the axolotl in the pets table? Reply with just the name.",
+        None,
     )
     .await;
     check(
@@ -249,6 +256,7 @@ async fn smoke(live: &Live, e: &Endpoint, other: &Endpoint) -> Vec<(&'static str
         e,
         &chat.id,
         "Which name did you just give me? Reply with just the name, no tools.",
+        None,
     )
     .await;
     let after = store
@@ -268,6 +276,7 @@ async fn smoke(live: &Live, e: &Endpoint, other: &Endpoint) -> Vec<(&'static str
         other,
         &chat.id,
         "Which species did I ask about first? Reply with one word, no tools.",
+        None,
     )
     .await;
     check(
@@ -295,6 +304,7 @@ async fn smoke(live: &Live, e: &Endpoint, other: &Endpoint) -> Vec<(&'static str
         e,
         &fork.id,
         "Which species did I ask about? Reply with one word, no tools.",
+        None,
     )
     .await;
     let fork_len = store
@@ -346,6 +356,26 @@ async fn smoke(live: &Live, e: &Endpoint, other: &Endpoint) -> Vec<(&'static str
             .is_ok_and(|t| (1..=8).contains(&t.split_whitespace().count()))
             && left == 0,
         format!("{title:?}, {left} new CLI session files"),
+    );
+    let chat = create_session(&live.ai, &live.app_db, CONN, None)
+        .await
+        .unwrap();
+    let (reply, _) = ask(
+        live,
+        e,
+        &chat.id,
+        "Which table am I viewing right now? Reply with just the table name, no tools.",
+        Some("Viewing: content (table: vet_visits)"),
+    )
+    .await;
+    let stored = store.transcript(&chat.id.as_str().into()).await.unwrap()[0].content[0]
+        .as_text()
+        .unwrap()
+        .text;
+    check(
+        "turn context",
+        reply.contains("vet_visits") && !stored.contains("vet_visits"),
+        format!("{reply:?}, stored {stored:?}"),
     );
     out
 }

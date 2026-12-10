@@ -202,13 +202,10 @@ pub(crate) fn build_ai_prompts(
     )
 }
 
-/// The user message as sent: the prompt, then its `<context>` block. Replays rebuild it
-/// with this too, so the history matches what the provider saw byte for byte.
-pub(crate) fn with_context(prompt: &str, context: Option<&str>) -> String {
-    match context {
-        Some(c) => format!("{}\n\n<context>\n{}\n</context>", prompt, c),
-        None => prompt.to_string(),
-    }
+/// What the user is looking at, sent after this turn's prompt only (`turn_append_prompt`):
+/// replays never resend it.
+pub(crate) fn context_block(context: Option<&str>) -> String {
+    context.map_or_else(String::new, |c| format!("<context>\n{c}\n</context>"))
 }
 
 // ─── AI Generate SQL (NL → SQL prompt bar) ───

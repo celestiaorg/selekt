@@ -73,8 +73,8 @@ pub async fn ai_assist_stream(
     }
     let req = TurnRequest {
         system_prompt,
-        prompt: with_context(&request.prompt, turn_context.as_deref()),
-        display_text: request.prompt.clone(),
+        prompt: request.prompt.clone(),
+        turn_append_prompt: context_block(turn_context.as_deref()),
         ..Default::default()
     };
     let tools = request
@@ -428,8 +428,8 @@ pub(crate) mod tests {
 
     fn turn(prompt: &str) -> TurnRequest {
         TurnRequest {
-            prompt: with_context(prompt, Some("Selected schema: public")),
-            display_text: prompt.into(),
+            prompt: prompt.into(),
+            turn_append_prompt: context_block(Some("Selected schema: public")),
             include_partials: true,
             ..Default::default()
         }

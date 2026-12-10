@@ -117,6 +117,7 @@ impl Ai {
             agents.push(Arc::new(AcpProvider::new(AcpConfig {
                 agent: builtin_agent(id).ok_or_else(|| format!("unknown ACP agent {id}"))?,
                 cache_dir: Some(data_dir.join("acp")),
+                idle_timeout: Some(std::time::Duration::from_secs(600)),
                 ..Default::default()
             })));
         }
@@ -461,7 +462,14 @@ mod tests {
 
     #[test]
     fn system_prompt_ignores_what_the_user_is_viewing() {
-        use prompts::{build_ai_prompts, with_context};
+        use prompts::{build_ai_prompts, context_block};
+        let with_context = |prompt: &str, ctx: Option<&str>| {
+            TurnRequest {
+                turn_append_prompt: context_block(ctx),
+                ..Default::default()
+            }
+            .with_turn_context(prompt)
+        };
         let (sys_a, ctx_a) = build_ai_prompts(
             &request("public", Some("users")),
             Some("CREATE TABLE users ()"),
