@@ -191,7 +191,7 @@ const canned: Record<string, (args: Record<string, unknown>) => unknown> = {
   get_workspace_state: () => null,
   save_workspace_state: () => null,
   provider_status: ({ provider }) =>
-    provider === "claude-cli"
+    provider === "claude-code"
       ? { installed: true, connected: true, login: "", models: [{ value: "sonnet", label: "Sonnet (latest)" }] }
       : { installed: false, connected: false, login: "", models: [] },
 };
@@ -310,7 +310,7 @@ async function connect() {
   await connectDb(DEMO);
   await resetDemoDb();
   const s = store();
-  s.setAiSettings({ provider: "claude-cli", model: "sonnet", apiKey: "", baseUrl: "" });
+  s.setAiSettings({ provider: "claude-code", model: "sonnet", apiKey: "", baseUrl: "" });
   s.setActiveConnection(DEMO);
   useStore.setState({
     suggestedFix: null,

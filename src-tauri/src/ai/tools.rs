@@ -1,14 +1,14 @@
+use saddler::{ToolCallMeta, ToolHost, ToolOutcome, ToolSpec};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
-use super::send;
 use crate::app_db::AppDb;
 use crate::db::SharedDbManager;
 use crate::report::{self, REPORT_BUSY, REPORT_ROW_LIMIT, REPORT_SAVE_ATTEMPTS};
 use crate::types::AiStreamEvent;
 
-/// A tool definition in MCP shape; the OpenAI and MCP wire forms derive from it.
+/// A tool definition; served to every provider through [`SelektTools`].
 pub struct Tool {
     pub name: &'static str,
     description: &'static str,
@@ -20,14 +20,63 @@ impl Tool {
         serde_json::from_str(self.input_schema).expect("tool input_schema is valid JSON")
     }
 
-    pub fn to_openai(&self) -> Value {
-        json!({"type": "function", "function": {
-            "name": self.name, "description": self.description, "parameters": self.schema(),
-        }})
+    pub fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: self.name.into(),
+            description: self.description.into(),
+            schema: self.schema(),
+        }
+    }
+}
+
+/// The MCP server name the tools are served under (`mcp__selekt__<tool>`).
+pub const SERVER: &str = "selekt";
+
+fn qualified(name: &str) -> String {
+    format!("mcp__{SERVER}__{name}")
+}
+
+/// Selekt's tools for one turn on one connection. UI actions go to `ui`.
+pub struct SelektTools {
+    pub app: AppHandle,
+    pub connection_id: String,
+    pub toolset: Toolset,
+    pub ui: Option<Channel<AiStreamEvent>>,
+}
+
+#[async_trait::async_trait]
+impl ToolHost for SelektTools {
+    fn tools(&self, allowed: Option<&[String]>) -> Vec<ToolSpec> {
+        self.toolset
+            .tools()
+            .filter(|t| allowed.is_none_or(|a| a.contains(&qualified(t.name))))
+            .map(Tool::spec)
+            .collect()
     }
 
-    pub fn to_mcp(&self) -> Value {
-        json!({"name": self.name, "description": self.description, "inputSchema": self.schema()})
+    async fn call(&self, name: &str, args: &str, _meta: ToolCallMeta) -> ToolOutcome {
+        let name = name.rsplit("__").next().unwrap_or(name);
+        let input: Value = serde_json::from_str(args).unwrap_or_else(|_| json!({}));
+        let result = execute(
+            &self.app,
+            &self.connection_id,
+            self.toolset,
+            name,
+            &input,
+            self.ui.as_ref(),
+        )
+        .await;
+        match result {
+            Ok(text) => ToolOutcome {
+                text,
+                ..Default::default()
+            },
+            Err(e) => ToolOutcome {
+                text: format!("Error: {e}"),
+                is_error: true,
+                ..Default::default()
+            },
+        }
     }
 }
 
@@ -160,15 +209,16 @@ const INVESTIGATE: &[&str] = &[
     "list_schemas",
 ];
 
-/// How a structured turn returns its answer: by calling `tool` (OpenAI), or,
-/// for agents without that tool, as JSON text as asked by `text_hint`.
+/// How a structured turn returns its answer: as structured output matching `tool`'s
+/// schema, or, for providers without structured output, as JSON text as asked by
+/// `text_hint`.
 pub struct Finish {
     pub tool: Tool,
     pub text_hint: &'static str,
     pub exhausted: &'static str,
 }
 
-const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"sql":{"type":"string","description":"The complete SQL query"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}"#;
+const ANSWER_SCHEMA: &str = r#"{"type":"object","properties":{"sql":{"type":"string","description":"The complete SQL query"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"],"additionalProperties":false}"#;
 
 const RESOLVE_QUERY: Finish = Finish {
     tool: Tool {
@@ -176,8 +226,9 @@ const RESOLVE_QUERY: Finish = Finish {
         description: "Return the final generated SQL query. MUST be called exactly once to deliver the result.",
         input_schema: ANSWER_SCHEMA,
     },
-    text_hint: "Use the available tools to investigate the database schema, then respond with ONLY a JSON object \
-        containing \"sql\" and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
+    text_hint: "Use the available tools to investigate the database schema, then reply with ONLY a JSON object \
+        containing \"sql\" and \"explanation\" fields as your final message text (not through a tool). \
+        No markdown, no code fences, just raw JSON.",
     exhausted: "Query generation exceeded maximum rounds",
 };
 
@@ -186,10 +237,11 @@ const RESOLVE_FILTER: Finish = Finish {
         name: "resolve_filter",
         description:
             "Return the final filter query. MUST be called exactly once to deliver the result.",
-        input_schema: r#"{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"]}"#,
+        input_schema: r#"{"type":"object","properties":{"sql":{"type":"string","description":"Complete SELECT query returning matching rows"},"explanation":{"type":"string","description":"One sentence explaining what the query does"}},"required":["sql","explanation"],"additionalProperties":false}"#,
     },
-    text_hint: "Respond with ONLY a JSON object containing \"sql\" (the full SELECT query) \
-        and \"explanation\" fields. No markdown, no code fences, just raw JSON.",
+    text_hint: "Reply with ONLY a JSON object containing \"sql\" (the full SELECT query) \
+        and \"explanation\" fields as your final message text (not through a tool). \
+        No markdown, no code fences, just raw JSON.",
     exhausted: "Filter resolution exceeded maximum rounds",
 };
 
@@ -202,6 +254,11 @@ impl Toolset {
         TOOLS.iter().filter(move |t| self.allows(t.name))
     }
 
+    /// The `allowed_tools` entries for this toolset.
+    pub fn allowed(self) -> Vec<String> {
+        self.tools().map(|t| qualified(t.name)).collect()
+    }
+
     pub fn finish(self) -> Option<&'static Finish> {
         match self {
             Toolset::Full => None,
@@ -211,8 +268,7 @@ impl Toolset {
     }
 }
 
-/// Run one of `toolset`'s tools against `connection_id`. Shared by the
-/// OpenAI tool loop and the MCP server.
+/// Run one of `toolset`'s tools against `connection_id`.
 pub(crate) async fn execute(
     app: &AppHandle,
     connection_id: &str,
@@ -507,6 +563,17 @@ pub(crate) async fn execute(
             }
         }
 
+        _ => read_tool(&conn, tool_name, tool_input).await,
+    }
+}
+
+/// The tools that only read the database.
+pub(crate) async fn read_tool(
+    conn: &crate::db::DbConn,
+    tool_name: &str,
+    tool_input: &Value,
+) -> Result<String, String> {
+    match tool_name {
         "list_databases" => {
             let mut out = String::from("Databases:\n");
             for name in conn.get_databases().await? {
@@ -544,6 +611,12 @@ pub(crate) async fn execute(
     }
 }
 
+fn send(on_event: Option<&Channel<AiStreamEvent>>, ev: AiStreamEvent) {
+    if let Some(ch) = on_event {
+        let _ = ch.send(ev);
+    }
+}
+
 pub(crate) fn truncate_utf8(s: &str, max_bytes: usize) -> String {
     if s.len() <= max_bytes {
         return s.to_string();
@@ -564,11 +637,7 @@ mod tests {
         let finish = [Toolset::Generate, Toolset::Filter].map(|t| &t.finish().unwrap().tool);
         for t in TOOLS.iter().chain(finish) {
             assert!(t.schema().is_object(), "{}", t.name);
-            assert_eq!(t.to_openai()["type"], "function");
-            assert_eq!(t.to_openai()["function"]["name"], t.name);
-            assert_eq!(t.to_openai()["function"]["parameters"], t.schema());
-            assert_eq!(t.to_mcp()["name"], t.name);
-            assert_eq!(t.to_mcp()["inputSchema"], t.schema());
+            assert_eq!(t.spec().name, t.name);
         }
         assert_eq!(TOOLS.len(), 22);
         let names = |s: Toolset| s.tools().map(|t| t.name).collect::<Vec<_>>();
@@ -584,5 +653,9 @@ mod tests {
         );
         assert_eq!(names(Toolset::Generate), names(Toolset::Filter));
         assert!(!Toolset::Filter.allows("run_sql"));
+        assert_eq!(
+            Toolset::Filter.allowed()[0],
+            "mcp__selekt__run_readonly_query"
+        );
     }
 }

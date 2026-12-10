@@ -2,8 +2,6 @@ mod ai;
 mod app_db;
 mod commands;
 mod db;
-pub mod mcp_server;
-mod recorder;
 mod report;
 mod types;
 mod update;
@@ -18,12 +16,6 @@ use tauri::Manager;
 pub struct SshTunnels(
     pub std::sync::Mutex<std::collections::HashMap<String, tokio::process::Child>>,
 );
-
-/// Shared state for the MCP server address and conversation registry.
-pub struct McpServerState {
-    pub addr: std::net::SocketAddr,
-    pub conversations: mcp_server::ConversationMapHandle,
-}
 
 #[cfg(target_os = "macos")]
 fn create_new_window(app: &tauri::AppHandle) {
@@ -185,16 +177,17 @@ pub fn run() {
             );
             let app_db = AppDb::open(&db_path).expect("Failed to open/migrate app database");
             commands::storage::move_passwords_to_keychain(&app_db);
+            let ai = tauri::async_runtime::block_on(ai::Ai::start(
+                &app.path().app_data_dir()?,
+                app_db.shared_conn(),
+            ))
+            .expect("Failed to start the AI layer");
+            if let Err(e) = tauri::async_runtime::block_on(ai::legacy::migrate_chats(&app_db, &ai))
+            {
+                log::error!("[AI] Copying chats into saddler's store failed: {}", e);
+            }
             app.manage(app_db);
-
-            let (addr, conversations) =
-                tauri::async_runtime::block_on(mcp_server::start_mcp_server())
-                    .expect("Failed to start MCP server");
-            log::info!("[MCP] Server listening on {}", addr);
-            app.manage(McpServerState {
-                addr,
-                conversations,
-            });
+            app.manage(ai);
 
             if !cfg!(debug_assertions) {
                 tauri::async_runtime::spawn(update::check(app.handle().clone(), false));

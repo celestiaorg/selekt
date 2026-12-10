@@ -1,196 +1,20 @@
-//! The AI features behind the `ai_*` commands. Each builds a [`Turn`], calls
-//! [`run`], and parses the reply.
+//! The one-off AI features behind the `ai_*` commands. Each runs [`one_shot`] and
+//! parses the reply.
 
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 use super::prompts::*;
 use super::tools::Toolset;
-use super::{keeps_session, persist_llm_message, run, ProviderConfig, Session, ToolScope, Turn};
-use crate::app_db::AppDb;
+use super::{one_shot, ProviderConfig};
 use crate::db::SharedDbManager;
 use crate::types::*;
 
-pub async fn ai_assist_stream(
-    app: AppHandle,
-    db: State<'_, SharedDbManager>,
-    on_event: Channel<AiStreamEvent>,
-    request: AiRequest,
-) -> Result<(), String> {
-    let started = std::time::Instant::now();
-    // Build a lightweight schema context: just table names for orientation.
-    // The AI uses list_tables / describe_table tools to discover column details.
-    // If the user is viewing a specific table, include focused detail for that table + FK neighbors.
-    let mut request = request;
-    let mut active_table_detail: Option<String> = None;
-    if let Some(ref conn_id) = request.connection_id.clone() {
-        let active_schema = request
-            .active_schema
-            .clone()
-            .unwrap_or_else(|| "public".to_string());
-        let active_table = request.active_table.clone();
-        if let Ok((ctx, focused)) = async {
-            let conn = crate::db::get_conn(&db, conn_id).await?;
-            let listing = conn.table_listing(&active_schema).await?;
-            let focused = if let Some(ref tbl) = active_table {
-                conn.focused_schema_context(&active_schema, tbl).await.ok()
-            } else {
-                None
-            };
-            Ok::<_, String>((build_lightweight_context(&listing), focused))
-        }
-        .await
-        {
-            request.schema_context = ctx;
-            active_table_detail = focused;
-        }
-    }
-
-    let (system_prompt, turn_context) = build_ai_prompts(&request, active_table_detail.as_deref());
-    let user_message = with_context(&request.prompt, turn_context.as_deref());
-    let has_db = request.connection_id.is_some();
-    let conn_id = request.connection_id.clone().unwrap_or_default();
-    let session_id = request.session_id.clone().unwrap_or_default();
-    let model_id = format!(
-        "{}/{}",
-        request.provider,
-        request.model.as_deref().unwrap_or_default()
-    );
-
-    // Load thread history from DB, then record this turn from the prompt on.
-    let app_db: State<'_, AppDb> = app.state();
-    let db_messages = if !session_id.is_empty() {
-        app_db.load_thread_messages(&session_id).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    let msg_idx = db_messages.last().map_or(0, |m| m.idx + 1);
-    if !session_id.is_empty() {
-        let _ = app_db.set_session_model(&session_id, &model_id);
-    }
-    let recorder = {
-        let (app, session_id, model_id) = (app.clone(), session_id.clone(), model_id.clone());
-        crate::recorder::TurnRecorder::new(msg_idx, move |idx, role, blocks| {
-            if !session_id.is_empty() {
-                persist_llm_message(
-                    &app.state::<AppDb>(),
-                    &session_id,
-                    idx,
-                    role,
-                    &model_id,
-                    blocks,
-                );
-            }
-        })
-        .shared()
-    };
-    recorder
-        .lock()
-        .unwrap()
-        .prompt(&request.prompt, turn_context.as_deref());
-
-    log::info!(
-        "[AI] Starting stream: provider={}, has_db={}, history_len={}",
-        request.provider,
-        has_db,
-        db_messages.len()
-    );
-
-    // Agents keep the conversation themselves: resume the stored provider session when
-    // it is this provider's. Otherwise (first turn, provider switch, fork) start one and
-    // send the transcript. OpenAI-compatible endpoints get the full history every turn.
-    let provider = request.provider.as_str();
-    let stored_ref = if session_id.is_empty() {
-        None
-    } else {
-        app_db.provider_session_ref(&session_id).ok().flatten()
-    };
-    let mut resume: Option<&str> = stored_ref
-        .as_deref()
-        .and_then(|r| r.strip_prefix(provider)?.strip_prefix(':'))
-        .filter(|_| keeps_session(provider));
-
-    let cfg = ProviderConfig::new(
-        &request.provider,
-        &request.api_key,
-        &request.model,
-        &request.base_url,
-    );
-    let result = loop {
-        let turn = Turn {
-            system: &system_prompt,
-            prompt: &user_message,
-            history: &db_messages,
-            tools: has_db.then_some(ToolScope {
-                app: &app,
-                connection_id: &conn_id,
-                toolset: Toolset::Full,
-            }),
-            on_event: Some(&on_event),
-            recorder: Some(&recorder),
-            session: resume.map_or(Session::Start, Session::Resume),
-        };
-        match run(&cfg, &turn).await {
-            // A provider session that is gone (deleted, expired, from another install) fails
-            // before producing anything: start a fresh one with the transcript instead.
-            Err(e) if resume.is_some() && recorder.lock().unwrap().idle() => {
-                log::warn!(
-                    "[AI] Resuming the {} session failed ({}); starting fresh with the transcript",
-                    provider,
-                    e
-                );
-                resume = None;
-            }
-            other => break other,
-        }
-    };
-
-    recorder.lock().unwrap().flush();
-
-    match result {
-        Ok(reply) => {
-            if !session_id.is_empty() {
-                let r = reply.session.map(|id| format!("{}:{}", provider, id));
-                let _ = app_db.set_provider_session_ref(&session_id, r.as_deref());
-            }
-            let full_content = reply.text;
-            let sql = extract_sql_from_response(&full_content);
-            log::info!(
-                "[AI] Stream finished successfully ({} chars, sql={})",
-                full_content.len(),
-                sql.is_some()
-            );
-            if !session_id.is_empty() {
-                // Turn totals go on the turn's last assistant message.
-                let last = app_db.load_thread_messages(&session_id).ok().and_then(|m| {
-                    m.into_iter()
-                        .rev()
-                        .find(|m| m.idx > msg_idx && m.role == "assistant")
-                });
-                if let Some(m) = last {
-                    let _ =
-                        app_db.set_message_duration(&m.uid, started.elapsed().as_millis() as i64);
-                    let _ = app_db.update_message_usage(&m.uid, &reply.usage);
-                }
-            }
-
-            let _ = on_event.send(AiStreamEvent::Done {
-                content: full_content,
-                sql,
-            });
-            Ok(())
-        }
-        Err(e) => {
-            log::error!("[AI] Stream failed: {}", e);
-            let _ = on_event.send(AiStreamEvent::Error { message: e.clone() });
-            Err(e)
-        }
-    }
-}
-
 // ─── AI Quick Fix (non-streaming) ───
 
-pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixResponse, String> {
+pub async fn ai_quick_fix(
+    app: AppHandle,
+    request: AiQuickFixRequest,
+) -> Result<AiQuickFixResponse, String> {
     let db_name = request.db_type.label();
     let extra_rule = if request.db_type == DbKind::Sqlite {
         " Write valid SQLite SQL only — no ::type casts, no ILIKE, no INTERVAL, no schema-qualified table names."
@@ -211,6 +35,7 @@ pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixRespon
     );
 
     let response_text = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -250,6 +75,7 @@ pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixRespon
 // ─── AI Explain Plan ───
 
 pub async fn ai_explain_plan(
+    app: AppHandle,
     request: crate::types::AiExplainPlanRequest,
 ) -> Result<crate::types::AiExplainPlanResponse, String> {
     let system_prompt = format!(
@@ -275,6 +101,7 @@ pub async fn ai_explain_plan(
     );
 
     let response_text = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -305,15 +132,22 @@ pub async fn ai_explain_plan(
 
 // ─── AI Tab Naming (non-streaming) ───
 
-pub async fn ai_chat_title(request: AiChatTitleRequest) -> Result<String, String> {
-    let system_prompt = "You title chat conversations about a database. Given the user's first \
-         message, return ONLY a short title (2-6 words, no quotes, no trailing punctuation). \
-         Examples: 'Sales dashboard from report_demo', 'Slow orders query', 'Add index on users email'.";
-    let user_message = format!(
+pub(crate) const CHAT_TITLE_SYSTEM: &str = "You title chat conversations about a database. Given the user's first \
+     message, return ONLY a short title (2-6 words, no quotes, no trailing punctuation). \
+     Examples: 'Sales dashboard from report_demo', 'Slow orders query', 'Add index on users email'.";
+
+pub(crate) fn chat_title_prompt(message: &str) -> String {
+    format!(
         "Title this message:\n{}",
-        super::tools::truncate_utf8(&request.message, 4000)
-    );
+        super::tools::truncate_utf8(message, 4000)
+    )
+}
+
+pub async fn ai_chat_title(app: AppHandle, request: AiChatTitleRequest) -> Result<String, String> {
+    let system_prompt = CHAT_TITLE_SYSTEM;
+    let user_message = chat_title_prompt(&request.message);
     let name = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -332,7 +166,7 @@ pub async fn ai_chat_title(request: AiChatTitleRequest) -> Result<String, String
         .to_string())
 }
 
-pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
+pub async fn ai_tab_name(app: AppHandle, request: AiTabNameRequest) -> Result<String, String> {
     let system_prompt = "You name SQL queries. Given a SQL query, return ONLY a short title \
          (3-5 words, no quotes, no punctuation except spaces). Examples: \
          'Users by order count', 'Recent transactions', 'Product inventory summary'.";
@@ -340,6 +174,7 @@ pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
     let user_message = format!("Name this query:\n{}", request.sql);
 
     let name = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -408,25 +243,16 @@ pub async fn ai_generate_sql(
         &request.model,
         &request.base_url,
     );
-    let turn = Turn {
-        system: &system_prompt,
-        prompt: &user_message,
-        history: &[],
-        tools: Some(ToolScope {
-            app: &app,
-            connection_id: conn_id,
-            toolset: Toolset::Generate,
-        }),
-        on_event: None,
-        recorder: None,
-        session: Session::Ephemeral,
-    };
-    parse_generate_fallback(&run(&cfg, &turn).await?.text)
+    let tools = Some((conn_id.as_str(), Toolset::Generate));
+    parse_generate_fallback(&one_shot(&app, &cfg, &system_prompt, &user_message, tools).await?)
 }
 
 // ─── AI Inline Edit (for codemirror-ai) ───
 
-pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, String> {
+pub async fn ai_inline_edit(
+    app: AppHandle,
+    request: AiInlineEditRequest,
+) -> Result<String, String> {
     let db_name = request.db_type.label();
     let extra_rule = if request.db_type == DbKind::Sqlite {
         " Write valid SQLite SQL only — no ::type casts, no ILIKE, no INTERVAL, no schema-qualified table names."
@@ -452,6 +278,7 @@ pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, Stri
     );
 
     let result = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -475,20 +302,12 @@ pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, Stri
 
 /// Simple non-streaming AI call shared by quick-fix and tab-naming.
 pub(crate) async fn call_ai_simple(
+    app: &AppHandle,
     cfg: &ProviderConfig<'_>,
     system_prompt: &str,
     user_message: &str,
 ) -> Result<String, String> {
-    let turn = Turn {
-        system: system_prompt,
-        prompt: user_message,
-        history: &[],
-        tools: None,
-        on_event: None,
-        recorder: None,
-        session: Session::Ephemeral,
-    };
-    run(cfg, &turn).await.map(|r| r.text)
+    one_shot(app, cfg, system_prompt, user_message, None).await
 }
 
 pub(crate) fn extract_sql_from_response(text: &str) -> Option<String> {
@@ -547,20 +366,8 @@ pub async fn ai_resolve_filter(
         &request.model,
         &request.base_url,
     );
-    let turn = Turn {
-        system: &system_prompt,
-        prompt: &user_message,
-        history: &[],
-        tools: Some(ToolScope {
-            app: &app,
-            connection_id: conn_id,
-            toolset: Toolset::Filter,
-        }),
-        on_event: None,
-        recorder: None,
-        session: Session::Ephemeral,
-    };
-    parse_filter_fallback(&run(&cfg, &turn).await?.text)
+    let tools = Some((conn_id.as_str(), Toolset::Filter));
+    parse_filter_fallback(&one_shot(&app, &cfg, &system_prompt, &user_message, tools).await?)
 }
 
 pub(crate) fn parse_filter_fallback(text: &str) -> Result<AiFilterResponse, String> {
@@ -587,7 +394,10 @@ pub(crate) fn parse_filter_fallback(text: &str) -> Result<AiFilterResponse, Stri
 
 // ─── AI Ghost-Text Completion ───
 
-pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, String> {
+pub async fn ai_complete_sql(
+    app: AppHandle,
+    request: AiCompleteSqlRequest,
+) -> Result<String, String> {
     let db_name = request.db_type.label();
     let system_prompt = format!(
         "You are a {db_name} autocomplete engine. The user's cursor is at <CURSOR>. Return ONLY the \
@@ -600,6 +410,7 @@ pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, St
     let user_message = format!("{}<CURSOR>{}", request.prefix, request.suffix);
 
     let result = call_ai_simple(
+        &app,
         &ProviderConfig::new(
             &request.provider,
             &request.api_key,
@@ -625,6 +436,7 @@ pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, St
 // ─── AI Connection Troubleshooter ───
 
 pub async fn ai_troubleshoot_connection(
+    app: AppHandle,
     error: String,
     details: String,
     provider: String,
@@ -641,6 +453,7 @@ pub async fn ai_troubleshoot_connection(
         error, details
     );
     call_ai_simple(
+        &app,
         &ProviderConfig::new(&provider, &api_key, &model, &base_url),
         system_prompt,
         &user_message,

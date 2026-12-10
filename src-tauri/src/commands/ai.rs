@@ -15,25 +15,29 @@ pub async fn ai_assist_stream(
 }
 
 #[tauri::command]
-pub async fn ai_quick_fix(request: AiQuickFixRequest) -> Result<AiQuickFixResponse, String> {
-    crate::ai::ai_quick_fix(request).await
+pub async fn ai_quick_fix(
+    app: AppHandle,
+    request: AiQuickFixRequest,
+) -> Result<AiQuickFixResponse, String> {
+    crate::ai::ai_quick_fix(app, request).await
 }
 
 #[tauri::command]
 pub async fn ai_explain_plan(
+    app: AppHandle,
     request: AiExplainPlanRequest,
 ) -> Result<AiExplainPlanResponse, String> {
-    crate::ai::ai_explain_plan(request).await
+    crate::ai::ai_explain_plan(app, request).await
 }
 
 #[tauri::command]
-pub async fn ai_tab_name(request: AiTabNameRequest) -> Result<String, String> {
-    crate::ai::ai_tab_name(request).await
+pub async fn ai_tab_name(app: AppHandle, request: AiTabNameRequest) -> Result<String, String> {
+    crate::ai::ai_tab_name(app, request).await
 }
 
 #[tauri::command]
-pub async fn ai_chat_title(request: AiChatTitleRequest) -> Result<String, String> {
-    crate::ai::ai_chat_title(request).await
+pub async fn ai_chat_title(app: AppHandle, request: AiChatTitleRequest) -> Result<String, String> {
+    crate::ai::ai_chat_title(app, request).await
 }
 
 #[tauri::command]
@@ -46,8 +50,11 @@ pub async fn ai_generate_sql(
 }
 
 #[tauri::command]
-pub async fn ai_inline_edit(request: AiInlineEditRequest) -> Result<String, String> {
-    crate::ai::ai_inline_edit(request).await
+pub async fn ai_inline_edit(
+    app: AppHandle,
+    request: AiInlineEditRequest,
+) -> Result<String, String> {
+    crate::ai::ai_inline_edit(app, request).await
 }
 
 #[tauri::command]
@@ -60,12 +67,16 @@ pub async fn ai_resolve_filter(
 }
 
 #[tauri::command]
-pub async fn ai_complete_sql(request: AiCompleteSqlRequest) -> Result<String, String> {
-    crate::ai::ai_complete_sql(request).await
+pub async fn ai_complete_sql(
+    app: AppHandle,
+    request: AiCompleteSqlRequest,
+) -> Result<String, String> {
+    crate::ai::ai_complete_sql(app, request).await
 }
 
 #[tauri::command]
 pub async fn ai_troubleshoot_connection(
+    app: AppHandle,
     error: String,
     details: String,
     provider: String,
@@ -73,18 +84,21 @@ pub async fn ai_troubleshoot_connection(
     model: Option<String>,
     base_url: Option<String>,
 ) -> Result<String, String> {
-    crate::ai::ai_troubleshoot_connection(error, details, provider, api_key, model, base_url).await
+    crate::ai::ai_troubleshoot_connection(app, error, details, provider, api_key, model, base_url)
+        .await
 }
 
 // ─── AI provider status ───
 
 #[tauri::command]
 pub async fn provider_status(
+    ai: State<'_, crate::ai::Ai>,
     provider: String,
     api_key: Option<String>,
     base_url: Option<String>,
 ) -> Result<crate::ai::ProviderStatus, String> {
     Ok(crate::ai::provider_status(
+        &ai,
         &provider,
         api_key.as_deref().unwrap_or(""),
         base_url.as_deref().unwrap_or(""),

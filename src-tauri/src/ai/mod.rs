@@ -1,92 +1,44 @@
-//! AI providers behind one entry point, [`run`]. A provider is an id plus a
-//! [`Protocol`]; features build a [`Turn`] and never look at the provider.
+//! AI on saddler: the agent providers are built once in [`Ai`]; OpenAI-compatible
+//! endpoints are built per request from the user's settings. Features build a
+//! `TurnRequest` and never branch on the provider, only on its capabilities.
 
-mod acp;
-mod claude;
-mod codex;
+pub mod chat;
 mod features;
-mod openai;
+pub mod legacy;
+#[cfg(test)]
+mod live;
 mod prompts;
 pub mod tools;
 
+use std::sync::Arc;
+
+use saddler::error::classify;
+use saddler::mcp::Registration;
+use saddler::providers::acp::{builtin_agent, AcpConfig, AcpProvider};
+use saddler::providers::claude::{ClaudeConfig, ClaudeProvider};
+use saddler::providers::codex::{CodexConfig, CodexProvider};
+use saddler::providers::compatible::{
+    CompatibleApi, CompatibleConfig, CompatibleHarness, CompatibleProvider,
+};
+use saddler::session::Sessions;
+use saddler::store::sqlite::SqliteStore;
+use saddler::{
+    OutputSchema, Provider, ProviderError, ToolHost, ToolTransport, TurnContext, TurnRequest,
+    TurnResult,
+};
 use serde::Serialize;
-use tauri::ipc::Channel;
-use tauri::AppHandle;
-use tokio::process::{Child, Command};
+use tauri::{AppHandle, Manager};
+use tokio_util::sync::CancellationToken;
 
-use crate::app_db::{AppDb, LlmMessage, LlmMessageContent, LlmMessageWithContents};
-use crate::mcp_server::McpSession;
-use crate::recorder::SharedRecorder;
-use crate::types::{AiStreamEvent, TokenUsage};
-
+pub use chat::ai_assist_stream;
 pub use features::*;
-use tools::{truncate_utf8, Toolset};
+use tools::{SelektTools, Toolset};
 
-pub enum Protocol {
-    /// Claude Code's `-p --output-format stream-json`.
-    ClaudeStreamJson,
-    /// `codex exec --json`.
-    Codex,
-    /// Agent Client Protocol over stdio, started with these arguments.
-    Acp(&'static [&'static str]),
-    /// OpenAI-compatible `/chat/completions` over HTTP.
-    OpenAi,
-}
+/// The provider id of OpenAI-compatible endpoints; their config comes with each request.
+pub const COMPATIBLE: &str = "openai";
 
-pub struct Provider {
-    pub id: &'static str,
-    pub bin: &'static str,
-    pub login: &'static str,
-    pub protocol: Protocol,
-}
-
-pub const PROVIDERS: &[Provider] = &[
-    Provider {
-        id: "claude-cli",
-        bin: "claude",
-        login: "claude auth login",
-        protocol: Protocol::ClaudeStreamJson,
-    },
-    Provider {
-        id: "codex",
-        bin: "codex",
-        login: "codex login",
-        protocol: Protocol::Codex,
-    },
-    Provider {
-        id: "opencode",
-        bin: "opencode",
-        login: "opencode auth login",
-        protocol: Protocol::Acp(&["acp"]),
-    },
-    Provider {
-        id: "antigravity",
-        bin: "agy",
-        login: "agy",
-        protocol: Protocol::Acp(&["acp"]),
-    },
-    Provider {
-        id: "grok",
-        bin: "grok",
-        login: "grok login",
-        protocol: Protocol::Acp(&["agent", "stdio"]),
-    },
-    Provider {
-        id: "openai",
-        bin: "",
-        login: "",
-        protocol: Protocol::OpenAi,
-    },
-];
-
-pub fn provider(id: &str) -> Option<&'static Provider> {
-    PROVIDERS.iter().find(|p| p.id == id)
-}
-
-/// The provider for `id`; unknown ids are OpenAI-compatible endpoints.
-pub fn resolve(id: &str) -> &'static Provider {
-    provider(id).unwrap_or_else(|| provider("openai").expect("openai provider"))
-}
+/// Table prefix of saddler's session store inside Selekt's database.
+pub const STORE_PREFIX: &str = "saddler_";
 
 pub struct ProviderConfig<'a> {
     pub provider: &'a str,
@@ -112,137 +64,224 @@ impl<'a> ProviderConfig<'a> {
     }
 }
 
-/// Database tools exposed to a turn.
-pub struct ToolScope<'a> {
-    pub app: &'a AppHandle,
-    pub connection_id: &'a str,
-    pub toolset: Toolset,
-}
+/// A turn's tools: what it may call, and who runs the calls.
+pub type Tools = (Toolset, Arc<dyn ToolHost>);
 
-/// Which provider-side session a turn runs in. Only agents keep one;
-/// OpenAI-compatible endpoints get the full history every turn.
-#[derive(Debug, Clone, Copy)]
-pub enum Session<'a> {
-    /// A one-off call nothing will resume (titles, SQL generation).
-    Ephemeral,
-    /// A new session the next turn can resume.
-    Start,
-    /// Continue this provider session id.
-    Resume(&'a str),
-}
-
-pub struct Turn<'a> {
-    pub system: &'a str,
-    pub prompt: &'a str,
-    pub history: &'a [LlmMessageWithContents],
-    pub tools: Option<ToolScope<'a>>,
-    /// Streams deltas, tool calls and UI actions when set.
-    pub on_event: Option<&'a Channel<AiStreamEvent>>,
-    /// Records the turn into the chat when set.
-    pub recorder: Option<&'a SharedRecorder>,
-    pub session: Session<'a>,
-}
-
-pub struct Reply {
-    pub text: String,
-    pub usage: TokenUsage,
-    /// The provider session id to resume next turn (`None` for ephemeral turns
-    /// and OpenAI-compatible endpoints).
-    pub session: Option<String>,
-}
-
-/// True for providers that keep the conversation themselves and can resume it.
-pub fn keeps_session(id: &str) -> bool {
-    !matches!(resolve(id).protocol, Protocol::OpenAi)
-}
-
-/// Run one turn. For toolsets with a [`Finish`], the reply text is the answer as JSON.
-pub async fn run(cfg: &ProviderConfig<'_>, turn: &Turn<'_>) -> Result<Reply, String> {
-    let p = resolve(cfg.provider);
-    if let Protocol::OpenAi = p.protocol {
-        return openai::run(cfg, turn).await;
-    }
-    let path = find_binary(p.bin)
-        .ok_or_else(|| format!("`{}` not found. Install it, then run `{}`.", p.bin, p.login))?;
-    log::info!(
-        "[AI] {} ({}) model={:?} tools={:?}",
-        p.id,
-        path,
-        cfg.model,
-        turn.tools.as_ref().map(|s| s.toolset)
-    );
-    // Claude Code's stream carries its tool calls; other agents' calls are recorded
-    // by the MCP server.
-    let mcp_recorder = match p.protocol {
-        Protocol::ClaudeStreamJson => None,
-        _ => turn.recorder.cloned(),
+/// Selekt's tools on `connection_id`; UI actions go to `ui`.
+pub fn selekt_tools(
+    app: &AppHandle,
+    connection_id: &str,
+    toolset: Toolset,
+    ui: Option<tauri::ipc::Channel<crate::types::AiStreamEvent>>,
+) -> Tools {
+    let host = SelektTools {
+        app: app.clone(),
+        connection_id: connection_id.into(),
+        toolset,
+        ui,
     };
-    let mcp = match &turn.tools {
-        Some(s) => Some(
-            McpSession::open(
-                s.app,
-                s.connection_id,
-                s.toolset,
-                turn.on_event,
-                mcp_recorder,
-            )
-            .await,
-        ),
-        None => None,
-    };
-    let url = mcp.as_ref().map(|m| m.url.as_str());
-    let prompt = agent_prompt(turn);
-    let result = match p.protocol {
-        Protocol::ClaudeStreamJson => {
-            claude::run(&path, cfg.model, turn, &prompt, mcp.as_ref()).await
+    (toolset, Arc::new(host))
+}
+
+/// The agent providers, the MCP server their turns reach Selekt's tools on, and the
+/// chat sessions.
+pub struct Ai {
+    agents: Vec<Arc<dyn Provider>>,
+    mcp: saddler::mcp::Server,
+    pub sessions: Sessions,
+}
+
+impl Ai {
+    /// `data_dir` holds Codex's home and the ACP agents' caches; `conn` is Selekt's
+    /// database, which also holds the chat transcripts.
+    pub async fn start(
+        data_dir: &std::path::Path,
+        conn: Arc<std::sync::Mutex<rusqlite::Connection>>,
+    ) -> Result<Self, String> {
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let claude = ClaudeProvider::new(ClaudeConfig {
+            projects_dir: home.join(".claude/projects"),
+            replace_system_prompt: true,
+            turn_pid_dir: data_dir.join("claude-turns"),
+            ..Default::default()
+        });
+        claude.reap_stale_turns().await;
+        let mut agents: Vec<Arc<dyn Provider>> = vec![
+            Arc::new(claude),
+            Arc::new(CodexProvider::new(CodexConfig {
+                home: data_dir.join("codex-home"),
+                ..Default::default()
+            })),
+        ];
+        for id in ["opencode", "antigravity", "grok"] {
+            agents.push(Arc::new(AcpProvider::new(AcpConfig {
+                agent: builtin_agent(id).ok_or_else(|| format!("unknown ACP agent {id}"))?,
+                cache_dir: Some(data_dir.join("acp")),
+                idle_timeout: Some(std::time::Duration::from_secs(600)),
+                ..Default::default()
+            })));
         }
-        Protocol::Codex => {
-            codex::run(
-                &path,
-                cfg.model,
-                turn.system,
-                &prompt,
-                url,
-                turn.on_event,
-                turn.session,
-                turn.recorder,
-            )
+        let store = SqliteStore::open(conn, STORE_PREFIX)
             .await
-        }
-        Protocol::Acp(args) => {
-            acp::run(
-                p,
-                &path,
-                args,
-                cfg.model,
-                turn.system,
-                &prompt,
-                url,
-                turn.on_event,
-                turn.session,
-                turn.recorder,
-            )
-            .await
-        }
-        Protocol::OpenAi => unreachable!("handled above"),
-    };
-    if let Some(m) = mcp {
-        m.close().await;
+            .map_err(|e| e.to_string())?;
+        let mcp = saddler::mcp::Server::new();
+        mcp.start().await.map_err(|e| e.to_string())?;
+        log::info!("[MCP] Server listening on port {}", mcp.port());
+        Ok(Self {
+            agents,
+            mcp,
+            sessions: Sessions::new(Arc::new(store)),
+        })
     }
-    result
+
+    pub fn agent(&self, id: &str) -> Option<Arc<dyn Provider>> {
+        let id = if id == "claude-cli" {
+            "claude-code"
+        } else {
+            id
+        };
+        self.agents.iter().find(|p| p.id() == id).cloned()
+    }
+
+    /// The provider for `cfg`. Unknown ids are OpenAI-compatible endpoints.
+    pub fn provider(&self, cfg: &ProviderConfig) -> Arc<dyn Provider> {
+        self.agent(cfg.provider)
+            .unwrap_or_else(|| Arc::new(compatible(cfg.api_key, cfg.base_url)))
+    }
+
+    /// `req` set up for `provider` in Selekt's agent dir, limited to `tools` (none when
+    /// unset). Keep the registration until the turn ends.
+    pub fn prepare(
+        &self,
+        provider: &dyn Provider,
+        mut req: TurnRequest,
+        tools: Option<Tools>,
+        cx: &mut TurnContext,
+    ) -> (TurnRequest, Option<Registration>) {
+        let in_process = provider.caps().tool_transport == ToolTransport::InProcess;
+        req.cwd = work_dir();
+        if !in_process {
+            // No built-in tools (Bash, Read, ...): only Selekt's.
+            req.tools = Some(String::new());
+        }
+        req.allowed_tools = Some(tools.as_ref().map_or_else(Vec::new, |(t, _)| t.allowed()));
+        let Some((_, host)) = tools else {
+            return (req, None);
+        };
+        if in_process {
+            cx.tools = Some(host);
+            return (req, None);
+        }
+        let (mcp, reg) = self
+            .mcp
+            .register(tools::SERVER, host, req.allowed_tools.clone(), None);
+        req.host_mcp = Some(mcp);
+        (req, Some(reg))
+    }
 }
 
-/// A resumed agent session already holds the history; a new one gets the
-/// transcript inline. Agents are asked for JSON when the toolset's answer tool
-/// is not theirs to call.
-fn agent_prompt(turn: &Turn) -> String {
-    let mut prompt = turn.prompt.to_string();
-    if let Some(f) = turn.tools.as_ref().and_then(|s| s.toolset.finish()) {
-        prompt = format!("{}\n\n{}", prompt, f.text_hint);
+/// An OpenAI-compatible `/chat/completions` endpoint.
+fn compatible(api_key: &str, base_url: Option<&str>) -> CompatibleHarness {
+    CompatibleHarness::new(CompatibleConfig {
+        provider: CompatibleProvider {
+            id: COMPATIBLE.into(),
+            name: "OpenAI-compatible".into(),
+            base_url: base_url.unwrap_or("https://api.openai.com").trim().into(),
+            api_key: api_key.trim().into(),
+            api: CompatibleApi::ChatCompletions,
+            ..Default::default()
+        },
+    })
+}
+
+/// Empty scratch dir the agents run in, so they never see a real project.
+fn work_dir() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join("selekt-agent");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+/// A turn's outcome, or the message to show when it failed. Running out of turns is
+/// not a failure: the result carries what was done.
+pub fn outcome(r: Result<TurnResult, ProviderError>) -> Result<TurnResult, String> {
+    match r {
+        Ok(r) if !r.is_error || r.subtype == "error_max_turns" => Ok(r),
+        Ok(r) => Err(classify(None, &r).0),
+        Err(e) => Err(classify(Some(&e), &e.partial).0),
     }
-    match turn.session {
-        Session::Resume(_) => prompt,
-        _ => with_transcript(turn.history, &prompt),
+}
+
+/// One turn nothing resumes (titles, fixes, SQL generation). With `tools`, Selekt's
+/// tools on that connection; a toolset with a [`tools::Finish`] answers as JSON text.
+pub async fn one_shot(
+    app: &AppHandle,
+    cfg: &ProviderConfig<'_>,
+    system: &str,
+    prompt: &str,
+    tools: Option<(&str, Toolset)>,
+) -> Result<String, String> {
+    let tools =
+        tools.map(|(connection_id, toolset)| selekt_tools(app, connection_id, toolset, None));
+    app.state::<Ai>().one_shot(cfg, system, prompt, tools).await
+}
+
+impl Ai {
+    pub async fn one_shot(
+        &self,
+        cfg: &ProviderConfig<'_>,
+        system: &str,
+        prompt: &str,
+        tools: Option<Tools>,
+    ) -> Result<String, String> {
+        let provider = self.provider(cfg);
+        let finish = tools.as_ref().and_then(|(t, _)| t.finish());
+        let req = one_shot_request(&*provider, cfg, system, prompt, finish);
+        let mut cx = TurnContext::new(CancellationToken::new(), Arc::new(|_| {}));
+        let (req, _registration) = self.prepare(&*provider, req, tools, &mut cx);
+        log::info!("[AI] one-shot {} model={:?}", provider.id(), req.model);
+        let r = outcome(provider.run_turn(req, cx).await)?;
+        one_shot_answer(r, finish)
+    }
+}
+
+/// Asks for the answer as structured output where the provider has it, else as JSON
+/// text.
+fn one_shot_request(
+    provider: &dyn Provider,
+    cfg: &ProviderConfig,
+    system: &str,
+    prompt: &str,
+    finish: Option<&tools::Finish>,
+) -> TurnRequest {
+    let model = cfg.model.unwrap_or_default();
+    let mut req = TurnRequest {
+        model: model.into(),
+        flags: provider.oneshot_flags(model),
+        system_prompt: system.into(),
+        prompt: prompt.into(),
+        ephemeral: true,
+        skip_thinking: finish.is_none(),
+        ..Default::default()
+    };
+    if let Some(f) = finish {
+        req.max_turns = 10;
+        if provider.caps().structured_output {
+            req.output_schema = Some(OutputSchema {
+                name: f.tool.name.into(),
+                schema: f.tool.schema(),
+            });
+        } else {
+            req.prompt = format!("{prompt}\n\n{}", f.text_hint);
+        }
+    }
+    req
+}
+
+fn one_shot_answer(r: TurnResult, finish: Option<&tools::Finish>) -> Result<String, String> {
+    match (finish, r.structured_output) {
+        (Some(f), _) if r.subtype == "error_max_turns" => Err(f.exhausted.into()),
+        (_, Some(answer)) => Ok(answer.to_string()),
+        _ => Ok(r.text),
     }
 }
 
@@ -265,364 +304,148 @@ pub struct AgentModel {
     pub label: String,
 }
 
-impl AgentModel {
-    fn new(value: &str, label: &str) -> Self {
-        AgentModel {
-            value: value.into(),
-            label: label.into(),
-        }
-    }
-}
-
 /// Install state, sign-in and model list for one provider. `api_key` and
 /// `base_url` only apply to the OpenAI-compatible provider.
-pub async fn provider_status(id: &str, api_key: &str, base_url: &str) -> ProviderStatus {
-    let Some(p) = provider(id) else {
-        return ProviderStatus {
-            detail: Some(format!("Unknown provider {}", id)),
-            ..Default::default()
-        };
-    };
-    if let Protocol::OpenAi = p.protocol {
-        return openai::status(api_key, base_url).await;
-    }
-    let mut st = ProviderStatus {
-        login: p.login.into(),
-        ..Default::default()
-    };
-    let Some(path) = find_binary(p.bin) else {
-        return st;
-    };
-    st.installed = true;
-    st.path = Some(path.clone());
-    let signed_out = || format!("Not signed in. Run `{}` in a terminal.", p.login);
-    let result = match p.protocol {
-        Protocol::ClaudeStreamJson => claude::status(&path, signed_out).await,
-        Protocol::Codex => codex::status(&path, signed_out).await.map(|m| (None, m)),
-        Protocol::Acp(args) => acp::models(p, &path, args).await.map(|m| (None, m)),
-        Protocol::OpenAi => unreachable!("handled above"),
-    };
-    match result {
-        Ok((detail, models)) => {
-            st.connected = true;
-            st.detail = detail;
-            st.models = models;
-        }
-        Err(e) => st.detail = Some(e),
-    }
-    st
-}
-
-// ─── Agent processes ───
-
-/// Resolve a CLI binary. GUI apps on macOS start with a minimal PATH, so the
-/// usual per-user install dirs are checked after PATH.
-pub fn find_binary(bin: &str) -> Option<String> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let path = std::env::var("PATH").unwrap_or_default();
-    let extra = [
-        ".local/bin",
-        ".opencode/bin",
-        ".grok/bin",
-        ".claude/local",
-        ".bun/bin",
-        ".npm-global/bin",
-        ".volta/bin",
-        "bin",
-    ];
-    std::env::split_paths(&path)
-        .chain(extra.iter().map(|d| std::path::Path::new(&home).join(d)))
-        .chain(["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from))
-        .map(|d| d.join(bin))
-        .find(|p| p.is_file())
-        .map(|p| p.to_string_lossy().into_owned())
-}
-
-/// Empty scratch dir the agents run in, so they never see a real project. Claude Code
-/// and Codex file their sessions under it, so resumes must run here too.
-fn work_dir() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join("selekt-agent");
-    let _ = std::fs::create_dir_all(&dir);
-    dir
-}
-
-fn spawn(mut cmd: Command, stdin: std::process::Stdio) -> Result<Child, String> {
-    cmd.current_dir(work_dir())
-        .stdin(stdin)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("Failed to start agent: {}", e))
-}
-
-fn drain_stderr(child: &mut Child) -> tokio::task::JoinHandle<String> {
-    let stderr = child.stderr.take();
-    tokio::spawn(async move {
-        let mut buf = String::new();
-        if let Some(mut s) = stderr {
-            use tokio::io::AsyncReadExt;
-            let _ = s.read_to_string(&mut buf).await;
-        }
-        buf
-    })
-}
-
-async fn output(path: &str, args: &[&str]) -> Result<std::process::Output, String> {
-    let fut = Command::new(path)
-        .args(args)
-        .current_dir(work_dir())
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    tokio::time::timeout(std::time::Duration::from_secs(20), fut)
-        .await
-        .map_err(|_| "Timed out".to_string())?
-        .map_err(|e| e.to_string())
-}
-
-pub(crate) fn send(on_event: Option<&Channel<AiStreamEvent>>, ev: AiStreamEvent) {
-    if let Some(ch) = on_event {
-        let _ = ch.send(ev);
-    }
-}
-
-/// Convert loaded LLM thread messages into XML format for Claude CLI.
-pub(crate) fn history_to_claude_cli_xml(messages: &[LlmMessageWithContents]) -> String {
-    if messages.is_empty() {
-        return String::new();
-    }
-    let mut parts = vec![
-        "This conversation started earlier; continue from the history below. Do not re-greet."
-            .to_string(),
-        "<conversation_history>".to_string(),
-    ];
-    for msg in messages {
-        parts.push(format!("<message role=\"{}\">", msg.role));
-        for c in &msg.contents {
-            let parsed: serde_json::Value = serde_json::from_str(&c.content).unwrap_or_default();
-            match c.content_type.as_str() {
-                "text" => {
-                    if let Some(t) = parsed["text"].as_str() {
-                        parts.push(t.to_string());
-                    }
-                }
-                "tool_use" => {
-                    let name = parsed["name"].as_str().unwrap_or("?");
-                    let input = &parsed["input"];
-                    parts.push(format!("[Tool call: {} — {}]", name, input));
-                }
-                "tool_result" => {
-                    let content = parsed["content"].as_str().unwrap_or("");
-                    parts.push(format!("[Tool result: {}]", truncate_utf8(content, 500)));
-                }
-                _ => {}
+pub async fn provider_status(ai: &Ai, id: &str, api_key: &str, base_url: &str) -> ProviderStatus {
+    let base_url = Some(base_url).filter(|b| !b.trim().is_empty());
+    let provider = match ai.agent(id) {
+        Some(p) => p,
+        None if id != COMPATIBLE => {
+            return ProviderStatus {
+                detail: Some(format!("Unknown provider {id}")),
+                ..Default::default()
             }
         }
-        parts.push("</message>".to_string());
-    }
-    parts.push("</conversation_history>".to_string());
-    parts.join("\n")
-}
-
-/// The new message for a fresh provider session: the chat so far, then the message.
-/// A provider switch, a fork, or a lost provider session all land here.
-pub(crate) fn with_transcript(messages: &[LlmMessageWithContents], user_message: &str) -> String {
-    let history = history_to_claude_cli_xml(messages);
-    if history.is_empty() {
-        user_message.to_string()
-    } else {
-        format!("{}\n\n{}", history, user_message)
-    }
-}
-
-/// Helper to persist a message with content blocks to the app DB.
-pub(crate) fn persist_llm_message(
-    app_db: &AppDb,
-    session_id: &str,
-    idx: i64,
-    role: &str,
-    model_id: &str,
-    contents: &[(String, serde_json::Value)], // (type, content_json)
-) -> String {
-    let uid = uuid::Uuid::now_v7().to_string();
-    let msg = LlmMessage {
-        uid: uid.clone(),
-        session_id: session_id.to_string(),
-        idx,
-        role: role.to_string(),
-        model_id: model_id.to_string(),
-        input_tokens: 0,
-        output_tokens: 0,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: 0,
-        created_at: String::new(),
+        None if api_key.trim().is_empty() && base_url.is_none() => {
+            return ProviderStatus {
+                installed: true,
+                detail: Some("Add an API key or base URL".into()),
+                ..Default::default()
+            }
+        }
+        None => Arc::new(compatible(api_key, base_url)),
     };
-    let content_rows: Vec<LlmMessageContent> = contents
-        .iter()
-        .enumerate()
-        .map(|(i, (ctype, cjson))| LlmMessageContent {
-            uid: uuid::Uuid::now_v7().to_string(),
-            message_uid: uid.clone(),
-            idx: i as i64,
-            content_type: ctype.clone(),
-            content: cjson.to_string(),
-        })
-        .collect();
-    if let Err(e) = app_db.save_llm_message(&msg, &content_rows) {
-        log::error!("[AI] Failed to persist message: {}", e);
+    let st = provider.status().await;
+    let mut out = ProviderStatus {
+        installed: st.installed,
+        connected: st.authenticated,
+        path: Some(st.path).filter(|p| !p.is_empty()),
+        detail: [st.error, st.account, st.email, st.login_method]
+            .into_iter()
+            .find(|s| !s.trim().is_empty()),
+        login: st.login_hint,
+        models: Vec::new(),
+    };
+    if !out.connected {
+        if !out.login.is_empty() {
+            let why = out.detail.take().unwrap_or_else(|| "Not signed in".into());
+            out.detail = Some(format!(
+                "{}. Run `{}` in a terminal.",
+                why.trim_end_matches('.'),
+                out.login
+            ));
+        }
+        return out;
     }
-    uid
+    match provider.models().await {
+        Ok(models) => {
+            let prefix = format!("{}/", provider.id());
+            out.models = models
+                .into_iter()
+                .map(|m| AgentModel {
+                    value: m
+                        .model_ref
+                        .strip_prefix(&prefix)
+                        .unwrap_or(&m.model_ref)
+                        .to_string(),
+                    label: m.label,
+                })
+                .collect();
+        }
+        Err(e) => out.detail = Some(e.message),
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use saddler::testing::ScriptedProvider;
 
     #[test]
-    fn provider_ids_resolve() {
-        for id in [
-            "claude-cli",
-            "codex",
-            "opencode",
-            "antigravity",
-            "grok",
-            "openai",
-        ] {
-            assert_eq!(resolve(id).id, id);
-        }
-        assert!(matches!(
-            resolve("claude-cli").protocol,
-            Protocol::ClaudeStreamJson
-        ));
-        assert!(matches!(resolve("codex").protocol, Protocol::Codex));
-        assert!(matches!(
-            resolve("opencode").protocol,
-            Protocol::Acp(["acp"])
-        ));
-        assert!(matches!(
-            resolve("grok").protocol,
-            Protocol::Acp(["agent", "stdio"])
-        ));
-        assert!(matches!(resolve("openai").protocol, Protocol::OpenAi));
-        for unknown in ["", "anthropic", "ollama"] {
-            assert_eq!(resolve(unknown).id, "openai");
-            assert!(provider(unknown).is_none());
+    fn compatible_endpoints_take_the_base_url_as_given() {
+        let p = compatible(" sk ", None);
+        assert_eq!(p.id(), "openai");
+        assert_eq!(p.config().base_url, "https://api.openai.com");
+        assert_eq!(p.config().api_key, "sk");
+        let gemini = "https://generativelanguage.googleapis.com/v1beta/openai";
+        assert_eq!(compatible("", Some(gemini)).config().base_url, gemini);
+    }
+
+    fn cfg<'a>() -> ProviderConfig<'a> {
+        ProviderConfig {
+            provider: "x",
+            api_key: "",
+            model: Some("m"),
+            base_url: None,
         }
     }
 
-    /// `cargo test live_provider_statuses -- --ignored --nocapture`
-    #[tokio::test]
-    #[ignore]
-    async fn live_provider_statuses() {
-        for p in PROVIDERS {
-            let st = provider_status(p.id, "", "").await;
-            let first: Vec<&str> = st.models.iter().take(3).map(|m| m.value.as_str()).collect();
-            println!(
-                "{}: installed={} connected={} detail={:?} models={} {:?}",
-                p.id,
-                st.installed,
-                st.connected,
-                st.detail,
-                st.models.len(),
-                first
-            );
-        }
-    }
+    #[test]
+    fn structured_answers_and_the_json_text_fallback() {
+        let generate = Toolset::Generate.finish();
+        let schema_turn = ScriptedProvider::new(vec![]).imitating(Arc::new(compatible("", None)));
+        let req = one_shot_request(&schema_turn, &cfg(), "sys", "count users", generate);
+        assert_eq!(req.output_schema.as_ref().unwrap().name, "resolve_query");
+        assert_eq!(req.prompt, "count users");
+        assert!(req.ephemeral && !req.skip_thinking && req.max_turns > 0);
 
-    /// Live check against the installed Codex and ACP agents (needs sign-in and network):
-    /// `SELEKT_TEST_MCP=http://127.0.0.1:47811/mcp cargo test live_agents -- --ignored --nocapture`
-    /// with an MCP server exposing `list_tables` at that URL. `SELEKT_TEST_AGENT` and
-    /// `SELEKT_TEST_MODEL` narrow the run to one agent and model.
-    #[tokio::test]
-    #[ignore]
-    async fn live_agents() {
-        let mcp = std::env::var("SELEKT_TEST_MCP").ok();
-        let only = std::env::var("SELEKT_TEST_AGENT").ok();
-        let model = std::env::var("SELEKT_TEST_MODEL").ok();
-        let prompt = if mcp.is_some() {
-            "Call the list_tables tool once and reply with the table names only."
-        } else {
-            "Reply with exactly: pong"
+        let acp = AcpProvider::new(AcpConfig {
+            agent: builtin_agent("opencode").unwrap(),
+            ..Default::default()
+        });
+        let req = one_shot_request(&acp, &cfg(), "sys", "count users", generate);
+        assert!(req.output_schema.is_none(), "ACP has no structured output");
+        assert!(req.prompt.starts_with("count users\n\n") && req.prompt.contains("JSON object"));
+
+        let answer = serde_json::json!({"sql": "select 1", "explanation": "one"});
+        let structured = TurnResult {
+            structured_output: Some(answer.clone()),
+            ..Default::default()
         };
-        for p in PROVIDERS {
-            let Some(path) =
-                find_binary(p.bin).filter(|_| only.as_deref().is_none_or(|o| o == p.id))
-            else {
-                continue;
-            };
-            let turn = |prompt: &str, resume: Option<&str>, rec: Option<&SharedRecorder>| {
-                let (path, model, mcp, prompt) =
-                    (path.clone(), model.clone(), mcp.clone(), prompt.to_string());
-                let (resume, rec) = (resume.map(str::to_string), rec.cloned());
-                async move {
-                    let (model, mcp, rec) = (model.as_deref(), mcp.as_deref(), rec.as_ref());
-                    let session = resume.as_deref().map_or(Session::Start, Session::Resume);
-                    match p.protocol {
-                        Protocol::Codex => Some(
-                            codex::run(&path, model, "Be terse.", &prompt, mcp, None, session, rec)
-                                .await,
-                        ),
-                        Protocol::Acp(args) => Some(
-                            acp::run(
-                                p,
-                                &path,
-                                args,
-                                model,
-                                "Be terse.",
-                                &prompt,
-                                mcp,
-                                None,
-                                session,
-                                rec,
-                            )
-                            .await,
-                        ),
-                        Protocol::ClaudeStreamJson | Protocol::OpenAi => None,
-                    }
-                }
-            };
-            let log: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
-            let sink = log.clone();
-            let rec = crate::recorder::TurnRecorder::new(0, move |_, role, blocks| {
-                sink.lock().unwrap().push(format!(
-                    "{role}: {}",
-                    serde_json::to_string(blocks).unwrap()
-                ));
-            })
-            .shared();
-            let Some(first) = turn(prompt, None, Some(&rec)).await else {
-                continue;
-            };
-            rec.lock().unwrap().flush();
-            println!("{} recorded: {:?}", p.id, log.lock().unwrap());
-            let first = match first {
-                Ok(r) => r,
-                Err(e) => {
-                    println!("{}: {e}", p.id);
-                    continue;
-                }
-            };
-            println!(
-                "{}: {:?} {:?} session={:?}",
-                p.id, first.text, first.usage, first.session
-            );
-            let Some(sid) = first.session.as_deref() else {
-                continue;
-            };
-            let again = turn("What exactly did you reply last time?", Some(sid), None)
-                .await
-                .unwrap();
-            println!(
-                "{} resumed: {:?}",
-                p.id,
-                again.map(|r| (r.text, r.usage, r.session))
-            );
-            let gone = turn("hi", Some("00000000-0000-7000-8000-000000000000"), None)
-                .await
-                .unwrap();
-            println!("{} missing session: {:?}", p.id, gone.map(|r| r.text));
-        }
+        let text = one_shot_answer(structured, generate).unwrap();
+        assert_eq!(parse_generate_fallback(&text).unwrap().sql, "select 1");
+        let fenced = TurnResult {
+            text: format!("```json\n{answer}\n```"),
+            ..Default::default()
+        };
+        let text = one_shot_answer(fenced, generate).unwrap();
+        assert_eq!(parse_generate_fallback(&text).unwrap().sql, "select 1");
+
+        let exhausted = TurnResult {
+            subtype: "error_max_turns".into(),
+            is_error: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            one_shot_answer(outcome(Ok(exhausted)).unwrap(), generate),
+            Err("Query generation exceeded maximum rounds".into())
+        );
+        let title = one_shot_request(&acp, &cfg(), "sys", "title", None);
+        assert!(title.skip_thinking && title.output_schema.is_none() && title.prompt == "title");
+    }
+
+    #[test]
+    fn failed_turns_become_messages() {
+        let r = TurnResult {
+            is_error: true,
+            subtype: "error_during_execution".into(),
+            text: "boom".into(),
+            ..Default::default()
+        };
+        assert!(outcome(Ok(r)).unwrap_err().contains("boom"));
+        let e = ProviderError::failed("no route");
+        assert!(outcome(Err(e)).unwrap_err().contains("no route"));
     }
 
     fn request(schema: &str, table: Option<&str>) -> crate::types::AiRequest {
@@ -637,7 +460,7 @@ mod tests {
             active_schema: Some(schema.into()),
             session_id: None,
             connection_id: None,
-            provider: "claude-cli".into(),
+            provider: "claude-code".into(),
             api_key: String::new(),
             model: None,
             base_url: None,
@@ -647,7 +470,14 @@ mod tests {
 
     #[test]
     fn system_prompt_ignores_what_the_user_is_viewing() {
-        use prompts::{build_ai_prompts, with_context};
+        use prompts::{build_ai_prompts, context_block};
+        let with_context = |prompt: &str, ctx: Option<&str>| {
+            TurnRequest {
+                turn_append_prompt: context_block(ctx),
+                ..Default::default()
+            }
+            .with_turn_context(prompt)
+        };
         let (sys_a, ctx_a) = build_ai_prompts(
             &request("public", Some("users")),
             Some("CREATE TABLE users ()"),
@@ -666,78 +496,6 @@ mod tests {
         assert!(
             user_b.contains("Selected schema: sales\n\nViewing: content\n\n"),
             "{user_b}"
-        );
-    }
-
-    #[test]
-    fn recorded_turn_replays_as_sent() {
-        use prompts::with_context;
-        let db = std::sync::Arc::new(AppDb::open(std::path::Path::new(":memory:")).unwrap());
-        db.save_connection(&crate::app_db::StoredConnection {
-            id: "c".into(),
-            name: "n".into(),
-            host: String::new(),
-            port: 5432,
-            database: String::new(),
-            username: String::new(),
-            ssl_mode: "prefer".into(),
-            color: None,
-            db_type: Default::default(),
-            file_path: None,
-            ssh_config: None,
-        })
-        .unwrap();
-        db.create_session("s", "c", None).unwrap();
-        let sink_db = db.clone();
-        let mut r = crate::recorder::TurnRecorder::new(0, move |idx, role, blocks| {
-            persist_llm_message(&sink_db, "s", idx, role, "openai/m", blocks);
-        });
-        r.prompt("count users", Some("Selected schema: public"));
-        r.thinking("plan");
-        r.text("Checking.");
-        r.tool_use(
-            "call_1",
-            "run_sql",
-            serde_json::json!({"sql": "select count(*) from users"}),
-        );
-        r.tool_result("call_1", "42", false);
-        r.text("There are 42 users.");
-        drop(r);
-
-        let rows = db.load_thread_messages("s").unwrap();
-        let kinds: Vec<Vec<&str>> = rows
-            .iter()
-            .map(|m| m.contents.iter().map(|c| c.content_type.as_str()).collect())
-            .collect();
-        assert_eq!(
-            kinds,
-            [
-                vec!["text", "context"],
-                vec!["thinking", "text", "tool_use"],
-                vec!["tool_result"],
-                vec!["text"]
-            ]
-        );
-
-        let openai = openai::history_to_openai(&rows);
-        assert_eq!(
-            openai[0]["content"],
-            with_context("count users", Some("Selected schema: public"))
-        );
-        assert_eq!(openai[1]["content"], "Checking.");
-        assert_eq!(openai[1]["tool_calls"][0]["id"], "call_1");
-        assert_eq!(
-            openai[2],
-            serde_json::json!({"role": "tool", "tool_call_id": "call_1", "content": "42"})
-        );
-        assert_eq!(openai[3]["content"], "There are 42 users.");
-        assert_eq!(openai.len(), 4);
-
-        let transcript = with_transcript(&rows, "next");
-        assert!(transcript.contains("count users") && transcript.contains("[Tool result: 42]"));
-        assert!(
-            !transcript.contains("plan") && !transcript.contains("Selected schema"),
-            "no thinking or stale context"
         );
     }
 }
