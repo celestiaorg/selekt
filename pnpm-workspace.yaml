@@ -2,3 +2,6 @@ packages:
   - "."
   - "src-web"
   - "src-docs"
+
+overrides:
+  toml: ^5.0.1
