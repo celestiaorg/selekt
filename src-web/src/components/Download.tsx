@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Reveal } from "./Reveal";
 import { AppleIcon, LinuxIcon } from "./icons";
 
 const DOWNLOADS = "https://github.com/celestiaorg/selekt/releases/latest/download";
@@ -27,42 +26,18 @@ export function Download() {
 
   return (
     <section className="download" id="download">
-      <div className="download-glow" />
-      <Reveal className="container">
-        <img
-          src="images/selekt-icon.png"
-          alt=""
-          style={{
-            width: 72,
-            height: 72,
-            margin: "0 auto 24px",
-            filter: "drop-shadow(0 6px 20px rgba(245, 177, 61, 0.15))",
-          }}
-        />
-        <h2 className="download-title">
-          Ready to{" "}
-          <em
-            style={{
-              fontStyle: "normal",
-              color: "var(--accent)",
-              textShadow: "0 0 30px var(--accent-glow)",
-            }}
-          >
-            selekt
-          </em>
-          ?
+      <div className="container">
+        <img src="images/selekt-icon.png" alt="" width="92" height="92" />
+        <h2>
+          Download <em>Selekt.</em>
         </h2>
-        <p className="download-sub">
-          Free, open source, and built for developers who care about their tools. Download for your platform and start
-          querying in seconds.
-        </p>
-
-        <div className="download-buttons">
-          <a href={`${DOWNLOADS}/Selekt-macos-universal.dmg`} className="btn-primary">
+        <p>Free and open source. Built with Rust for macOS and Linux.</p>
+        <div className="actions">
+          <a href={`${DOWNLOADS}/Selekt-macos-universal.dmg`} className="button primary">
             <AppleIcon />
             Download for macOS
           </a>
-          <a href={`${DOWNLOADS}/Selekt-linux-${linuxArch}.${linuxFormat}`} className="btn-secondary">
+          <a href={`${DOWNLOADS}/Selekt-linux-${linuxArch}.${linuxFormat}`} className="button">
             <LinuxIcon />
             Download .{linuxFormat} for Linux
           </a>
@@ -81,7 +56,7 @@ export function Download() {
             </div>
           ))}
         </dl>
-      </Reveal>
+      </div>
     </section>
   );
 }

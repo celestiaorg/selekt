@@ -1,18 +1,14 @@
-export function Showcase() {
+export function Showcase({ image, alt }: { image: string; alt: string }) {
+  const src = `images/${image}.png`;
   return (
-    <section className="showcase">
-      <div className="container">
-        <div className="showcase-wrapper">
-          <div className="showcase-frame">
-            <img
-              src="images/hero-screenshot.png"
-              alt="Selekt app with SQL editor querying customer revenue, data grid showing results sorted by revenue, sidebar with tables, views, and functions"
-              loading="eager"
-            />
-          </div>
-          <div className="showcase-glow" />
-        </div>
-      </div>
-    </section>
+    <a
+      className="preview"
+      href={src}
+      target="_blank"
+      rel="noopener"
+      aria-label={`Open full-size image in a new tab. ${alt}`}
+    >
+      <img src={src} width="1392" height="912" alt={alt} />
+    </a>
   );
 }

@@ -5,8 +5,6 @@ const GITHUB_URL = "https://github.com/celestiaorg/selekt";
 const LINKS = [
   { label: "Docs", href: "docs/" },
   { label: "GitHub", href: GITHUB_URL },
-  { label: "Releases", href: `${GITHUB_URL}/releases` },
-  { label: "Issues", href: `${GITHUB_URL}/issues` },
 ] as const;
 
 export function Footer() {

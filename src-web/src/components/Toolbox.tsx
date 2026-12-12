@@ -1,72 +1,42 @@
-import type { CSSProperties, ReactNode } from "react";
-import { Reveal } from "./Reveal";
-
-const TOOLS: [string, ReactNode][] = [
-  ["SSH tunnels & SSL", "Reach PostgreSQL behind a bastion host, or over SSL."],
+const tools = [
   [
-    "Full object browser",
-    "Tables, views, materialized views, partitions, functions, triggers, sequences, enums, extensions, roles, RLS policies.",
+    "Connect and explore",
+    "Open a SQLite file or connect to PostgreSQL over SSL or an SSH tunnel. Color-code your connections, browse database objects, and follow foreign keys across a zoomable ER diagram.",
   ],
   [
-    "Inline data editing",
-    <>
-      Edit, insert, and delete rows in the grid, then apply as one batch. Copy rows as <code>INSERT</code>.
-    </>,
+    "Write and tune SQL",
+    "Complete table and column names from your schema. Run a script with a results tab for each statement, inspect query plans, and save queries with reusable parameters.",
   ],
   [
-    "Query plan visualizer",
-    <>
-      <code>EXPLAIN ANALYZE</code> as a readable tree, plus an AI read of where the time goes.
-    </>,
-  ],
-  ["ER diagram", "A zoomable map of your tables and foreign keys."],
-  ["Schema diff", "Compare two connections and get the SQL that brings the target in line."],
-  ["Import & export", "Load CSV or JSON into a table. Export tables or results as CSV, JSON, or SQL."],
-  ["Multi-statement results", "Run a script and get one result tab per statement."],
-  ["LISTEN / NOTIFY monitor", "Subscribe to channels and watch notifications arrive live."],
-  ["Active sessions", "See what’s running on the server right now."],
-  [
-    "History & snippets",
-    <>
-      Every query is saved. Saved queries take <code>{"${placeholders}"}</code> you fill in at run time.
-    </>,
+    "Edit and move data",
+    "Filter rows, make changes in the grid, and apply them in a batch. Import CSV or JSON and export tables or results as CSV, JSON, or SQL.",
   ],
   [
-    "Keyboard-first",
-    <>
-      Command palette on{" "}
-      <kbd>
-        <kbd>⌘</kbd>
-        <kbd>P</kbd>
-      </kbd>
-      , a cheatsheet on{" "}
-      <kbd>
-        <kbd>⌘</kbd>
-        <kbd>/</kbd>
-      </kbd>
-      , and shortcuts for everything else.
-    </>,
+    "Manage PostgreSQL",
+    "Compare schemas and generate migration SQL, inspect active sessions, monitor notifications, and back up or restore a database.",
   ],
 ];
 
 export function Toolbox() {
   return (
-    <section className="features" id="toolbox">
-      <div className="container">
-        <Reveal>
-          <div className="section-label">The rest of the toolbox</div>
-          <h2 className="section-title">Everything you&rsquo;d expect from a serious SQL client</h2>
-        </Reveal>
-
-        <Reveal className="toolbox-grid">
-          {TOOLS.map(([title, desc], i) => (
-            <div key={title} className="feature-card" style={{ "--i": i } as CSSProperties}>
-              <div className="feature-num">{String(i + 1).padStart(2, "0")}</div>
-              <div className="feature-title">{title}</div>
-              <div className="feature-desc">{desc}</div>
-            </div>
-          ))}
-        </Reveal>
+    <section className="container toolbox" id="toolbox">
+      <div>
+        <p className="label">Toolbox</p>
+        <h2>
+          Prefer to write <em>SQL?</em>
+        </h2>
+        <p>All the core database tools work without AI.</p>
+        <a className="text-link" href="docs/">
+          Read the docs →
+        </a>
+      </div>
+      <div>
+        {tools.map(([title, description]) => (
+          <details key={title}>
+            <summary>{title}</summary>
+            <p>{description}</p>
+          </details>
+        ))}
       </div>
     </section>
   );
